@@ -159,7 +159,9 @@ jobs:
 
             # ── 3) Docker image újraépítése ──────────────────────────────────
             echo "▶ Building Docker image..."
-            docker build \
+            # --pull: a php:8.4-apache alapképet minden deploy frissen húzza le. Enélkül a
+            # gépen tárolt régi kép marad, és a PHP biztonsági javításai soha nem kerülnek ki.
+            docker build --pull \
               --build-arg NG_CONFIG=production \
               -t "${MISEREND_IMAGE:-localhost/miserend:latest}" \
               -f docker/miserend/Dockerfile .
