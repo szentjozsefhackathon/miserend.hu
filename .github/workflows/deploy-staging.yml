@@ -124,7 +124,9 @@ jobs:
             # A miserend image megépítése (a compose nem építi — a Dockerfile multi-stage
             # buildje csinálja a calendar + PHP fordítást is). Staging-saját tag, hogy a
             # prod localhost/miserend:latest-jét NE írja felül.
-            docker build \
+            # --pull: a php:8.4-apache alapképet minden deploy frissen húzza le. Enélkül a
+            # gépen tárolt régi kép marad, és a PHP biztonsági javításai soha nem kerülnek ki.
+            docker build --pull \
               --build-arg NG_CONFIG=staging \
               -t "${MISEREND_IMAGE}" \
               -f docker/miserend/Dockerfile .
