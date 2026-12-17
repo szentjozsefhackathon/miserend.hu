@@ -31,7 +31,7 @@
  * A kulcs a böngészőben úgyis látszik, ezért itt a helye, nem a .env-ben.
  * Ugyanez a kulcs kell a `calendar/src/app/map-tiles.ts`-be is.
  */
-var CARTO_KULCS = '';
+var CARTO_KULCS = 'cb1_2srj_1_579bcd67e7512f78c81f7aa6';
 
 window.MISEREND_CSEMPE = {
     /** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. A `{kulcs}`-ot a Leaflet a beállításból tölti ki. */

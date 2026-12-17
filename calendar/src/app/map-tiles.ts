@@ -30,7 +30,7 @@
  * „API KEY REQUIRED" feliratú kép, és a térkép üres. Ugyanaz a kulcs, mint a
  * `webapp/js/map-tiles.js`-ben: a kettő maradjon egyforma.
  */
-export const CARTO_KULCS = '';
+export const CARTO_KULCS = 'cb1_2srj_1_579bcd67e7512f78c81f7aa6';
 
 /** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. A `{kulcs}`-ot a Leaflet a beállításból tölti ki. */
 export const CSEMPE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key={kulcs}';
