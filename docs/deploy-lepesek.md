@@ -194,6 +194,19 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 0 -> még kell
 ```
 
+### `285-gyontatas-kezi-kapcsolas.sql`
+
+Három NULL-ozható oszlop a `confessions`-re (`until`, `user_id`, `confessor`): a mobilapp
+kézi gyóntatás-kapcsolása (#285). Csak hozzáad. **A kód előtt fusson** — a templomoldal
+gyóntatás-szakaszai az `until`-t is lekérdezik, nélküle elszállnak.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='confessions' AND COLUMN_NAME='until';
+-- 0 -> még kell
+```
+
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
 Eldobja a `templomok.orszag`, `.megye`, `.varos` oszlopokat és az `orszagok`, `megye`,

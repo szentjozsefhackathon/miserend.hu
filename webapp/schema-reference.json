@@ -1041,6 +1041,24 @@
           "nullable": false,
           "default": null,
           "extra": ""
+        },
+        "until": {
+          "type": "datetime",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "confessor": {
+          "type": "varchar(100)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
         }
       },
       "indexes": {
@@ -3284,9 +3302,9 @@
     }
   },
   "_meta": {
-    "generated_at": "2026-12-25T04:24:00+01:00",
+    "generated_at": "2026-12-25T04:25:00+01:00",
     "source_schema": "miserend",
-    "initdb_fingerprint": "0e295b9dba28947af1ef599c499800282a19fa6a216514b3a1c18d3c4471fcc0",
+    "initdb_fingerprint": "eeea433f613f0c2c0f65a273c9e51a7280ab4edc976cf2176e117941e85b967a",
     "initdb_files": {
       "00-users.sh": "e4f1149c70b9b0b44ce0ba172110ca07ad099fffaf720876e45e8a0a5cb910f8",
       "01-create-database.sql": "dec66da6495a0d5ee007beda9e2be684b104cb4875b12ba0cf21ebae81874385",
@@ -3306,6 +3324,7 @@
       "13-emails-error-reason.sql": "d104b534204416e523da52989375fda0696d8a4520bd19892664d67d78ab92c0",
       "15-attributes-unique.sql": "613796ef5bbdc06f736176b57b5e8da288ed40d07ed75858caa8302fb2fbac5b",
       "16-notification-digest.sql": "3f6e22de9be67f2a753224d108afa56bda1b88d20be26c71f3dbc2c2f20819f2",
+      "17-confessions-manual-switch.sql": "d00379e011c1a3a0b1c2ee231d46e56067ef7b5872cfb8403a9a59397bd53cf5",
       "17-external-calendar-errors.sql": "e8e0b42a47762638180a12ee0a64278a6bab03f70ec501fac5c54688133c67b6",
       "17-ismetlodesi-szabalyok.sql": "2f00a6b86e1a2e48d88085692eca5a69595d9df75286c865f6c677e01be0d99a",
       "17-mass-celebrant.sql": "b996feb437a04ed1272056bc579a76516cf1d657c10669a5a703d0657591f231",

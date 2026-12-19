@@ -263,7 +263,9 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         $now = $now ?? time();
 
         // Get all confessions related to this church
-        $lastConfessionData = \Eloquent\Confession::where('church_id', $this->id)->orderBy('timestamp', 'desc')->limit(1)->get();
+        // #285: azonos időbélyegnél a később beírt sor dönt — a telefonról egy másodpercen
+        // belül is jöhet BE és KI.
+        $lastConfessionData = \Eloquent\Confession::where('church_id', $this->id)->orderBy('timestamp', 'desc')->orderBy('id', 'desc')->limit(1)->get();
         // Ha sosem kaptunk még ilyen adatot, az azt jelenti, hogy a templomban nincs telepítve gyóntatási kapcsoló
         
         if ($lastConfessionData->isEmpty()) {            
@@ -287,13 +289,29 @@ class Church extends \Illuminate\Database\Eloquent\Model {
          */
         $toleranceSeconds = self::tartamMasodpercben(self::CONFESSION_TOLERANCE);
 
-        if ($confession->status === 'ON' && ( $now - strtotime($confession->timestamp) ) <= $toleranceSeconds ) {
+        // #285: a kézi kapcsolás a saját `until`-jáig él, nem a toleranciáig.
+        if ($confession->status === 'ON' && $now <= self::confessionExpiry($confession, $toleranceSeconds)) {
             $status = 'ON';
         } else {
             $status = 'OFF';
         }
 
         return $status;
+    }
+
+    /**
+     * #285: meddig él egy ON jelzés (unix-idő).
+     *
+     * Az érzékelő rendszeresen újra jelez, ezért nála a tolerancia dönt, az utolsó jelzéstől
+     * számítva. A kézi kapcsolás (mobilapp, `Api\Confession`) nem jelez újra: ott a sor saját
+     * `until`-ja a vége — se tovább nem tart a toleranciánál fogva, se rövidebb nem lesz nála.
+     */
+    private static function confessionExpiry($confession, int $toleranceSeconds): int {
+        if (!empty($confession->until)) {
+            return strtotime($confession->until);
+        }
+
+        return strtotime($confession->timestamp) + $toleranceSeconds;
     }
 
     public function getConfessionsAttribute()
@@ -361,8 +379,9 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         $confessions = \Eloquent\Confession::where('church_id', $this->id)
             ->where('timestamp', '>=', date('Y-m-d H:i:s', $startTime2))
             ->orderBy('timestamp', 'asc')
+            ->orderBy('id', 'asc') // #285: azonos időbélyegnél a beírás sorrendje dönt
             ->limit(50000)
-            ->get(['status', 'timestamp', 'local_id','id']);
+            ->get(['status', 'timestamp', 'local_id', 'id', 'until']);
 
         $periods = [];
         $current = [];
@@ -378,21 +397,14 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             //echo "Diff from last: {$diffMinutes} minutes<br/>";
             //echo "CurrentIds: ".count($currentIds)."<br/>";
             // Rendezze a $currentIds tömböt érték szerint, a kulcsokat megtartva
+            // #285: a $currentIds eszközönként a LEJÁRAT időpontját tartja (l. confessionExpiry()):
+            // érzékelőnél utolsó jelzés + tolerancia, kézi kapcsolásnál a sor `until`-ja.
             asort($currentIds);
-            foreach ($currentIds as $id => $starttime) {
-                $startDate = date('Y-m-d H:i:s', $starttime);
-                $currentTimeStamp = strtotime($conf->timestamp);
-                $currentTimeStampDate = date('Y-m-d H:i:s', $currentTimeStamp);
-                $diff = $currentTimeStamp - $starttime;
-                $diffMinutes = round($diff / 60, 2);
-                //echo "currentIds[$id]: $startDate, diff: {$diffMinutes} minutes, conf->timestamp: {$currentTimeStampDate}";
-                if( $diff > $toleranceSeconds) {                  
+            foreach ($currentIds as $id => $lejar) {
+                if (strtotime($conf->timestamp) > $lejar) {
                     unset($currentIds[$id]);
-                    $current['end'] = $toleranceSeconds + $starttime;
-                } else {
-                    
+                    $current['end'] = $lejar;
                 }
-                //echo "<br/>";
             }
             
 
@@ -433,12 +445,10 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             if($conf->status == 'ON') {
                 //Ha nincs, akkor elindítjuk
                 if(!isset($currentIds[$conf->local_id])) {
-                    $current['start'] = strtotime($conf->timestamp);                    
-                    $currentIds[$conf->local_id] = strtotime($conf->timestamp);
-                } else {
-                    //Ha már folyamatban van, akkor a korrábbi start idővel folytatjuk.
-                    $currentIds[$conf->local_id] = strtotime($conf->timestamp);
+                    $current['start'] = strtotime($conf->timestamp);
                 }
+                //Ha már folyamatban van, akkor a korábbi start idővel folytatjuk, csak a lejárat tolódik.
+                $currentIds[$conf->local_id] = self::confessionExpiry($conf, $toleranceSeconds);
 
             }
             //echo "SO: current start: " . (isset($current['start']) ? date('Y-m-d H:i:s', $current['start']) : 'n/a') . ", current end: " . (isset($current['end']) ? date('Y-m-d H:i:s', $current['end']) : 'n/a') . "<br/>";
@@ -448,11 +458,18 @@ class Church extends \Illuminate\Database\Eloquent\Model {
 
         //Ha az utolsó periódus még nem zárult le.
         if($current !== []) {
-            if($now - $toleranceSeconds > $current['start']) {                
+            /*
+             * #285: a szakasz a legkésőbb lejáró eszközig tart. Eddig a kezdet + tolerancia
+             * volt a határ, ami a kézi kapcsolásra nem igaz: annak az `until` a vége, akár
+             * rövidebb, akár hosszabb a toleranciánál. Érzékelőnél a kimenet ugyanaz marad,
+             * amíg a megjelenítési korlát (CONFESSION_MAX_DISPLAY) nem nagyobb a toleranciánál.
+             */
+            $lejar = max($currentIds);
+            if($now > $lejar) {
                 $periods[] = [
                     'start' => date('Y-m-d H:i:s',$current['start']),
-                    'end' => date('Y-m-d H:i:s', $current['start'] + $toleranceSeconds),
-                    'duration' => $toleranceSeconds
+                    'end' => date('Y-m-d H:i:s', $lejar),
+                    'duration' => $lejar - $current['start']
                 ];
             } else {
                 $current['end'] = $now;
