@@ -497,7 +497,7 @@ class Search {
         // Keep human-readable filter text in the configured timezone
         $filter = "Időpont: <b>" . htmlspecialchars(twig_hungarian_date_format($fromDatetime)) . "</b> - <b>" . htmlspecialchars(twig_hungarian_date_format($toDatetime)) . "</b>";
         if ($this->timezone !== $this->defaultTimezone) {
-            $filter .= " (" . $this->timezone . ")";
+            $filter .= " (" . htmlspecialchars($this->timezone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ")";
         }
         $this->filters[] = $filter;
 
@@ -576,7 +576,7 @@ class Search {
         // Keep human-readable filter text in the configured timezone
         $filter = "Dátum: <b>" . htmlspecialchars(twig_hungarian_date_format($fromDate)) . "</b> - <b>" . htmlspecialchars(twig_hungarian_date_format($toDate)) . "</b>";
         if ($this->timezone !== $this->defaultTimezone) {
-            $filter .= " (" . $this->timezone . ")";
+            $filter .= " (" . htmlspecialchars($this->timezone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ")";
         }
         $this->filters[] = $filter;
 
