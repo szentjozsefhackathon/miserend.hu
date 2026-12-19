@@ -14,6 +14,9 @@ header("Access-Control-Allow-Headers: Content-Type, Authorization");
 class Masses extends \Html\Ajax\Calendar\CalendarApi {
 
     protected $elastic;
+    // #921: eddig dinamikus tulajdonságok voltak; deklarálva a `save()` kívülről is hívható.
+    public $tid;
+    public $church;
 
     public function __construct($path) {
         // #392: váratlan kivétel -> tiszta JSON hiba (nem HTML).
@@ -116,8 +119,13 @@ class Masses extends \Html\Ajax\Calendar\CalendarApi {
         return $misek;
     }
 
+    /**
+     * #921: a szerkesztő ezzel a válasszal írja felül a saját állapotát, ezért a
+     * celebráns nevének benne KELL lennie — különben mentés után eltűnne a felületről,
+     * és újratöltésig nem is lehetne módosítani. A POST eleve csak írásjoggal érhető el.
+     */
     public function getByChurchId(int $churchId): array {
-        return CalMass::where('church_id', $churchId)->get()->toArray();
+        return CalMass::forCalendar($churchId, true);
     }
 
     /**
@@ -290,6 +298,16 @@ class Masses extends \Html\Ajax\Calendar\CalendarApi {
             // #592: az `imported` származtatott mező, nincs mögötte oszlop — a frontend
             // visszaküldi a modellel együtt, itt viszont nyers UPDATE-be kerülne.
             unset($massData['imported']);
+
+            /*
+             * #921: a celebráns nevét csak akkor írjuk, ha a kérés hozza a kulcsot.
+             * A kifejezett NULL (vagy üres szöveg) TÖRLI a nevet — ez a kiürített mező.
+             * A hiányzó kulcs érintetlenül hagyja: a lenti nyers UPDATE csak a kapott
+             * kulcsokat írja.
+             */
+            if (array_key_exists('celebrant', $massData)) {
+                $massData['celebrant'] = CalMass::normalizeCelebrant($massData['celebrant']);
+            }
 
             // Ha negatív az ID, töröljük
             if (isset($massData['id']) && $massData['id'] < 0) {

@@ -48,6 +48,7 @@ import {AddMessageDialogComponent} from '../add-message-dialog/add-message-dialo
 import {MatButtonToggle, MatButtonToggleGroup} from '@angular/material/button-toggle';
 import {MatIcon} from '@angular/material/icon';
 import {MatTooltip} from '@angular/material/tooltip';
+import {MatOption, MatSelect} from '@angular/material/select';
 import {SearchService} from '../../services/search.service';
 import {GeneratedPeriod} from "../../model/generated-period";
 import {SpecialType} from "../../model/period";
@@ -97,11 +98,19 @@ export interface DialogData {
   churchLon?: number;
   /** #506: a választható (írható) templomok — család módon kívül üres. */
   churches?: ChurchFamilyMember[];
+  /**
+   * #921: megadhatja-e, ki tartja a misét. Csak a templom szerkesztője: a kitöltés az ő
+   * vállalása, hogy az érintett hozzájárult. Javaslatnál a mező nem is látszik — a
+   * szerver amúgy is eldobná.
+   */
+  canSetCelebrant?: boolean;
+  /** #921: a templom eddigi celebránsai, az automatikus kiegészítéshez. */
+  celebrants?: string[];
 }
 
 @Component({
   selector: 'app-church-calendar',
-  imports: [CommonModule, FullCalendarModule, AsyncPipe, MatButton, TranslatePipe, MatInput, MatFormField, MatLabel, FormsModule, ReactiveFormsModule, MatButtonToggle, MatButtonToggleGroup, MatIcon, MatTooltip],
+  imports: [CommonModule, FullCalendarModule, AsyncPipe, MatButton, TranslatePipe, MatInput, MatFormField, MatLabel, FormsModule, ReactiveFormsModule, MatButtonToggle, MatButtonToggleGroup, MatIcon, MatTooltip, MatSelect, MatOption],
   templateUrl: './church-calendar.component.html',
   styleUrls: ['../../../styles.scss', './church-calendar.component.css']
 })
@@ -284,6 +293,38 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
   // Szűrés a kategóriák alapján
   activeFilterCategories: Set<MassTitleCategory> = new Set();
 
+  /**
+   * #921: szűrés arra, ki tartja a misét. `null`: nincs szűrés.
+   *
+   * Csak ennek a naptárnak a betöltött miséi közül választ (templom, plébánia-család).
+   * Országos névkeresés szándékosan nincs: a név nem kerül a keresőbe.
+   */
+  celebrantFilter: string | null = null;
+
+  /** #921: a naptár miséinek celebránsai — a szerkesztés alatt állókkal együtt. */
+  public celebrantNames(): string[] {
+    const misek = new Map<number, Mass>(this.masses);
+    for (const [id, mise] of this.changes) {
+      misek.set(id, mise);
+    }
+    for (const id of this.deletedMasses) {
+      misek.delete(id);
+    }
+    return MassUtil.celebrantsOf(misek.values());
+  }
+
+  public onCelebrantFilterChanged(nev: string | null): void {
+    this.celebrantFilter = nev;
+    this.refreshCalendarAndMassList();
+  }
+
+  /** #921: ha a kiválasztott név már nincs a misék között, a szűrő magától kikapcsol. */
+  private dropStaleCelebrantFilter(): void {
+    if (this.celebrantFilter !== null && !this.celebrantNames().includes(this.celebrantFilter)) {
+      this.celebrantFilter = null;
+    }
+  }
+
   // Liturgical days data
   private liturgicalDays: {[date: string]: LiturgicalDay} = {};
 
@@ -398,8 +439,10 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
             // Add sensor events to the calendar
             const sensorCalendarEvents = this.convertSensorEventsToCalendarEvents();
             events.push(...sensorCalendarEvents);
-            
-            resolve(events);
+
+            // #921: a celebráns-szűrő az újratöltést is túléli (mentés, javaslat-elfogadás).
+            this.dropStaleCelebrantFilter();
+            resolve(events.filter(e => MassUtil.matchesCelebrant(e.extendedProps?.celebrant, this.celebrantFilter)));
           },
           error => {
             console.error('[Church Calendar] generatedPeriods$ error:', error);
@@ -453,6 +496,9 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     // Add sensor events to the calendar
     const sensorCalendarEvents = this.convertSensorEventsToCalendarEvents();
     events.push(...sensorCalendarEvents);
+
+    // #921: ha a szerkesztő épp a szűrt nevet vette ki, ne maradjon üres a naptár.
+    this.dropStaleCelebrantFilter();
 
     // Szűrés a kategóriák alapján
     return this.filterCalendarEventsByCategory(events);
@@ -1047,7 +1093,8 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       // dialógus ugyanúgy néz ki, mint eddig.
       data: {title: title, event: this.dialogEvent, existingPeriodIds: existingPeriodIds, country: this.currentChurch.country, 
                                        churchLat: this.currentChurch.lat, churchLon: this.currentChurch.lon,
-                                       churches: this.writableFamily()}
+                                       churches: this.writableFamily(),
+                                       canSetCelebrant: this.editable, celebrants: this.celebrantNames()}
     });
 
     dialogRef.afterClosed().subscribe(result => {
@@ -2329,6 +2376,9 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
        */
       const ownLocation = MassUtil.hasOwnLocation(mass) ? MassUtil.locationLabel(mass) : null;
 
+      // #921: ki tartja — csak ha a szerkesztő kitöltötte.
+      const celebrant = MassUtil.normalizeCelebrant(mass?.celebrant);
+
       const flagMap: Record<string, string> = { hu: '🇭🇺', en: '🇬🇧', de: '🇩🇪', sk: '🇸🇰', ro: '🇷🇴' };
 
       let flagHtml = '';
@@ -2369,12 +2419,19 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
         locationHtml = `<span class="material-icons mcal-location-icon" title="${escapeAttr(cimke)}" style="height:18px; font-size:18px; vertical-align:top;">place</span>`;
       }
 
+      // #921: ki tartja. A heti rácsban csak jel (a név nem fér ki), a tooltip mondja meg.
+      let celebrantHtml = '';
+      if (celebrant) {
+        const cimke = this.translateService.instant('CELEBRANT_BADGE', {name: celebrant});
+        celebrantHtml = `<span class="material-icons mcal-celebrant-icon" title="${escapeAttr(cimke)}" style="height:18px; font-size:18px; vertical-align:top;">person</span>`;
+      }
+
       // For list views build a list-style row (with optional flag)
       if (isListView) {
         // Render the Angular template into DOM nodes and serialize to HTML so translation pipes
         // and other Angular bindings work.
         if (this.eventListTemplateRef && this.eventListTemplateContainer) {
-          const ctx = { timeText: info.timeText || '', title: info.event.title || '', lang: lang, types: types, comment: comment, ownLocation: ownLocation };
+          const ctx = { timeText: info.timeText || '', title: info.event.title || '', lang: lang, types: types, comment: comment, ownLocation: ownLocation, celebrant: celebrant };
           const view: EmbeddedViewRef<any> = this.eventListTemplateContainer.createEmbeddedView(this.eventListTemplateRef, ctx);
           view.detectChanges();
           // serialize root nodes
@@ -2423,7 +2480,8 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
         const shouldShowDetails =
           (lang && this.languagesOf(lang).some(l => this.shouldShowFlag(l))) ||
           (Array.isArray(types) && types.length > 0) ||
-          !!comment;
+          !!comment ||
+          !!celebrant; // #921
         /*
          * #431: a helyszín-jel a havi nézetben is KIÜL, nem az `info` mögé bújik.
          *
@@ -2443,7 +2501,7 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       // levágtuk őket, egyszerűen eltűntek. Az idő („18:00") viszont rövid — ott
       // elférnek mellette, és a cím kap egy saját, teljes sort.
       const combinedHtml =
-        `<span class="mcal-event-head">${timeHtml}${flagHtml}${typesHtml}${commentHtml}${locationHtml}</span>`
+        `<span class="mcal-event-head">${timeHtml}${flagHtml}${typesHtml}${commentHtml}${locationHtml}${celebrantHtml}</span>`
         + `<span class="fc-event-title-wrap">${titleHtml}</span>`;
       return { html: combinedHtml };
     } catch (e) {
@@ -2721,6 +2779,8 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
         // a szerkesztő egy pillantásból lássa, melyik alkalom nincs a templomban.
         ownLocation: MassUtil.hasOwnLocation(m) ? MassUtil.locationLabel(m) : null,
         ownLocationUrl: MassUtil.hasOwnLocation(m) ? MassUtil.locationOsmUrl(m) : null,
+        // #921: ki tartja — a szerkesztő a listából is lássa, hol van még kitöltve.
+        celebrant: MassUtil.normalizeCelebrant(m.celebrant),
         // #592: külső naptárból importált liturgia — a listában jelöljük, és nem szerkeszthető.
         imported: !!m.imported,
         // #428: a mise-listában az auto + kézi kizárt időszakok UNIÓJA jelenjen meg
@@ -2798,6 +2858,11 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
    * Szűrési logika: meghatározza, hogy egy esemény megjelenjen-e az aktív kategóriák alapján
    */
   private isEventVisible(calEvent: CalendarEvent): boolean {
+    // #921: a celebráns-szűrő a kategóriától függetlenül szűr.
+    if (!MassUtil.matchesCelebrant(calEvent.extendedProps?.celebrant, this.celebrantFilter)) {
+      return false;
+    }
+
     // Ha nincs kategória info, akkor megjelenítjük (legacy events)
     if (!calEvent.extendedProps?.massTitleCategory) {
       return true;

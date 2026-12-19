@@ -208,6 +208,8 @@ A [compose.yml](docker/compose.yml) a `miserend` service-t a `localhost/miserend
 
 Ha dump-ot szeretnénk készíteni az adatbázisról fejlesztési célra, a kényes adatok eltávolításáról gondoskodni kell, erre a `docker/mysql/dump.sh` szkript szolgál. A fájl elején lévő változóktat környezeti változóként lehet felülbírálni.
 
+A `cal_masses.celebrant` (ki tartja a misét, #921) személyes adat: fejlesztői dumpba csak NULL-ként kerülhet, bármivel készül a dump. A `dump.sh` ezt egy eldobható másolaton intézi, az éles sorokhoz nem nyúl.
+
 
 ## Windows 
 

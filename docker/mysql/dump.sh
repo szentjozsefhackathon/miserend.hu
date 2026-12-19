@@ -4,6 +4,9 @@ set -euo pipefail
 # ------------------------------------------------------------------
 # Full safe dump: schema + per-table data, templomok sanitization
 # ------------------------------------------------------------------
+#
+# #921: a cal_masses.celebrant (ki tartja a misét) személyes adat. Fejlesztői dumpba
+# csak NULL-ként kerülhet, bármelyik eszközzel készül a dump.
 
 HOST="${DB_HOST:-127.0.0.1}"
 USER="${DB_USER:-root}"
@@ -35,6 +38,25 @@ ignore_tables=(
 
 MYSQL="mariadb -h $HOST -u $USER -p$PASS $DB"
 DUMP="mariadb-dump -h $HOST -u $USER -p$PASS"
+
+# ------------------------------------------------------------------
+# #921: cal_masses a celebráns neve nélkül
+# ------------------------------------------------------------------
+# Az éles sorokhoz nem nyúlunk: a cal_masses adata egy eldobható adatbázisba másolt,
+# kitakarított példányból megy ki (l. 2. lépés). Külön adatbázis, hogy se a séma-dumpba,
+# se a táblalistába ne kerüljön, és a tábla neve is maradhasson. Az EXIT-csapda hibánál is
+# eldobja. Minden más előtt fut: ha elszáll (pl. még nincs meg az oszlop), éles adathoz
+# még nem nyúltunk.
+SAFE_DB="${DB}_dump_tmp"
+trap '$MYSQL -e "DROP DATABASE IF EXISTS ${SAFE_DB}" || true' EXIT
+echo "Copying cal_masses without celebrant names..."
+$MYSQL <<SQL
+DROP DATABASE IF EXISTS ${SAFE_DB};
+CREATE DATABASE ${SAFE_DB};
+CREATE TABLE ${SAFE_DB}.cal_masses LIKE cal_masses;
+INSERT INTO ${SAFE_DB}.cal_masses SELECT * FROM cal_masses;
+UPDATE ${SAFE_DB}.cal_masses SET celebrant = NULL;
+SQL
 
 # ------------------------------------------------------------------
 # 0) TEMP: handle templomok
@@ -91,13 +113,19 @@ for t in "${TABLES[@]}"; do
     continue
   fi
 
+  # #921: a cal_masses a kitakarított másolatból megy ki (l. fent).
+  src_db="$DB"
+  if [[ "$t" == "cal_masses" ]]; then
+    src_db="$SAFE_DB"
+  fi
+
   echo "Dumping data for table $t..."
   $DUMP \
     --single-transaction \
     --no-create-info \
     --skip-triggers \
     --no-tablespaces \
-    "$DB" "$t" > "$DATA_DIR/$t.sql"
+    "$src_db" "$t" > "$DATA_DIR/$t.sql"
 done
 
 # ------------------------------------------------------------------

@@ -80,6 +80,18 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 0 -> még kell
 ```
 
+### `921-mise-celebrans.sql`
+
+Egy oszlop a `cal_masses`-re: ki tartja a misét (#921). **A kód ELŐTT kell lefuttatni**,
+különben a naptár mentése elszáll, amint valaki kitölti az új mezőt. Csak hozzáad.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='cal_masses' AND COLUMN_NAME='celebrant';
+-- 0 -> még kell
+```
+
 ### `748-distances-normalizalas.sql`
 
 A `distances` tábla oda-vissza duplikátumait szedi ki. Nem sürgős, csak helyet és

@@ -67,6 +67,10 @@ export class EventViewerDialogComponent {
     MassUtil.hasOwnLocation(this.data.mass) ? MassUtil.locationLabel(this.data.mass) : null;
   public readonly ownLocationUrl: string | null =
     MassUtil.hasOwnLocation(this.data.mass) ? MassUtil.locationOsmUrl(this.data.mass) : null;
+
+  /** #921: ki tartja — csak akkor van, ha a templom szerkesztője kitöltötte. */
+  public readonly celebrant: string | null = MassUtil.normalizeCelebrant(this.data.mass.celebrant);
+
   // User must confirm editing via the confirmation dialog before edit/delete controls are shown
   public confirmedEdit: boolean = false;
 
