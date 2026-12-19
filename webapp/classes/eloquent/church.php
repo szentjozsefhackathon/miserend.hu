@@ -2750,7 +2750,11 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         \Eloquent\CalSuggestionPackage::where('church_id', $this->id)->delete();
 
         $this->remarks()->delete();
-        $this->photos()->delete();
+        // #947: soronként, a Photo::delete()-en át — a tömeges törlés azt kihagyja, és a
+        // képfájlok a lemezen, a nyilvános címükön maradnának.
+        foreach (\Eloquent\Photo::where('church_id', $this->id)->get() as $photo) {
+            $photo->delete();
+        }
 
         parent::delete();
     }

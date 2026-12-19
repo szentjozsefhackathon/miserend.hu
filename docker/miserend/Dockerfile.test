@@ -19,6 +19,7 @@ FROM php:8.4-apache
 
 WORKDIR /miserend
 
+# #945: az `exif` a feltöltött képek tájolásához kell (Photo::exifOrientation()).
 RUN apt-get update && apt-get install -y \
         git \
         unzip \
@@ -33,7 +34,7 @@ RUN apt-get update && apt-get install -y \
         libxss1 \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) gd \
-    && docker-php-ext-install mysqli pdo pdo_mysql zip \
+    && docker-php-ext-install mysqli pdo pdo_mysql zip exif \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 
