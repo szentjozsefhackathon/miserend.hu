@@ -15,10 +15,10 @@ fut (fejlesztői környezet); az éles adatbázis a `migrations/` fájlokat kéz
 
 ```bash
 # ellenőrzés
-docker exec -i mysql mysql -u root -p miserend < ellenorzo.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < ellenorzo.sql
 
 # futtatás
-docker exec -i mysql mysql -u root -p miserend < docker/mysql/migrations/<fájl>.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < docker/mysql/migrations/<fájl>.sql
 ```
 
 A cronok viszont **maguktól** szinkronizálódnak: a `\Eloquent\Cron::init()` minden

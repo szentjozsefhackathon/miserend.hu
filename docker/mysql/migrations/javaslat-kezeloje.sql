@@ -8,7 +8,7 @@
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/javaslat-kezeloje.sql
 --
 -- Csak hozzáad, semmit nem ír felül: a meglévő javaslatoknál a két új oszlop NULL

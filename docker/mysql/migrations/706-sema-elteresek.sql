@@ -5,7 +5,7 @@
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/706-sema-elteresek.sql
 
 USE miserend;
@@ -31,8 +31,8 @@ USE miserend;
 -- mellett is olcsó, és így visszatölthető marad anélkül, hogy az egészet
 -- vissza kellene állítani:
 --
---    docker exec miserend-prod-mysql-1 mariadb-dump -uuser -p"$MYSQL_PASSWORD" \
---      miserend misek | gzip > misek-2026-08.sql.gz
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" miserend misek' \
+--      | gzip > misek-2026-08.sql.gz
 --
 -- Ha ez megvan, jöhet:
 
