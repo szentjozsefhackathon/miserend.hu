@@ -256,6 +256,11 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
     /**
      * #921: a javaslat változásai a csak-szerkesztői mezők nélkül. Tiszta függvény.
      *
+     * A kulcsot úgy vetjük össze, ahogy a `CalModel::fill()` oszlopra képezi le
+     * (`Str::snake()`). A pontos egyezés nem elég: a „Celebrant" vagy a „ celebrant "
+     * átjutna, az elfogadáskor pedig a fill() a celebrant oszlopba írná. A többi kulcs
+     * eredeti alakjában marad, a kliens camelCase kulcsokkal dolgozik.
+     *
      * @param  mixed $changes a javaslat `changes` mezője (tömb, JSON-szöveg vagy null)
      * @return array|null     a szűrt változások; null, ha nem volt mit szűrni
      */
@@ -267,8 +272,10 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             return null;
         }
 
-        foreach (self::EDITOR_ONLY_FIELDS as $mezo) {
-            unset($changes[$mezo]);
+        foreach (array_keys($changes) as $kulcs) {
+            if (in_array(\Illuminate\Support\Str::snake((string) $kulcs), self::EDITOR_ONLY_FIELDS, true)) {
+                unset($changes[$kulcs]);
+            }
         }
 
         return $changes;

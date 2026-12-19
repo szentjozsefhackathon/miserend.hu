@@ -324,7 +324,8 @@ class MassCelebrantTest extends TestCase {
 
     /**
      * Javaslatból nem állítható, és így a javaslatról szóló levélbe sem kerül: a levél a
-     * tárolt változásokból készül. A többi változás megmarad.
+     * tárolt változásokból készül. A kulcs-változatok is kiesnek (a fill() mindet a
+     * celebrant oszlopra képezné), a többi változás megmarad.
      */
     public function testABekuldottJavaslatbolKiszuriANevet(): void {
         $csomagId = $this->bekuld([[
@@ -334,13 +335,18 @@ class MassCelebrantTest extends TestCase {
                 'title' => 'Szentmise',
                 'startDate' => self::NAP . 'T10:00:00',
                 'celebrant' => 'Pál Ferenc',
+                'Celebrant' => 'Kovács János',
+                ' celebrant' => 'Kovács János',
                 'comment' => 'új alkalom',
             ],
         ]]);
 
-        $valtozasok = $this->taroltValtozasok($csomagId);
-        self::assertSame('új alkalom', $valtozasok['comment']);
-        self::assertArrayNotHasKey('celebrant', $valtozasok);
+        self::assertSame([
+            'churchId' => $this->churchId,
+            'title' => 'Szentmise',
+            'startDate' => self::NAP . 'T10:00:00',
+            'comment' => 'új alkalom',
+        ], $this->taroltValtozasok($csomagId));
     }
 
     /**
@@ -391,6 +397,19 @@ class MassCelebrantTest extends TestCase {
         $mise = $this->mise(['celebrant' => 'Pál Ferenc']);
 
         $this->elfogad($mise->id, ['celebrant' => 'Hamis Név', 'comment' => 'elfogadva']);
+
+        self::assertSame('Pál Ferenc', $this->taroltNev($mise->id));
+        self::assertSame('elfogadva', DB::table('cal_masses')->where('id', $mise->id)->value('comment'));
+    }
+
+    /**
+     * Kézzel összerakott kérés: a „Celebrant" kulcsot a szerkesztő a felületen nem látja,
+     * a fill() viszont a celebrant oszlopba írná. Az elfogadás ezt is kiszűri.
+     */
+    public function testAzElfogadasAKulcsValtozatotIsKiszuri(): void {
+        $mise = $this->mise(['celebrant' => 'Pál Ferenc']);
+
+        $this->elfogad($mise->id, ['Celebrant' => 'Hamis Név', 'celebrant ' => 'Hamis Név', 'comment' => 'elfogadva']);
 
         self::assertSame('Pál Ferenc', $this->taroltNev($mise->id));
         self::assertSame('elfogadva', DB::table('cal_masses')->where('id', $mise->id)->value('comment'));
