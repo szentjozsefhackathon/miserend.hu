@@ -170,7 +170,7 @@ Ha tesztelni szeretnéd, állítsd át a `docker/compose.dev.yml`-ben a `miseren
 
 ### Dump
 
-Adatbázis dump-hoz: `docker/mysql/dump.sh`. A szkript elején lévő változókat env-ben lehet felülbírálni — kényes adatokat előre takarít.
+A nyilvános fejlesztői seed (`docker/mysql/initdb.d`) újragenerálása: `docker/mysql/dump.sh`. Nem mentés. Csak az `export_tables` táblák adatát írja ki, a `sanitize` oszlopait kitakarítva, a forrást csak olvassa. Új tábla adata csak akkor kerül ki, ha felveszed a listára; ha egy ott lévő táblához személyes adatot hordozó oszlopot adsz, vedd fel a `sanitize`-ba. Próba: `docker/mysql/dump-test.sh`.
 
 ### HTTPS a dev környezetben (geolokáció / location API)
 
