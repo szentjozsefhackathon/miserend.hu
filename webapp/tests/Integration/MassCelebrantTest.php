@@ -38,12 +38,24 @@ class MassCelebrantTest extends TestCase {
 
         DB::beginTransaction();
 
+        // Vendégként indulunk; aki szerkesztőt mér, a `szerkesztokent()`-tel vált.
+        $GLOBALS['user'] = new \User();
+        $this->churchId = $this->templom();
+    }
+
+    /**
+     * Teszt-templom egy jóváhagyott templom sorának másolatából.
+     *
+     * @param string $ok 'i': nyilvános, 'n': rejtett, 'f': jóváhagyásra vár
+     */
+    private function templom(string $ok = 'i'): int {
         $minta = (array) DB::table('templomok')->where('ok', 'i')->first();
-        $this->churchId = szabadTemplomId();
-        $minta['id'] = $this->churchId;
+        $minta['id'] = szabadTemplomId();
         $minta['nev'] = 'Celebráns-teszt templom';
-        $minta['ok'] = 'i';
+        $minta['ok'] = $ok;
         DB::table('templomok')->insert($minta);
+
+        return $minta['id'];
     }
 
     protected function tearDown(): void {
@@ -80,6 +92,46 @@ class MassCelebrantTest extends TestCase {
                 throw new \RuntimeException("sendJsonError($code): $message");
             }
         };
+    }
+
+    private function naptarVegpont(): \Html\Ajax\Calendar\Church {
+        return new class extends \Html\Ajax\Calendar\Church {
+            public function __construct() {}
+            public function sendJsonError($message, $code): void {
+                throw new \RuntimeException("sendJsonError($code): $message");
+            }
+        };
+    }
+
+    /**
+     * A nyilvános naptár-végpont (`/calendar/church/{id}`) GET-je, a valódi úton. Ezt kéri
+     * a templomoldal, a widget, és `?family=1`-gyel a plébánia közös naptára.
+     *
+     * @return array<string,mixed> a válasz
+     */
+    private function naptarValasz(int $churchId, bool $csalad = false): array {
+        $elozoMetodus = $_SERVER['REQUEST_METHOD'] ?? null;
+        $elozoCsalad = $_REQUEST['family'] ?? null;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_REQUEST['family'] = $csalad ? '1' : '';
+
+        $vegpont = $this->naptarVegpont();
+        try {
+            (new ReflectionMethod(\Html\Ajax\Calendar\Church::class, 'handle'))->invoke($vegpont, [(string) $churchId]);
+        } finally {
+            if ($elozoMetodus === null) {
+                unset($_SERVER['REQUEST_METHOD']);
+            } else {
+                $_SERVER['REQUEST_METHOD'] = $elozoMetodus;
+            }
+            if ($elozoCsalad === null) {
+                unset($_REQUEST['family']);
+            } else {
+                $_REQUEST['family'] = $elozoCsalad;
+            }
+        }
+
+        return json_decode($vegpont->content, true);
     }
 
     /** @param array<string,mixed> $mezok felülírandó mezők */
@@ -131,10 +183,52 @@ class MassCelebrantTest extends TestCase {
     public function testANyilvanosNaptarvegpontMutatja(): void {
         $this->mise(['celebrant' => 'Pál Ferenc']);
 
-        $vegpont = (new ReflectionClass(\Html\Ajax\Calendar\Church::class))->newInstanceWithoutConstructor();
-        $misek = $vegpont->getEventsByChurchId($this->churchId);
+        $valasz = $this->naptarValasz($this->churchId);
 
-        self::assertSame('Pál Ferenc', $misek[0]['celebrant']);
+        self::assertSame('Pál Ferenc', $valasz['masses'][0]['celebrant']);
+    }
+
+    /**
+     * A rejtett vagy jóváhagyásra váró templom oldalát a látogató nem látja, a naptár-JSON-ja
+     * viszont bárkinek lekérhető. Ott a név nem mehet ki neki.
+     */
+    public function testRejtettTemplomnalALatogatoNemKapjaMeg(): void {
+        $this->mise(['celebrant' => 'Pál Ferenc']);
+
+        foreach (['n', 'f'] as $allapot) {
+            DB::table('templomok')->where('id', $this->churchId)->update(['ok' => $allapot]);
+
+            $valasz = $this->naptarValasz($this->churchId);
+
+            self::assertArrayNotHasKey('celebrant', $valasz['masses'][0], "ok = $allapot");
+        }
+    }
+
+    /** A szerkesztő a rejtett templomnál is látja: ő írta be, és ő javíthatja. */
+    public function testRejtettTemplomnalASzerkesztoMegkapja(): void {
+        $this->mise(['celebrant' => 'Pál Ferenc']);
+        DB::table('templomok')->where('id', $this->churchId)->update(['ok' => 'n']);
+        $this->szerkesztokent();
+
+        $valasz = $this->naptarValasz($this->churchId);
+
+        self::assertSame('Pál Ferenc', $valasz['masses'][0]['celebrant']);
+    }
+
+    /** A plébánia közös naptárában a rejtett fília neve sem megy ki a látogatónak. */
+    public function testACsaladiNaptarARejtettFiliaNevetNemAdjaKi(): void {
+        $filiaId = $this->templom('n');
+        DB::table('church_relationships')->insert([
+            'parent_church_id' => $this->churchId,
+            'child_church_id' => $filiaId,
+        ]);
+        $this->mise(['celebrant' => 'Pál Ferenc']);
+        $this->mise(['church_id' => $filiaId, 'celebrant' => 'Kovács János']);
+
+        $csalad = array_column($this->naptarValasz($this->churchId, true)['family'], null, 'id');
+
+        self::assertSame('Pál Ferenc', $csalad[$this->churchId]['masses'][0]['celebrant']);
+        self::assertArrayNotHasKey('celebrant', $csalad[$filiaId]['masses'][0]);
     }
 
     /**
