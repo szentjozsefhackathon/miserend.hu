@@ -478,11 +478,23 @@ class ExternalCalendarImporter {
                 'STATUS' => null,
             ];
             
-            // Parse EXDATE (capture the full parameter+value part, e.g. ;TZID=Europe/Budapest:20241222T183000)
-            if (preg_match_all('/^EXDATE\;\b(.*)$/im', $eventData, $exdateMatches)) {
-                foreach ($exdateMatches[1] as $exdate) {
-                    // Store the whole right-hand side (including parameters and the ':' + datetime)
-                    $event->EXDATE[] = trim($exdate);
+            /*
+             * EXDATE: paraméter nélkül is jöhet (`EXDATE:20260104T090000Z`), és egy sorban
+             * több értéket is hozhat, vesszővel (RFC 5545 3.8.5.1). Eddig csak a
+             * paraméteres sor jött át: a paraméter nélkülit a minta nem fogta meg, a
+             * vesszős értéklistát pedig az `extractExDates()` egy dátumnak olvasta, és a
+             * kivétele az egész naptár importját leállította. Értékenként egy elemet adok
+             * tovább, a sor paramétereivel (`TZID=Europe/Budapest:20241222T183000`).
+             */
+            if (preg_match_all('/^EXDATE((?:;(?:"[^"\r\n]*"|[^":\r\n])*)?):(.*)$/im', $eventData, $exdateMatches, PREG_SET_ORDER)) {
+                foreach ($exdateMatches as $m) {
+                    $parameterek = ltrim($m[1], ';');
+                    foreach (explode(',', $m[2]) as $ertek) {
+                        $ertek = trim($ertek);
+                        if ($ertek !== '') {
+                            $event->EXDATE[] = $parameterek !== '' ? $parameterek . ':' . $ertek : $ertek;
+                        }
+                    }
                 }
             }
 
