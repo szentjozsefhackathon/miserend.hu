@@ -1,5 +1,6 @@
 {% set base_template = foremail ? 'layout_simpliest.twig' : 'layout.twig' %}
 {% extends base_template %}
+{% import 'macros/futtatas.twig' as futtatas %}
 
 
 {% set columns2 = true %}
@@ -40,17 +41,21 @@
 	</table>
 	
 	<h3 id="cronjobs">Időzített feladatok</h3>
-	<p>Az időzített feladatok kézzel is futtathatóak egyesével vagy <a href="{{ base_url }}/index.php?q=cron" target="_blank">egyben itt</a>.</p>
+	{# A futtatás POST + CSRF-token, miserend joggal (l. macros/futtatas.twig). A levélbe nem
+	   kerül űrlap: a token az admin sütijéből számolódik. #}
+	{% set cronFuttathat = user.isadmin and not foremail %}
+	{% if cronFuttathat %}{{ futtatas.cronUrlap('cron-futtato') }}{% endif %}
+	<p>Az időzített feladatok kézzel is futtathatóak egyesével vagy {% if cronFuttathat %}{{ futtatas.cronGomb('egyben itt', null, 'cron-futtato') }}{% else %}egyben (miserend joggal){% endif %}.</p>
 	<p>Most: {{ "now"|date('Y-m-d H:i:s') }}</p>
 	{% if stuckCronjobs is not empty %}
 		<div class="alert alert-danger">
 			<strong>{{ stuckCronjobs|length }} időzített feladat elakadt.</strong>
 			Ezek a gyakoriságuk háromszorosánál is régebben futottak le utoljára sikeresen —
-			vagy soha. A hibát az egyesével futtató linkre kattintva lehet megnézni.
+			vagy soha. A hibát az egyesével futtató gombra (a feladat nevére) kattintva lehet megnézni.
 			<ul class="mb-0">
 				{% for cron in stuckCronjobs %}
 					<li>
-						<a href="{{ base_url }}/index.php?q=cron&cron_id={{ cron.id }}" target="_blank">{{ cron.name }}</a>
+						{% if cronFuttathat %}{{ futtatas.cronGomb(cron.name, cron.id, 'cron-futtato') }}{% else %}{{ cron.name }}{% endif %}
 						— {{ cron.reason }} ({{ cron.attempts }} próbálkozás)
 					</li>
 				{% endfor %}
@@ -69,7 +74,7 @@
 		{% for cron in cronjobs %}
 			<tr>
 				<td>{{ cron.id }}</td>
-				<td><a href="{{ base_url }}/index.php?q=cron&cron_id={{cron.id}}" target="_blank">{{ cron.class }}::{{ cron.function }}()</a></td>
+				<td>{% if cronFuttathat %}{{ futtatas.cronGomb(cron.class ~ '::' ~ cron.function ~ '()', cron.id, 'cron-futtato') }}{% else %}{{ cron.class }}::{{ cron.function }}(){% endif %}</td>
 				<td>{{ cron.frequency }} {% if cron.from %}({{ cron.from }} - {{ cron.until }}){% endif %}</td>
 				{#
 					#822: a lejárt határidő ÖNMAGÁBAN nem hiba.

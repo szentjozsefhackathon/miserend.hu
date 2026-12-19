@@ -1,0 +1,39 @@
+{# templates/macros/futtatas.twig
+
+  Webes futtatás: cron-munka és OSM-szinkron.
+
+  A Html\Cron és a /josm frissítése csak POST-ra és érvényes CSRF-tokenre indul. Link nem
+  lehet: a `token` süti a felső szintű GET-navigációval idegen oldalról is elmegy, így egy
+  link vagy átirányítás a bejelentkezett admin nevében indította a munkát.
+
+  Egy lapon egy űrlap van (rejtett, csak a token), a gombok a `form` attribútummal
+  mutatnak rá. Így a gomb bárhol állhat: bekezdésben (a <form> lezárná a <p>-t) és másik
+  űrlap belsejében is (a beágyazott <form>-ot a böngésző eldobja, és a gomb a külsőt
+  küldené el).
+
+  A gombot a hívó csak akkor kéri, ha a látogató futtathat: miserend jog nélkül 403
+  jönne, a /health levélváltozatába pedig nem kerülhet token, mert az az admin sütijéből
+  számolódik.
+#}
+
+{% macro cronUrlap(id) %}
+<form method="post" action="/index.php?q=cron" id="{{ id }}" target="_blank" class="d-none">
+    {{- csrf_field() -}}
+</form>
+{% endmacro %}
+
+{# cron_id nélkül a következő esedékes munkát futtatja. #}
+{% macro cronGomb(felirat, cron_id, urlap_id) %}
+<button type="submit" form="{{ urlap_id }}"{% if cron_id %} name="cron_id" value="{{ cron_id }}"{% endif %} class="btn btn-link p-0 border-0 align-baseline" style="font-size: inherit; line-height: inherit;">{{ felirat }}</button>
+{%- endmacro %}
+
+{% macro josmUrlap(id, uj_lapon = false) %}
+<form method="post" action="/josm" id="{{ id }}"{% if uj_lapon %} target="_blank"{% endif %} class="d-none">
+    {{- csrf_field() -}}
+    <input type="hidden" name="update" value="1">
+</form>
+{% endmacro %}
+
+{% macro josmGomb(felirat, urlap_id) %}
+<button type="submit" form="{{ urlap_id }}" class="btn btn-link p-0 border-0 align-baseline" style="font-size: inherit; line-height: inherit;">{{ felirat }}</button>
+{%- endmacro %}

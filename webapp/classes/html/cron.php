@@ -18,6 +18,14 @@ class Cron extends Html {
             throw new \Exception('A cron webes indításához miserend jogú bejelentkezés kell.');
         }
 
+        // Webről a jog sem elég: POST és CSRF-token kell. A `token` süti a felső szintű
+        // GET-navigációval idegen oldalról is elmegy, így egy link vagy átirányítás az
+        // admin nevében indított munkát. A /health gombjai tokenes POST-ot küldenek. A
+        // parancssor nem küld tokent, rá ez nem vonatkozik.
+        if (static::sapi() !== 'cli') {
+            \Csrf::guard();
+        }
+
         // A munkák kimenete külső forrásból jövő szöveget is visszaír, escapelés nélkül: a
         // naptár-feed nevét (X-WR-CALNAME) és URL-jét, az OSM url:miserend értékét, a
         // szentségimádás-oldal HTML-jét. HTML-oldalként ez tárolt XSS lenne az admin
@@ -34,7 +42,7 @@ class Cron extends Html {
         // eddig kézzel kellett INSERT INTO-t nyomni. A registry (webapp/fajlok/crons.php)
         // hiányzó sorait itt vesszük fel; meglévőt nem módosít, nem töröl.
         // Deploy után célzottan is futtatható: `php index.php q=cron cron_init=1` (a deploy
-        // így hívja), böngészőből `/index.php?q=cron&cron_init=1`, miserend joggal.
+        // így hívja). Böngészőből a /health futtató gombjai is lefuttatják, miserend joggal.
         $created = \Eloquent\Cron::init();
         foreach ($created as $job) {
             echo "Új cron felvéve: " . htmlspecialchars($job) . "<br>\n";
