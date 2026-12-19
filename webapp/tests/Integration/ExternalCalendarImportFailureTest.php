@@ -130,11 +130,44 @@ final class ExternalCalendarImportFailureTest extends TestCase
     }
 
     /**
+     * Ha a feed neve már a templom másik naptáráé, a naptár az ideiglenes nevén importál.
+     *
+     * Eddig az átnevezés mentése az egyedi kulcson minden futáskor elhasalt, és a naptár
+     * soha többé nem importált. Tipikus eset az URL-csere: a régi sor kikapcsolva is
+     * megtartja a feedből vett nevét. A kulcs kollációja a kis- és nagybetűre, az ékezetre
+     * nem érzékeny, ezért a feed nevét ettől eltérően írjuk.
+     */
+    public function testAFoglaltFeednevMellettIsImportal(): void
+    {
+        $this->naptar('Szent József templom - Miserend', 'https://regi.example.test/regi.ics', ['active' => 0]);
+        $uj = $this->naptar('Naptár 1', self::JO_URL);
+        $kapolnaUrl = 'https://kapolna.example.test/kapolna.ics';
+        $kapolna = $this->naptar('Naptár 2', $kapolnaUrl);
+
+        $kimenet = $this->futtat($this->importalo([self::JO_URL, $kapolnaUrl], [
+            self::JO_URL => 'SZENT JOZSEF TEMPLOM - MISEREND',
+            $kapolnaUrl => 'Kápolna',
+        ]));
+
+        $uj->refresh();
+        $this->assertNull($uj->last_error);
+        $this->assertNotNull($uj->last_import_at);
+        $this->assertSame('Naptár 1', $uj->name, 'a foglalt név helyett marad az ideiglenes');
+        $this->assertTrue(Eloquent\CalMass::where('external_calendar_id', $uj->id)->exists());
+        $this->assertStringContainsString('a templom másik naptáráé, marad: Naptár 1', $kimenet);
+
+        $kapolna->refresh();
+        $this->assertSame('Kápolna', $kapolna->name, 'a szabad feednevet továbbra is átvesszük');
+        $this->assertNull($kapolna->last_error);
+    }
+
+    /**
      * A hiba akkor is rögzül, ha a modellen félbemaradt módosítás ül.
      *
-     * Az import a feedből veszi a naptár nevét, és menti; ha a név ütközik a templom
-     * másik naptárával (egyedi kulcs), a mentés elhasal. Egy `$calendar->save()` a
-     * hibával együtt ugyanazt az ütköző nevet írná vissza, és a hiba nyom nélkül maradna.
+     * Ha egy mentés elhasal (itt: a név ütközik a templom másik naptárával, egyedi kulcs),
+     * a módosítás a modellen marad. Egy `$calendar->save()` a hibával együtt ugyanazt
+     * írná vissza, és a hiba nyom nélkül maradna. Az import saját átnevezése már előre
+     * megnézi, foglalt-e a név (applyFeedName()), ezért itt a teszt importálója nevez át.
      */
     public function testAHibaAFelbemaradtModositasMellettIsRogzul(): void
     {
@@ -270,24 +303,28 @@ final class ExternalCalendarImportFailureTest extends TestCase
     }
 
     /**
-     * A cron importálója hálózat nélkül: az elérhető URL-ek a helyi feedet kapják, a
-     * többi 404-es letöltési hibával hasal el. Az üzenetben szándékosan a TELJES URL áll
-     * (ahogy a letöltő a #959 előtt írta): így a teszt a recordFailure() szűrését
-     * ellenőrzi, nem a letöltőét.
+     * A cron importálója hálózat nélkül, az importFromUrl() lépéseivel, a letöltés és az
+     * ES-frissítés nélkül. Az elérhető URL-ek a helyi feedet kapják (a `$feednevek` szerinti
+     * X-WR-CALNAME-mel), a többi 404-es letöltési hibával hasal el. Az üzenetben
+     * szándékosan a TELJES URL áll (ahogy a letöltő a #959 előtt írta): így a teszt a
+     * recordFailure() szűrését ellenőrzi, nem a letöltőét.
+     *
+     * @param array<string,string> $feednevek URL => a feed X-WR-CALNAME-je
      */
-    private function importalo(array $elerheto): callable
+    private function importalo(array $elerheto, array $feednevek = []): callable
     {
         $fajl = $this->feedFajl;
 
-        return static function (Eloquent\ExternalCalendar $naptar) use ($elerheto, $fajl): void {
+        return static function (Eloquent\ExternalCalendar $naptar) use ($elerheto, $feednevek, $fajl): void {
             if (!in_array($naptar->url, $elerheto, true)) {
                 throw new RuntimeException('Download failed: HTTP 404: Failed to download from ' . $naptar->url);
             }
-            ExternalCalendarImporter::replaceFromIcs(
-                (string) file_get_contents($fajl),
-                (int) $naptar->church_id,
-                (int) $naptar->id
-            );
+            $ics = (string) file_get_contents($fajl);
+            if (isset($feednevek[$naptar->url])) {
+                $ics = str_replace("VERSION:2.0\r\n", "VERSION:2.0\r\nX-WR-CALNAME:" . $feednevek[$naptar->url] . "\r\n", $ics);
+            }
+            ExternalCalendarImporter::applyFeedName($naptar, $ics);
+            ExternalCalendarImporter::replaceFromIcs($ics, (int) $naptar->church_id, (int) $naptar->id);
         };
     }
 

@@ -235,21 +235,8 @@ class ExternalCalendarImporter {
             throw new \Exception("Failed to download iCalendar from " . self::urlHost((string) $url));
         }
         
-        /*
-         * #157: a naptár NEVE magából a feedből.
-         *
-         * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
-         * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
-         * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
-         * kézzel adottat nem írjuk felül.
-         */
         if ($calendar !== null) {
-            $feedNev = self::calendarNameFromIcs($icsContent);
-            if ($feedNev !== null && preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
-                $calendar->name = $feedNev;
-                $calendar->save();
-                echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
-            }
+            self::applyFeedName($calendar, $icsContent);
         }
 
         // 2-3. Parse the complete feed, then replace only earlier imported masses atomically.
@@ -273,6 +260,53 @@ class ExternalCalendarImporter {
         );
 
         echo "  Elasticsearch index updated<br>\n";
+    }
+
+    /**
+     * #157: a naptár NEVE magából a feedből.
+     *
+     * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
+     * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
+     * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
+     * kézzel adottat nem írjuk felül.
+     *
+     * #959: ha a feed neve már a templom egy másik naptáráé (akár kikapcsolté, pl. egy
+     * URL-csere után), marad az ideiglenes név. Különben a mentés az egyedi kulcson minden
+     * futáskor elhasalna, és a naptár soha többé nem importálna.
+     *
+     * @return string|null az új név, vagy null, ha nem neveztük át
+     */
+    public static function applyFeedName(\Eloquent\ExternalCalendar $calendar, string $icsContent): ?string {
+        $feedNev = self::calendarNameFromIcs($icsContent);
+        if ($feedNev === null || !preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
+            return null;
+        }
+
+        if (self::isCalendarNameTaken((int) $calendar->church_id, $feedNev, (int) $calendar->id)) {
+            echo "  A feed neve („" . htmlspecialchars($feedNev) . "”) a templom másik naptáráé, marad: "
+                . htmlspecialchars((string) $calendar->name) . "<br>\n";
+            return null;
+        }
+
+        $calendar->name = $feedNev;
+        $calendar->save();
+        echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
+
+        return $feedNev;
+    }
+
+    /**
+     * #959: foglalt-e a név a templom naptárai közt — a kikapcsoltakat is beleértve.
+     *
+     * A `unique_church_external` kulcs a (church_id, name) párra szól, az `active`-ot nem
+     * nézi. Az összevetés az oszlop kollációjával megy (kis- és nagybetűre, ékezetre nem
+     * érzékeny), tehát pontosan azt találja foglaltnak, amit a kulcs visszautasítana.
+     */
+    private static function isCalendarNameTaken(int $churchId, string $name, ?int $exceptId = null): bool {
+        return \Eloquent\ExternalCalendar::where('church_id', $churchId)
+            ->where('name', $name)
+            ->when($exceptId !== null, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->exists();
     }
 
     /**
@@ -566,6 +600,10 @@ class ExternalCalendarImporter {
      * A meglévőét nem írjuk felül (az importból már lehet valódi neve), újnál pedig
      * ideiglenes sorszámot adunk — az első sikeres import cseréli le a feed
      * `X-WR-CALNAME` értékére.
+     *
+     * #959: az első SZABAD sorszámot. Ha egy sosem importált (pl. rossz) URL-t cserél a
+     * szerkesztő, a régi sor kikapcsolva is megtartja a „Naptár 1" nevet; az új sor
+     * ugyanezzel a névvel az egyedi kulcson elhasalt, és vele a templom mentése is.
      */
     private static function calendarNameFor(int $churchId, string $url, int $index): string {
         $meglevo = \Eloquent\ExternalCalendar::where('church_id', $churchId)->where('url', $url)->first();
@@ -573,7 +611,12 @@ class ExternalCalendarImporter {
             return $meglevo->name;
         }
 
-        return 'Naptár ' . ($index + 1);
+        $sorszam = $index + 1;
+        while (self::isCalendarNameTaken($churchId, 'Naptár ' . $sorszam, $meglevo?->id)) {
+            $sorszam++;
+        }
+
+        return 'Naptár ' . $sorszam;
     }
 
     /**
