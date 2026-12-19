@@ -175,7 +175,8 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             try {
                 foreach ($package->suggestions as $sug) {
                     $massId = $sug->mass_id;
-                    $changes = $sug->changes ?? [];
+                    // #921: a beküldéskor már kiszűrtük; a régi, függő javaslatok miatt itt is.
+                    $changes = self::withoutEditorOnlyFields($sug->changes) ?? [];
 
                     if ($sug->mass_state === 'NEW') {
                         CalMass::create($changes);
@@ -221,13 +222,43 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             ->map(fn($mass) => $mass->toArray())
             ->values();
 
-        $calendarMasses = CalMass::where('church_id', $churchId)->get();
-
         $this->content = json_encode([
             'suggestionPackages' => $filtered,
-            'calendarMasses' => $calendarMasses->map(fn($mass) => $mass->toArray())->values(),
+            // #921: ide csak írásjoggal jut el a kérés, és a szerkesztő ebből építi újra
+            // a naptárát — a celebráns neve tehát kell bele.
+            'calendarMasses' => CalMass::forCalendar((int) $churchId, true),
         ]);
 
+    }
+
+    /**
+     * #921: azok a mezők, amelyeket csak a templom szerkesztője állíthat, javaslatból nem.
+     *
+     * A celebráns neve személyes adat: a kitöltése a szerkesztő vállalása, hogy az érintett
+     * hozzájárult. Vendég vagy más felhasználó javaslata ezért nem viheti be — és így a
+     * javaslatról szóló levélbe sem kerül bele.
+     */
+    public const EDITOR_ONLY_FIELDS = ['celebrant'];
+
+    /**
+     * #921: a javaslat változásai a csak-szerkesztői mezők nélkül. Tiszta függvény.
+     *
+     * @param  mixed $changes a javaslat `changes` mezője (tömb, JSON-szöveg vagy null)
+     * @return array|null     a szűrt változások; null, ha nem volt mit szűrni
+     */
+    public static function withoutEditorOnlyFields($changes): ?array {
+        if (is_string($changes)) {
+            $changes = json_decode($changes, true);
+        }
+        if (!is_array($changes)) {
+            return null;
+        }
+
+        foreach (self::EDITOR_ONLY_FIELDS as $mezo) {
+            unset($changes[$mezo]);
+        }
+
+        return $changes;
     }
 
     private function findIdenticalSuggestions($package)
@@ -452,7 +483,8 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                         'period_id' => $suggestion['periodId'] ?? null,
                         'mass_id' => $suggestion['massId'] ?? null,
                         'mass_state' => $suggestion['massState'],
-                        'changes' => $suggestion['changes'] ?? null,
+                        // #921: a celebráns nevét javaslatból nem fogadjuk el.
+                        'changes' => self::withoutEditorOnlyFields($suggestion['changes'] ?? null),
                     ]);
                 }
 

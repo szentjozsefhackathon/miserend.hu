@@ -302,6 +302,11 @@
               <mat-icon class="mcal-location-icon"
                         [matTooltip]="'DIFFERENT_LOCATION_BADGE' | translate:{place: helyszinCimke()}">place</mat-icon>
             }
+            <!-- #921: a panel csukva nyílik — a fejléc mutassa, ha van kitöltött név. -->
+            @if (canSetCelebrant && data.event.celebrant) {
+              <mat-icon class="mcal-celebrant-icon"
+                        [matTooltip]="'CELEBRANT_BADGE' | translate:{name: data.event.celebrant}">person</mat-icon>
+            }
           </div>
         </mat-panel-description>
       </mat-expansion-panel-header>
@@ -351,10 +356,34 @@
         </mat-select>
       </mat-form-field>
 
-      <mat-form-field class="comment">
+      <mat-form-field class="comment" [subscriptSizing]="canSetCelebrant ? 'dynamic' : 'fixed'">
         <mat-label>{{ 'COMMENT' | translate }}</mat-label>
         <textarea matInput [(ngModel)]="data.event.comment"></textarea>
+        <!-- #921: a megjegyzés mindenhová kikerül — a név ne ide kerüljön. -->
+        @if (canSetCelebrant) {
+          <mat-hint>{{ 'COMMENT_HINT' | translate }}</mat-hint>
+        }
       </mat-form-field>
+
+      <!--
+        #921: ki tartja. Csak a templom szerkesztője látja: a kitöltés az ő vállalása,
+        hogy az érintett hozzájárult. Javaslatból a szerver amúgy is eldobná.
+        A felajánlott nevek a templom eddigi bejegyzései — így egy nyári áthelyezés
+        után ugyanazt a nevet írják be, nem három változatát.
+      -->
+      @if (canSetCelebrant) {
+        <mat-form-field class="comment" subscriptSizing="dynamic">
+          <mat-label>{{ 'CELEBRANT' | translate }}</mat-label>
+          <input matInput [(ngModel)]="data.event.celebrant" name="celebrant" autocomplete="off"
+                 maxlength="100" [matAutocomplete]="celebrantAuto">
+          <mat-autocomplete #celebrantAuto="matAutocomplete">
+            @for (nev of celebrantOptions(); track nev) {
+              <mat-option [value]="nev">{{ nev }}</mat-option>
+            }
+          </mat-autocomplete>
+          <mat-hint>{{ 'CELEBRANT_HINT' | translate }}</mat-hint>
+        </mat-form-field>
+      }
 
       <!--
         #431: eltérő helyszín. A használati eset: „Röszke plébánia biciklitúrát

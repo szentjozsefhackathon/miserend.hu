@@ -135,8 +135,14 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
         }
     }
 
+    /**
+     * #921: a celebráns neve itt NYILVÁNOS (A változat): ha a szerkesztő kitöltötte, a
+     * templom naptárában, a plébánia közös naptárában és a widgetben is látszik. A
+     * kitöltés maga a hozzájárulás jele. Ha csak a szerkesztők láthatnák (B változat), a
+     * `true` helyére a templom `writeAccess`-e kerül — a családtagoknál a sajátjuk.
+     */
     public function getEventsByChurchId(int $churchId): array {
-        return CalMass::where('church_id', $churchId)->get()->toArray();
+        return CalMass::forCalendar($churchId, true);
     }
 
     /**

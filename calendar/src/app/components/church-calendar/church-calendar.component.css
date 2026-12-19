@@ -275,3 +275,37 @@
   text-overflow: ellipsis;
   max-width: 14em;
 }
+
+/* #921: ki tartja. Szándékosan visszafogott szín: ez információ, nem figyelmeztetés.
+   ::ng-deep, mert a heti/havi nézetbe a FullCalendar nyers HTML-ként teszi be az ikont. */
+::ng-deep .mcal-celebrant-icon {
+  color: #555;
+  font-size: 18px;
+  height: 18px;
+  width: 18px;
+  vertical-align: middle;
+}
+.mcal-celebrant {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+.mcal-celebrant-name {
+  font-size: 0.85em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 14em;
+}
+/* A mise-listában saját sorba kerül, a cím alá. */
+.mcal-celebrant-line {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.celebrant-filter {
+  display: flex;
+  justify-content: center;
+  padding: 0 20px 10px;
+}
