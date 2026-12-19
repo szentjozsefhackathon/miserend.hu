@@ -295,7 +295,11 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
 
     private function findSuggestionsForMass($package)
     {
-        $originalSuggestions = $package->suggestions;
+        // #1027: az üres módosítás semmit nem ír át, tehát a misére függő javaslatot sem
+        // válthatja ki. A régi naptár beküldött ilyeneket, ezek még függőben lehetnek.
+        $originalSuggestions = $package->suggestions->reject(
+            fn($s) => $s->mass_state === 'MODIFIED' && empty($s->changes)
+        );
 
         if ($originalSuggestions->isEmpty() || $originalSuggestions->pluck('mass_id')->filter()->isEmpty()) {
             return collect();

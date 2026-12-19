@@ -10,7 +10,8 @@ use Html\Ajax\Calendar\Suggestions;
  * A régi naptár a változatlanul mentett miséből ilyet küldött:
  * `{"periodId":10,"massId":42,"massState":"MODIFIED","changes":{}}`. A szerver eltárolta,
  * értesítő levelet küldött róla, az elfogadása pedig az ugyanarra a misére függő valódi
- * javaslatokat alkalmazás nélkül lezárta (`findSuggestionsForMass`).
+ * javaslatokat alkalmazás nélkül lezárta (`findSuggestionsForMass`). A már tárolt ilyen
+ * javaslat elfogadása ezt többé nem teszi.
  *
  * Tranzakcióban fut, tearDown-ban rollback.
  */
@@ -119,6 +120,37 @@ class EmptyModificationSuggestionTest extends TestCase {
         self::assertSame(['title' => 'Hajnali mise'], json_decode($javaslatok[0]->changes, true));
     }
 
+    // ---- az elfogadás --------------------------------------------------------------
+
+    /**
+     * A már beküldött üres módosítás elfogadása semmit nem ír át, tehát az ugyanarra a misére
+     * függő valódi javaslatot sem zárhatja le alkalmazás nélkül.
+     */
+    public function testAzUresJavaslatElfogadasaNemZarjaLeAValodit(): void {
+        $mise = $this->mise();
+        $ures = $this->fuggoCsomag($mise, []);
+        $valodi = $this->fuggoCsomag($mise, ['title' => 'Hajnali mise']);
+
+        $this->elfogad($ures);
+
+        self::assertSame('ACCEPTED', $this->allapot($ures));
+        self::assertSame('PENDING', $this->allapot($valodi));
+        self::assertSame('Szentmise', DB::table('cal_masses')->where('id', $mise)->value('title'));
+    }
+
+    /** A valódi javaslat elfogadása továbbra is lezárja az ugyanarra a misére függőket. */
+    public function testAValodiJavaslatElfogadasaLezarjaAzUreset(): void {
+        $mise = $this->mise();
+        $ures = $this->fuggoCsomag($mise, []);
+        $valodi = $this->fuggoCsomag($mise, ['title' => 'Hajnali mise']);
+
+        $this->elfogad($valodi);
+
+        self::assertSame('ACCEPTED', $this->allapot($valodi));
+        self::assertSame('ACCEPTED', $this->allapot($ures));
+        self::assertSame('Hajnali mise', DB::table('cal_masses')->where('id', $mise)->value('title'));
+    }
+
     // ---- segédek -------------------------------------------------------------------
 
     private function mise(): int {
@@ -138,12 +170,37 @@ class EmptyModificationSuggestionTest extends TestCase {
         return ['periodId' => 10, 'massId' => $miseId, 'massState' => 'MODIFIED', 'changes' => new \stdClass()];
     }
 
+    /** Függő csomag egyetlen MODIFIED javaslattal, ahogy a szerver eltárolta. */
+    private function fuggoCsomag(int $miseId, array $valtozasok): int {
+        $most = date('Y-m-d H:i:s');
+        $csomagId = (int) DB::table('cal_suggestion_packages')->insertGetId([
+            'church_id' => $this->churchId,
+            'sender_name' => 'Teszt Beküldő',
+            'sender_email' => null,
+            'state' => 'PENDING',
+            'created_at' => $most,
+            'updated_at' => $most,
+        ]);
+        DB::table('cal_suggestions')->insert([
+            'package_id' => $csomagId,
+            'mass_id' => $miseId,
+            'mass_state' => 'MODIFIED',
+            'changes' => json_encode($valtozasok),
+            'created_at' => $most,
+            'updated_at' => $most,
+        ]);
+        return $csomagId;
+    }
+
+    private function allapot(int $csomagId): string {
+        return (string) DB::table('cal_suggestion_packages')->where('id', $csomagId)->value('state');
+    }
+
     /**
-     * A valódi beküldési út (`handleNewSuggestionPackage`), kilépés nélkül: a végpont hibánál
-     * `exit`-tel zárna, és vele az egész PHPUnit-futás. A kérés törzsét a `php://input`
-     * helyére tett adatfolyam adja.
+     * A végpont kilépés nélkül: hibánál `exit`-tel zárna, és vele az egész PHPUnit-futás.
+     * Konstruktor nélkül, mert az a kérést dolgozná fel.
      */
-    private function bekuld(array $javaslatok): void {
+    private function vegpont(): Suggestions {
         $vegpont = new class extends Suggestions {
             public $content;
             public $tid;
@@ -153,6 +210,27 @@ class EmptyModificationSuggestionTest extends TestCase {
             }
         };
         $vegpont->tid = $this->churchId;
+        return $vegpont;
+    }
+
+    /** Elfogadás szerkesztőként, a valódi úton (`handleModifiedPost`), mint a MassClearedFieldsTest-ben. */
+    private function elfogad(int $csomagId): void {
+        $adminUid = DB::table('user')->where('jogok', 'LIKE', '%miserend%')->value('uid');
+        if (!$adminUid) {
+            self::markTestSkipped('nincs miserend-jogú felhasználó a fejlesztői adatbázisban');
+        }
+        $GLOBALS['user'] = new \User($adminUid);
+
+        (new ReflectionMethod(Suggestions::class, 'handleModifiedPost'))
+            ->invoke($this->vegpont(), 'accept', $csomagId, ['state' => 'ACCEPTED']);
+    }
+
+    /**
+     * A valódi beküldési út (`handleNewSuggestionPackage`). A kérés törzsét a `php://input`
+     * helyére tett adatfolyam adja.
+     */
+    private function bekuld(array $javaslatok): void {
+        $vegpont = $this->vegpont();
 
         \MockPhpInputStreamWrapper::mockPhpInput(json_encode([
             'churchId' => $this->churchId,
