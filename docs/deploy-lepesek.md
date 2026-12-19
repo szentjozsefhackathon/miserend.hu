@@ -131,6 +131,31 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 1 -> még nem futott le
 ```
 
+### `946-kepek-jovahagyasa.sql` — **a kód telepítése ELŐTT**
+
+A feltöltött kép jóváhagyásig rejtett (#946). Négy oszlop a `photos`-ra (`status`,
+`uploaded_by_user_id`, `reviewed_by_user_id`, `reviewed_at`) és egy index. Csak hozzáad;
+a meglévő képek jóváhagyottak lesznek. Az új kód a `status` oszlopot olvassa, enélkül a
+templomoldal és az API hibára fut — ezért előbb a migráció.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='photos' AND COLUMN_NAME='status';
+-- 0 -> még kell
+```
+
+Utána: `SELECT status, COUNT(*) FROM photos GROUP BY status;` — közvetlenül a futtatás
+után csak `approved` állhat benne.
+
+- **A két lépés közti rés legyen rövid.** Ami a migráció után még a régi kóddal jön be,
+  az `pending` lesz, de a fájlja a nyilvános nevén áll. Az új kód ezt is jóváhagyhatóként
+  mutatja; a régi címén viszont addig letölthető, amíg jóvá nem hagyják vagy nem törlik.
+- **Visszaállás a régi kódra:** az a függő képeket is kiteszi, a fájljuk viszont
+  `.fuggo` néven áll, tehát törött kép lesz belőlük. Előtte hagyd jóvá vagy töröld őket.
+- Az `/api/vN/upload` token nélkül küldött képe jóváhagyásra vár (a válasz `status`
+  mezője `pending`). A KAPP fejlesztőit érdemes előre szólni.
+
 ---
 
 ## Nem SQL, de deploy után kell
@@ -200,6 +225,7 @@ docker exec $K php $T --delete-orphans
 Élő oldal mellett is futtatható: a friss árvát nem törli, a futás közben törölt képet nem
 hozza vissza. A nem kép árva fájlt (pl. `.txt`) nem törli, és a kilépési kódot sem rontja:
 azt a `tools/photo-audit.php` mutatja meg.
+A jóváhagyásra váró képek `.fuggo` fájljait (#946) is megtisztítja, és nem tekinti árvának.
 
 **A mentés ugyanazokat a metaadatokat tartalmazza**, amiket eltávolítunk: az ellenőrzés
 után töröld (`rm "$M"`). A fájlnevek nem változnak, tehát az URL-ek, az API és az

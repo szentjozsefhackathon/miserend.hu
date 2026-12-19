@@ -364,5 +364,8 @@
     </center>
     <div class="alert alert-info">
         Kérjük kellően jó minőségű és méretű JPEG képet töltsön csak fel. Maximális méret: {{ uploadLimits.final_limit_mb }} MB
+        {% if fuggoLesz %}
+            <br/>A feltöltött kép a templom gondnokának vagy egy adminisztrátornak a jóváhagyása után jelenik meg a templom oldalán.
+        {% endif %}
     </div>
 {% endblock %}

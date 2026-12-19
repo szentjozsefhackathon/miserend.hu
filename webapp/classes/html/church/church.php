@@ -197,6 +197,8 @@ class Church extends \Html\Html {
             $this->hasWorkAccess = true;
         }
 		$this->church = ['hasPendingSuggestionPackage' => $church->hasPendingSuggestionPackage, 'remarksicon' => $church->remarksicon, 'id' => $church->id, 'church:type' => $church['church:type'] ?? null]; // A church/_adminlinks.twig számára kell ez. Bocsi.
+		// #946: a fotó-ikon jelzi, ha jóváhagyásra váró kép van — csak annak számoljuk, aki látja.
+		$this->church['hasPendingPhotos'] = $user->uid > 0 && $church->writeAccess && $church->hasPendingPhotos;
         $this->neighbours = $church->neighbours;
         
         

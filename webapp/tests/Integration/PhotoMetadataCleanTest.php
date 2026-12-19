@@ -277,6 +277,38 @@ final class PhotoMetadataCleanTest extends TestCase {
         self::assertTrue(\PhotoMetadata::vanTennivalo($j));
     }
 
+    /**
+     * #946: a jóváhagyásra váró kép fájljai `.fuggo` néven állnak. Nem árvák: a tisztítás
+     * őket is megtisztítja és forgatja, a nevük marad (nem kerülnek a nyilvános címükre).
+     * A sor nélküli `.fuggo` viszont árva kép.
+     */
+    public function testAPendingPhotosFilesAreCleanedUnderTheirPendingName(): void {
+        $tartalom = JpegFixture::exiffel(JpegFixture::negyszinu(400, 200), 6);
+        file_put_contents($this->konyvtar . '/fuggo.jpg.fuggo', $tartalom);
+        imagejpeg(imagescale(imagecreatefromstring($tartalom), 60), $this->konyvtar . '/kicsi/fuggo.jpg.fuggo');
+        DB::table('photos')->insert([
+            'church_id' => $this->churchId, 'filename' => 'fuggo.jpg', 'title' => 'függő', 'status' => 'pending',
+            'flag' => 'n', 'weight' => 0, 'width' => 400, 'height' => 200,
+        ]);
+        file_put_contents($this->konyvtar . '/elutasitott.jpg.fuggo', JpegFixture::negyszinu(40, 20));
+        touch($this->konyvtar . '/elutasitott.jpg.fuggo', time() - 7200);
+
+        $j = \PhotoMetadata::tisztit($this->gyoker, ['alkalmaz' => true, 'arvak_torlese' => true]);
+
+        self::assertSame([], $j['hibak']);
+        self::assertSame(3, $j['javitott'], 'exif.jpg, allo.jpg és a függő kép');
+        self::assertStringNotContainsString(JpegFixture::JELZO, file_get_contents($this->konyvtar . '/fuggo.jpg.fuggo'));
+        self::assertSame('BRWG', JpegFixture::sarkok($this->konyvtar . '/fuggo.jpg.fuggo'));
+        self::assertSame('BRWG', JpegFixture::sarkok($this->konyvtar . '/kicsi/fuggo.jpg.fuggo'));
+        self::assertFileDoesNotExist($this->konyvtar . '/fuggo.jpg', 'nem kerülhet a nyilvános nevére');
+        self::assertFileDoesNotExist($this->konyvtar . '/kicsi/fuggo.jpg');
+        $sor = DB::table('photos')->where('church_id', $this->churchId)->where('filename', 'fuggo.jpg')->first();
+        self::assertSame([200, 400], [(int) $sor->width, (int) $sor->height]);
+
+        self::assertFileDoesNotExist($this->konyvtar . '/elutasitott.jpg.fuggo', 'a sor nélküli függő fájl árva');
+        self::assertSame(3, $j['arva_torolve']);
+    }
+
     private function kep(string $nev, string $tartalom, array $meret): void {
         file_put_contents($this->konyvtar . '/' . $nev, $tartalom);
         // A bélyegkép mindig GD-ből jött: metaadat nincs rajta, de a nyers irányt viszi.

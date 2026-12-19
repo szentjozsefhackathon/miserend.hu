@@ -541,8 +541,32 @@ class Church extends \Illuminate\Database\Eloquent\Model {
 
         return $church;
         }   
+    /*
+     * #946: CSAK a jóváhagyott képek. Minden nyilvános kimenet ezt használja: a
+     * templomoldal és az og:image, a térkép-végpont, a gyűjtőoldal, az API `photos`
+     * mezője és az sqlite-export `kep` oszlopa.
+     *
+     * Globális scope-ot szándékosan nem tettem a Photo-ra: az a szerkesztő szűkített
+     * keresését (#870) és minden cron/eszköz lekérdezését is megváltoztatná.
+     */
     public function photos() {
-        return $this->hasMany('\Eloquent\Photo')->ordered();
+        return $this->hasMany('\Eloquent\Photo')->approved()->ordered();
+    }
+
+    /** #946: minden kép, a jóváhagyásra várók elöl — a szerkesztőnek. */
+    public function allPhotos() {
+        return $this->hasMany('\Eloquent\Photo')
+                ->orderByRaw("COALESCE(photos.status, 'pending') = 'pending' DESC")
+                ->ordered();
+    }
+
+    /** #946: a jóváhagyásra váró képek. */
+    public function pendingPhotos() {
+        return $this->hasMany('\Eloquent\Photo')->pending();
+    }
+
+    public function getHasPendingPhotosAttribute(): bool {
+        return $this->pendingPhotos()->exists();
     }
 
     public function getMassRRulesByPeriodAttribute()
