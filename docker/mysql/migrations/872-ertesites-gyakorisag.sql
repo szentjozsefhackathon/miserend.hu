@@ -3,7 +3,7 @@
 --
 -- !!! ELŐTTE BACKUP:
 --    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
---      | gzip > backup-PRE-872.sql.gz
+--      | gzip > ~/backup-PRE-872.sql.gz
 --
 -- Futtatás:
 --    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \

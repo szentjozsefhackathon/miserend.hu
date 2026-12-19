@@ -3,7 +3,7 @@
 --
 -- !!! ELŐTTE BACKUP:
 --    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
---      | gzip > backup-PRE-706.sql.gz
+--      | gzip > ~/backup-PRE-706.sql.gz
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
@@ -34,7 +34,7 @@ USE miserend;
 -- vissza kellene állítani:
 --
 --    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" miserend misek' \
---      | gzip > misek-2026-08.sql.gz
+--      | gzip > ~/misek-2026-08.sql.gz
 --
 -- Ha ez megvan, jöhet:
 

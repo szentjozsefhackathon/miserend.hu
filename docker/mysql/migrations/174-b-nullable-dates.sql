@@ -4,7 +4,7 @@
 --
 -- !!! ELOTTE BACKUP:
 --    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
---      | gzip > backup-PRE-174-B.sql.gz
+--      | gzip > ~/backup-PRE-174-B.sql.gz
 --
 -- Sorrend: (1) sql_mode lazitas, (2) ALTER-ek (az oszlopok nullable-le/
 --          NOT NULL DEFAULT CURRENT_TIMESTAMP-pa valnak; a regi 0000-00-00

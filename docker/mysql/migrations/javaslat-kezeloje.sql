@@ -6,7 +6,7 @@
 --
 -- !!! ELŐTTE BACKUP:
 --    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
---      | gzip > backup-PRE-kezelo.sql.gz
+--      | gzip > ~/backup-PRE-kezelo.sql.gz
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
