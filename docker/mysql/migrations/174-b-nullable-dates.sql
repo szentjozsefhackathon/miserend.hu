@@ -2,7 +2,9 @@
 -- A séma-diffből (initdb.d/02-schema.sql) 1:1 generálva -> csak LÉTEZŐ,
 -- ténylegesen változott oszlopokat érint.
 --
--- !!! ELOTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-174-B.sql
+-- !!! ELOTTE BACKUP:
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
+--      | gzip > ~/backup-PRE-174-B.sql.gz
 --
 -- Sorrend: (1) sql_mode lazitas, (2) ALTER-ek (az oszlopok nullable-le/
 --          NOT NULL DEFAULT CURRENT_TIMESTAMP-pa valnak; a regi 0000-00-00

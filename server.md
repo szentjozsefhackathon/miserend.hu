@@ -7,9 +7,8 @@ Aztán a docker: `docker compose miserend up -d`
 Ha teljes mysqldump másolásra van szükség: 
 
 ```
- docker cp [local sql file] mysql:/file.sql
- docker exec -it -u root mysql bash
- mysql -u user -p miserend < file.sql
+ docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < [local sql file]
+ gunzip -c [mentés].sql.gz | docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend'
 ```
 
 A `user` fiók neve/jelszava a `MYSQL_USER` / `MYSQL_PASSWORD` env-változóból jön
