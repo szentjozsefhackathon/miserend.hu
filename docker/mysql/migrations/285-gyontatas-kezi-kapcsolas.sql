@@ -1,12 +1,13 @@
 -- #285: gyóntatás kézi kapcsolása a mobilappból — ÉLES migráció.
 --
--- Futtatás, a KÓD ELŐTT (a templomoldal gyóntatás-szakaszai az `until`-t is lekérdezik,
--- nélküle elszállnak):
+-- Futtatás, legkésőbb a mobilapp bekötése előtt:
 --    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
 --      < docker/mysql/migrations/285-gyontatas-kezi-kapcsolas.sql
 --
 -- Csak hozzáad, mindhárom oszlop NULL-ozható. A meglévő (érzékelős) sorok NULL-t kapnak,
--- és pontosan úgy viselkednek, mint eddig.
+-- és pontosan úgy viselkednek, mint eddig. Bármikor futhat: a régi kód nem látja az új
+-- oszlopokat. Ha a kód megy ki előbb, csak az új végpont (POST /api/v4/confession) ad
+-- hibát; a templomoldal, a naptár és az API az érzékelős sorokat ugyanúgy olvassa.
 
 USE `miserend`;
 

@@ -295,4 +295,40 @@ final class ManualConfessionValidityTest extends TestCase {
         self::assertSame(40 * self::PERC, $szakaszok[0]['duration']);
         self::assertSame('OFF', $this->statusz());
     }
+
+    /* ---- a migráció előtt ---- */
+
+    /**
+     * Az új oszlopok nélkül az olvasó oldal nem száll el, az érzékelő úgy működik, mint eddig.
+     *
+     * A naptár minden templomnál lekéri a szakaszokat, sor nélkül is. Ha a lekérdezés
+     * felsorolná a még hiányzó `until`-t, a migráció előtt kitelepített kód minden templom
+     * naptárát elvinné. A migráció előtti táblát egy azonos nevű ideiglenes tábla adja: ez
+     * csak erre a kapcsolatra szól, és eltakarja a valódit.
+     */
+    public function testTheReadSideWorksWithoutTheNewColumns(): void {
+        $this->ora('2026-08-20 12:00:00 +02:00');
+        DB::statement("CREATE TEMPORARY TABLE confessions (
+            id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            deduplicationId CHAR(36) NOT NULL,
+            church_id INT NOT NULL,
+            local_id INT NOT NULL,
+            `timestamp` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            fulldata LONGTEXT NOT NULL,
+            status ENUM('ON','OFF') NOT NULL
+        )");
+        try {
+            $this->erzekelo('ON', -30 * self::PERC);
+
+            self::assertSame('ON', $this->statusz());
+
+            $szakaszok = $this->szakaszok();
+
+            self::assertCount(1, $szakaszok);
+            self::assertSame($this->ido(-30 * self::PERC), $szakaszok[0]['start']);
+            self::assertArrayNotHasKey('end', $szakaszok[0], 'még tart');
+        } finally {
+            DB::statement('DROP TEMPORARY TABLE IF EXISTS confessions');
+        }
+    }
 }

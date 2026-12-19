@@ -134,8 +134,10 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 ### `285-gyontatas-kezi-kapcsolas.sql`
 
 Három NULL-ozható oszlop a `confessions`-re (`until`, `user_id`, `confessor`): a mobilapp
-kézi gyóntatás-kapcsolása (#285). Csak hozzáad. **A kód előtt fusson** — a templomoldal
-gyóntatás-szakaszai az `until`-t is lekérdezik, nélküle elszállnak.
+kézi gyóntatás-kapcsolása (#285). Csak hozzáad, és bármikor futhat: a régi kód nem látja az
+új oszlopokat. Amíg nem futott le, csak az új végpont (`POST /api/v4/confession`) ad hibát;
+a templomoldal, a naptár és az API az érzékelős sorokat ugyanúgy olvassa. **A mobilapp
+bekötése előtt kell.**
 
 **Kell-e még?**
 ```sql
