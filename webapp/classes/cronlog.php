@@ -62,8 +62,13 @@ class CronLog {
         };
     }
 
-    public static function forJob(string $job): self {
-        return new self($job, PHP_SAPI !== 'cli');
+    /**
+     * @param string $sapi a futtató környezet, alapból a PHP_SAPI. Paraméter, hogy a teszt a
+     *                     böngészős futást is mérhesse. A `cli-server` (a PHP beépített
+     *                     webszervere) HTTP-kérést szolgál ki, az is böngészős futás.
+     */
+    public static function forJob(string $job, string $sapi = PHP_SAPI): self {
+        return new self($job, $sapi !== 'cli');
     }
 
     /**

@@ -17,10 +17,26 @@ class CronLogTest extends TestCase {
     /** @var string[] */
     private array $szerverNaplo = [];
     private string $futtatasKimenete = '';
+    /** Ide megy a valódi error_log(), vagyis a szerver-napló. */
+    private string $errorLog;
+    private string $eredetiErrorLog;
+    private int $eredetiUserAbort;
 
     protected function setUp(): void {
         parent::setUp();
         CronLogTestMunka::$kapott = [];
+        CronLogTestMunka::$userAbortFutasKozben = null;
+        $this->errorLog = (string) tempnam(sys_get_temp_dir(), 'cronlog-test');
+        $this->eredetiErrorLog = (string) ini_get('error_log');
+        ini_set('error_log', $this->errorLog);
+        $this->eredetiUserAbort = ignore_user_abort();
+    }
+
+    protected function tearDown(): void {
+        ignore_user_abort((bool) $this->eredetiUserAbort);
+        ini_set('error_log', $this->eredetiErrorLog);
+        @unlink($this->errorLog);
+        parent::tearDown();
     }
 
     private function naplo(bool $web = true): \CronLog {
@@ -177,6 +193,58 @@ class CronLogTest extends TestCase {
         $this->assertStringContainsString('3. darab', $this->futtatasKimenete);
     }
 
+    /**
+     * Egy félórás futást a böngésző ritkán vár ki, ezért böngészős futásnál a sor a
+     * szerver-naplóba is kimegy. Parancssorban nem: a cron-loop a stderr-t is a
+     * kimenetébe fűzi, ott minden sor kétszer jelenne meg.
+     *
+     * @dataProvider futtatoKornyezetek
+     */
+    public function testAForJobAFuttatoKornyezetSzerintIrASzerverNaploba(string $sapi, bool $szerverNaploba): void {
+        $log = \CronLog::forJob('\Valami->munka()', $sapi);
+        ob_start();
+        $log('Pótindexelés 500 templomra.');
+        $kimenet = (string) ob_get_clean();
+
+        $this->assertSame("Pótindexelés 500 templomra.<br>\n", $kimenet);
+        $sor = '[miserend] cron \Valami->munka(): Pótindexelés 500 templomra.';
+        if ($szerverNaploba) {
+            $this->assertStringContainsString($sor, (string) file_get_contents($this->errorLog));
+        } else {
+            $this->assertSame('', (string) file_get_contents($this->errorLog));
+        }
+    }
+
+    public static function futtatoKornyezetek(): array {
+        return [
+            'Apache'                 => ['apache2handler', true],
+            'PHP-FPM'                => ['fpm-fcgi', true],
+            'PHP beépített szervere' => ['cli-server', true],
+            'parancssor'             => ['cli', false],
+        ];
+    }
+
+    /** A cron-loop és a hoszt crontabja parancssorból hív: ott a futtató nem ír a szerver-naplóba. */
+    public function testParancssoriFutasbanAFuttatoNemIrASzerverNaploba(): void {
+        $this->futtat('naplozo');
+
+        $this->assertStringContainsString('indul', $this->futtatasKimenete);
+        $this->assertSame('', (string) file_get_contents($this->errorLog));
+    }
+
+    /**
+     * A napló menet közben ír a kimenetre. Ha közben bezárják a böngészőt, a PHP a
+     * következő kiírásnál leállítaná a munkát, a félbehagyott mise-újraindexelés pedig
+     * lyukat hagy az indexben.
+     */
+    public function testANaplosMunkaABongeszoBezarasaUtanIsVegigfut(): void {
+        ignore_user_abort(false);
+
+        $this->futtat('naplozo');
+
+        $this->assertSame(1, CronLogTestMunka::$userAbortFutasKozben);
+    }
+
     private function futtat(string $fuggveny): string {
         // A konstruktor a teljes cron-kört futtatná (zár, esedékes munkák); itt csak a
         // munka meghívását nézzük.
@@ -195,9 +263,12 @@ class CronLogTestMunka {
 
     /** @var array<int, mixed> */
     public static array $kapott = [];
+    /** Az ignore_user_abort() értéke a munka futása közben. */
+    public static ?int $userAbortFutasKozben = null;
 
     public static function naplozo(array $tids = [], ?callable $logger = null): void {
         self::$kapott[] = $logger;
+        self::$userAbortFutasKozben = ignore_user_abort();
         if ($logger) {
             $logger('indul');
             $logger('kész');
