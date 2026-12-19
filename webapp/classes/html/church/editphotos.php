@@ -34,7 +34,8 @@ class EditPhotos extends \Html\Html {
             $this->modify();
         }
         
-		$this->church->photos;
+        // #946: a szerkesztő MINDEN képet lát, a jóváhagyásra várókat elöl.
+		$this->church->allPhotos;
         $this->title = $this->church->fullName;
 		
     }
@@ -46,6 +47,8 @@ class EditPhotos extends \Html\Html {
         if ($churchFields === false || !isset($churchFields['id']) || $churchFields['id'] != $this->tid) {
             throw new \Exception("Gond van a módosítandó templom azonosítójával.");
         }
+
+        global $user;
 
         $photos = \Request::Fields('photos');
         if ($photos !== false) {
@@ -77,13 +80,16 @@ class EditPhotos extends \Html\Html {
                     $origPhoto->title = $modPhoto['title'];
                     $origPhoto->save();
                     if (isset($modPhoto['delete'])) {
+                        // #946: a függő kép törlése az elutasítás — a fájljaival együtt.
                         $origPhoto->delete();
+                    } elseif (!empty($modPhoto['jovahagy']) && $origPhoto->isPending()) {
+                        // #946: jóváhagyás. Az oldalt írási jog és CSRF-token őrzi.
+                        $origPhoto->approve($user);
                     }
                 }
             }
         }
 
-        global $user;
         $this->church->log .= "\nFotók: " . $user->login . " (" . date('Y-m-d H:i:s') . ")";
                
         switch (\Request::Simpletext('modosit')) {

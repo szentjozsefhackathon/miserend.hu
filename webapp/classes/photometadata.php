@@ -155,7 +155,16 @@ class PhotoMetadata {
                 continue;
             }
             $tid = (int) $templom;
-            $nevek = array_flip(DB::table('photos')->where('church_id', $tid)->pluck('filename')->all());
+            // #946: a jóváhagyásra váró kép fájlja `.fuggo` toldalékkal áll — az sem árva.
+            // A toldalék nélküli nevet is elfogadjuk: a migráció és a kódtelepítés között
+            // feltöltött függő kép még a régi módon, nyilvános néven került ki.
+            $nevek = [];
+            foreach (DB::table('photos')->where('church_id', $tid)->get(['filename', 'status']) as $sor) {
+                $nevek[$sor->filename] = true;
+                if ($sor->status !== \Eloquent\Photo::JOVAHAGYOTT) {
+                    $nevek[$sor->filename . \Eloquent\Photo::FUGGO_UTOTAG] = true;
+                }
+            }
 
             foreach (['', '/kicsi'] as $al) {
                 $konyvtar = $gyoker . '/' . $templom . $al;
@@ -281,7 +290,7 @@ class PhotoMetadata {
         if ($tajolas >= 5) {
             $j['meretcsere'] += DB::table('photos')
                 ->where('church_id', $tid)
-                ->where('filename', $nev)
+                ->where('filename', self::sorNev($nev))
                 ->where('width', $szelesseg)
                 ->where('height', $magassag)
                 ->update(['width' => $magassag, 'height' => $szelesseg]);
@@ -326,7 +335,7 @@ class PhotoMetadata {
     /** Egy `photos` sor nélküli fájl: jelentjük, és kérésre töröljük. */
     private static function arva(string $ut, string $nev, bool $torolheto, bool $lista, array &$j): void {
         $j['arva']++;
-        $kep = in_array(strtolower(pathinfo($nev, PATHINFO_EXTENSION)), self::KEP_KITERJESZTESEK, true);
+        $kep = in_array(strtolower(pathinfo(self::sorNev($nev), PATHINFO_EXTENSION)), self::KEP_KITERJESZTESEK, true);
         if ($lista) {
             $j['lista'][] = $ut . ($kep ? ' (árva)' : ' (árva, nem kép — l. tools/photo-audit.php)');
         }
@@ -340,6 +349,13 @@ class PhotoMetadata {
         } else {
             $j['hibak'][$ut] = 'az árva fájl nem törölhető';
         }
+    }
+
+    /** #946: a fájlnév a `photos` sorban — a függő kép `.fuggo` toldaléka nélkül. */
+    private static function sorNev(string $nev): string {
+        return str_ends_with($nev, \Eloquent\Photo::FUGGO_UTOTAG)
+            ? substr($nev, 0, -strlen(\Eloquent\Photo::FUGGO_UTOTAG))
+            : $nev;
     }
 
     /** Egy könyvtár bejegyzései, rendezve, a . és .. nélkül. */
