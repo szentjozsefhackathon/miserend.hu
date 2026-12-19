@@ -217,7 +217,7 @@ class Church extends \Html\Html {
                 
         $this->photos;
         if (isset($this->photos[0])) {
-            $this->addExtraMeta("og:image", "/kepek/templomok/" . $tid . "/" . $this->photos[0]->fajlnev);
+            $this->addExtraMeta("og:image", self::ogImage($this->photos[0]));
         }
 
         if ($user->checkFavorite($tid)) {
@@ -235,6 +235,22 @@ class Church extends \Html\Html {
   
 
   
+    }
+
+    /**
+     * A megosztási előnézet (og:image) képe: a templom első képe, abszolút címmel.
+     *
+     * Eddig egy nem létező `fajlnev` mezőt olvastunk. Az Eloquent erre hiba helyett
+     * null-t ad, így az og:image a templom képkönyvtára lett (`/kepek/templomok/<id>/`,
+     * amire 403 jön), ráadásul relatív címmel: a megosztott templomoldal előnézetében
+     * soha nem volt kép. A címet a megosztó oldal (Facebook, Messenger stb.) tölti le,
+     * nem a böngésző, ezért abszolút — ahogy az sqlite-export `kep` mezőjében is.
+     *
+     * A fájlnevet kódoljuk: a régi, kézzel feltöltött képek között van szóközös, ékezetes
+     * és szögletes zárójeles név is, és a meta-tag tartalmát az addExtraMeta() nem escape-eli.
+     */
+    static function ogImage(\Eloquent\Photo $photo): string {
+        return DOMAIN . '/kepek/templomok/' . $photo->church_id . '/' . rawurlencode((string) $photo->filename);
     }
 
     static function factory($path) {
