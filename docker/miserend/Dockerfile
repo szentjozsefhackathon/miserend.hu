@@ -61,7 +61,12 @@ RUN python3 docker/miserend/calendar_deploy.py \
  && if [ -d /miserend/webapp/fonts ]; then cp -a /miserend/webapp/fonts /opt/mcal-dist/; fi
 
 # Permissions
-RUN chown -R www-data:www-data webapp/fajlok
+#
+# A fajlok/tmp nincs a build-kontextusban (.dockerignore), de a tmp kötet csatolási
+# pontja. Üresen, www-data tulajdonnal kell itt lennie: hiányában egy újonnan létrejövő
+# kötet root tulajdonú, és a www-data nem tud bele cache-t írni.
+RUN mkdir -p webapp/fajlok/tmp \
+ && chown -R www-data:www-data webapp/fajlok
 
 # Install Composer
 RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" \
