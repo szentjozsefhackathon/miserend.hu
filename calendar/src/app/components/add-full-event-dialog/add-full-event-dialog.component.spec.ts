@@ -10,6 +10,7 @@ import {Rite} from '../../enum/rites';
 import {LanguageCode} from '../../enum/language-code';
 import {Renum} from '../../enum/recurrence';
 import {Day} from '../../enum/day';
+import {DateTimeUtil} from '../../util/date-time-util';
 
 function makeGeneratedPeriod(overrides: Partial<GeneratedPeriod> = {}): GeneratedPeriod {
   return {
@@ -487,5 +488,115 @@ describe('AddFullEventDialogComponent (#458 szerkesztéskor nincs dátum-alapú 
     await setup([teli], editData('ADD_NEW_MASS'));
 
     expect(component.periodCtr.value).toEqual(teli);
+  });
+});
+
+/**
+ * #958: a 24:00-t a timepicker nem érti (0–23 óra), a modellbe Invalid Date kerül, és
+ * eddig a „meg kell adni az időpontot" hiba jelent meg. Most megmondjuk, mit kell
+ * helyette (az éjfél a következő nap 00:00), és a mentés nem megy át.
+ */
+describe('AddFullEventDialogComponent (#958 24:00)', () => {
+  let component: AddFullEventDialogComponent;
+  let fixture: ComponentFixture<AddFullEventDialogComponent>;
+
+  async function setup() {
+    const periodServiceMock = {
+      getSelectableGeneratedPeriodsByDate: jasmine.createSpy().and.returnValue(of([makeGeneratedPeriod()])),
+      getPeriodById: jasmine.createSpy().and.returnValue(null),
+      getSpecialPeriodType: jasmine.createSpy().and.returnValue(null),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [AddFullEventDialogComponent],
+      providers: [
+        provideTranslateService(),
+        {provide: MAT_DIALOG_DATA, useValue: makeDialogData()},
+        {provide: MatDialogRef, useValue: {close: jasmine.createSpy()}},
+        {provide: PeriodService, useValue: periodServiceMock},
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddFullEventDialogComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  /**
+   * Ahogy a gondnok teszi: beírja (a változásészlelés közben lefut, a mező még fókuszban
+   * van), majd továbblép — a modell az `updateOn: 'blur'` miatt csak ekkor frissül.
+   */
+  async function beir(szoveg: string) {
+    const input = component.startTimeInput!.nativeElement;
+    input.focus();
+    input.value = szoveg;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    input.dispatchEvent(new Event('change'));
+    input.blur();
+    input.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  /** A Mentés gombbal, ahogy a felületen (OnPush: a sablon eseménye frissíti a nézetet). */
+  function ment() {
+    const gomb = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(b => b.textContent!.trim() === 'SAVE')!;
+    gomb.click();
+    fixture.detectChanges();
+  }
+
+  function hibauzenetek(): string[] {
+    return Array.from(fixture.nativeElement.querySelectorAll('mat-error') as NodeListOf<HTMLElement>)
+      .map(e => e.textContent!.trim());
+  }
+
+  it('a 24:00-ra az éjféli súgót mutatja, nem a „meg kell adni" hibát, és nem ment', async () => {
+    await setup();
+
+    await beir('24:00');
+    ment();
+
+    expect(DateTimeUtil.isValidDate(component.data.event.start)).withContext('a timepicker nem érti').toBeFalse();
+    expect(component.midnight24Error).toBeTrue();
+    expect(component.startTimeError).toBeFalse();
+    expect(hibauzenetek()).toEqual(['ERRORS.MIDNIGHT_24']);
+    expect(component.dialogRef.close).not.toHaveBeenCalled();
+  });
+
+  it('már beíráskor jelez, mentés előtt', async () => {
+    await setup();
+
+    await beir('24:00');
+
+    expect(hibauzenetek()).toEqual(['ERRORS.MIDNIGHT_24']);
+  });
+
+  it('a 00:00-ra javítva eltűnik a súgó, és a mentés átmegy', async () => {
+    await setup();
+
+    await beir('24:00');
+    await beir('0:00');
+    ment();
+
+    expect(component.midnight24Error).toBeFalse();
+    expect(hibauzenetek()).toEqual([]);
+    expect(component.data.event.start.getHours()).toBe(0);
+    expect(component.dialogRef.close).toHaveBeenCalled();
+  });
+
+  it('az üres időpontra továbbra is a „meg kell adni" hibát mutatja', async () => {
+    await setup();
+
+    await beir('');
+    ment();
+
+    expect(component.midnight24Error).toBeFalse();
+    expect(component.startTimeError).toBeTrue();
+    expect(hibauzenetek()).toEqual(['ERRORS.REQUIRED_START_TIME']);
+    expect(component.dialogRef.close).not.toHaveBeenCalled();
   });
 });

@@ -131,6 +131,22 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 1 -> még nem futott le
 ```
 
+### `958-ejfeli-mise.sql`
+
+A 24:00-ra mentett éjféli misét a következő nap 00:00-jára írja át, a napját eggyel
+későbbre (#958). Ezek a régi `misek` táblából jöttek; a #958 előtti kód a megadott nap
+00:00-jára, egy nappal korábbra tette őket. A kódtól független, a deploy előtt is
+futtatható. Az `updated_at` mai lesz, így a következő `updateMasses` teljes
+újraindexelést indít.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE start_date REGEXP '[T ]24:'
+    OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
+-- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
+```
+
 ---
 
 ## Nem SQL, de deploy után kell

@@ -28,6 +28,17 @@ export class DateTimeUtil {
   }
 
   /**
+   * #958: 24 órás időpontot gépeltek-e be (`24:00`, `24.00`, `24:30`)?
+   *
+   * A régi miserendben az éjféli mise `24:00` volt; ma az éjfél a következő nap 00:00.
+   * A timepicker a 24-es órát nem érti, Invalid Date lesz belőle — ezt csak a beírt
+   * szövegből lehet felismerni.
+   */
+  public static isHour24(text: unknown): boolean {
+    return typeof text === 'string' && /^\s*24\s*[:.]\s*\d{1,2}(\s*[:.]\s*\d{1,2})?\s*$/.test(text);
+  }
+
+  /**
    * Ez a függvény gyártotta a `2026-01-01TNaN:NaN:NaN` kezdéseket, amik némán eltűntek
    * az oldalról: a `pad(NaN)` a "NaN" sztringet adja, a szerver pedig ellenőrzés nélkül
    * kiírta. A hibás mise a szerkesztőben látszott, a keresőben soha — a nagyatádi

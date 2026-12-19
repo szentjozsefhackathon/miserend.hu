@@ -159,15 +159,19 @@
         <mat-form-field>
           <mat-label>{{'START_TIME' | translate}}</mat-label>
           <input matInput
+                 #startTimeInput
                  [matTimepicker]="timepicker"
                  [(ngModel)]="data.event.start"
                  (ngModelChange)="onStartTimeChange()"
                  (ngAfterViewChecked)="onStartTimeChange()"
                  (change)="onStartTimeChange()"
+                 (input)="checkMidnight24()"
                  [ngModelOptions]="{updateOn: 'blur'}">
           <mat-timepicker #timepicker/>
           <mat-timepicker-toggle [for]="timepicker" matSuffix/>
-          @if (startTimeError) {
+          @if (midnight24Error) {
+            <div><mat-error class="input-error">{{ 'ERRORS.MIDNIGHT_24' | translate }}</mat-error></div>
+          } @else if (startTimeError) {
             <div><mat-error class="input-error">{{ 'ERRORS.REQUIRED_START_TIME' | translate }}</mat-error></div>
           }
         </mat-form-field>

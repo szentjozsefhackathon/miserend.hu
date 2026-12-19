@@ -327,6 +327,33 @@ class CalMass extends CalModel
                     }
                 }
                 
+                /*
+                 * #958: a 24:00-ra mentett mise a KÖVETKEZŐ nap 00:00-ja.
+                 *
+                 * A Carbon ezt tudja, a `24:00`-t átfordítja a következő napra. Lent viszont
+                 * csak az óra-perc-másodperc marad meg belőle: a dátumot az időszak kezdete
+                 * adja, a napot a szabály `bymonthday`-e, ami a megadott napra mutat. Így a
+                 * dec. 24. 24:00-ra mentett éjféli mise dec. 24. 00:00-kor, a 23-áról 24-ére
+                 * virradó éjjel jelent meg (API, sqlite, iCal).
+                 *
+                 * Csak ott írjuk át, ahol egyértelmű, mit jelentett (l. `midnight24ToNextDay()`);
+                 * a többi sor úgy generálódik, ahogy eddig. A helyes, 00:00-ás sorokhoz nem
+                 * nyúl. A tárolt adatot a 958-as migráció javítja, a mentés pedig már nem
+                 * fogad el 24:00-t.
+                 */
+                if (!empty($mass->period_id) && is_array($rrule) && self::isHour24($rrule['dtstart'] ?? null)) {
+                    $atirt = self::midnight24ToNextDay([
+                        'period_id' => $mass->period_id,
+                        'start_date' => $mass->start_date,
+                        'rrule' => $rrule,
+                    ]);
+                    if ($atirt !== null) {
+                        $rrule = $atirt['rrule'];
+                    } else {
+                        error_log("#958: 24:00-ás kezdés, a szabály nem írható át pontosan, mass ID {$mass->id}");
+                    }
+                }
+
                 if (!is_array($rrule) || empty($rrule)) {
                     
                     // throw new \Exception('Ilyennek igazából nem szabadna lennie, mert egy napos rrule-t kapnak az egyedi alkalmak. ');
@@ -650,6 +677,9 @@ class CalMass extends CalModel
      */
     public static function invalidDateTimeReason(array $massData): ?string {
         $start = $massData['start_date'] ?? null;
+        if (self::isHour24($start)) {
+            return 'A kezdés nem lehet 24:00 (' . $start . '). ' . self::EJFEL_SZABALY;
+        }
         if ($start !== null && $start !== '' && !self::isParsableDateTime($start)) {
             return 'A kezdés nem értelmezhető: ' . $start;
         }
@@ -664,12 +694,121 @@ class CalMass extends CalModel
 
         foreach (['dtstart', 'until'] as $mezo) {
             $ertek = $rrule[$mezo] ?? null;
+            if (self::isHour24($ertek)) {
+                return 'Az ismétlődés ' . $mezo . ' értéke nem lehet 24:00 (' . $ertek . '). ' . self::EJFEL_SZABALY;
+            }
             if ($ertek !== null && $ertek !== '' && !self::isParsableDateTime($ertek)) {
                 return 'Az ismétlődés ' . $mezo . ' értéke nem értelmezhető: ' . $ertek;
             }
         }
 
         return null;
+    }
+
+    /** #958: a 24:00-ás kezdést elutasító hibaüzenet második fele. */
+    public const EJFEL_SZABALY = 'Az éjfél a következő nap 00:00: a szentesti éjféli mise kezdete dec. 25. 00:00.';
+
+    /**
+     * #958: 24 órás-e az időpont (`2026-12-24T24:00:00`)?
+     *
+     * A PHP és a böngésző is a következő nap 00:00-jának olvassa, a szabály napjai
+     * (`bymonthday`, `byweekday`) viszont a megadott napra mutatnak: a szerver így a
+     * megadott nap 00:00-jára tette a misét, a szerkesztő naptára sehova. A mentés
+     * ezért elutasítja; a 24:30-at is.
+     */
+    public static function isHour24($value): bool {
+        return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}[T ]24:/', trim($value)) === 1;
+    }
+
+    /**
+     * #958: a 24:00-ra mentett mise átírása a következő nap 00:00-jára.
+     *
+     * Csak ott írunk át, ahol egyértelmű, mit jelentett:
+     *
+     *  - Karácsony-szabály (havi, `bymonth` 12, egyetlen `bymonthday` 24 vagy 25): a
+     *    nap eggyel nő, és az időszakon belül marad. A dec. 26. 24:00 már 27-e lenne,
+     *    az kívül esik a Karácsony időszakon és a napválasztón is;
+     *  - egyszeri alkalom (időszak nélkül; szabály nélkül vagy napi, egyszeri
+     *    szabállyal): csak a dátum lép, hónap- és évváltással együtt.
+     *
+     * A heti szabályt NEM írjuk át: a szombat 24:00 vasárnapra lépne, az időszak utolsó
+     * szombatja után viszont az már kívül esik. A „hónap első szombatja" utáni nap nem
+     * mindig a hónap első vasárnapja, a páros-páratlan hét pedig vasárnapról hétfőre
+     * lépve hetet vált. Ezeket kézzel kell eldönteni.
+     *
+     * A 958-as migráció ugyanezt csinálja SQL-ben; a teszt a kettőt összeveti.
+     *
+     * @param array $massData snake_case: `start_date`, `rrule` (tömb vagy JSON), `period_id`
+     * @return array|null az átírt `start_date` és `rrule`, vagy null, ha nincs mit átírni,
+     *                    vagy az átírás nem egyértelmű
+     */
+    public static function midnight24ToNextDay(array $massData): ?array {
+        $rrule = $massData['rrule'] ?? null;
+        if (is_string($rrule)) {
+            $rrule = json_decode($rrule, true);
+            if (!is_array($rrule)) {
+                return null;
+            }
+        }
+        if ($rrule !== null && (!is_array($rrule) || $rrule === [])) {
+            return null;
+        }
+
+        // A kezdés és (ha van szabály) a dtstart is pontosan 24:00.
+        $start = self::nextDayOfMidnight24($massData['start_date'] ?? null);
+        $dtstart = $rrule !== null ? self::nextDayOfMidnight24($rrule['dtstart'] ?? null) : null;
+        if ($start === null || ($rrule !== null && $dtstart === null)) {
+            return null;
+        }
+
+        // Pontosan ezek a mezők, legfeljebb még `until` — ugyanígy nézi a migráció is.
+        $kulcsok = array_values(array_diff(array_keys($rrule ?? []), ['until']));
+        sort($kulcsok);
+        $freq = strtolower((string) ($rrule['freq'] ?? ''));
+        $napok = $rrule['bymonthday'] ?? null;
+
+        $karacsony = !empty($massData['period_id'])
+            && $kulcsok === ['bymonth', 'bymonthday', 'dtstart', 'freq']
+            && $freq === 'monthly'
+            && in_array($rrule['bymonth'], [12, [12]], true)
+            && is_array($napok) && array_is_list($napok) && count($napok) === 1
+            && in_array($napok[0], [24, 25], true);
+
+        $egyszeri = empty($massData['period_id']) && ($rrule === null || (
+            $kulcsok === ['count', 'dtstart', 'freq'] && $freq === 'daily' && $rrule['count'] === 1
+        ));
+
+        if (!$karacsony && !$egyszeri) {
+            return null;
+        }
+
+        if ($rrule !== null) {
+            $rrule['dtstart'] = $dtstart;
+            if ($karacsony) {
+                $rrule['bymonthday'] = [$napok[0] + 1];
+            }
+        }
+
+        return ['start_date' => $start, 'rrule' => $rrule];
+    }
+
+    /**
+     * `2026-12-24T24:00(:00)` → `2026-12-25T00:00:00`, minden más → null. Zónás vagy
+     * 24:30-as értéket szándékosan nem fordítunk: azt a mentés elutasítja, átírni nem
+     * egyértelmű.
+     */
+    private static function nextDayOfMidnight24($value): ?string {
+        if (!is_string($value)
+            || preg_match('/^(\d{4}-\d{2}-\d{2})[T ]24:00(:00)?$/', $value, $m) !== 1) {
+            return null;
+        }
+
+        $nap = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[1]);
+        if ($nap === false || $nap->format('Y-m-d') !== $m[1]) {
+            return null;
+        }
+
+        return $nap->modify('+1 day')->format('Y-m-d\T00:00:00');
     }
 
     /**
