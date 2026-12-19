@@ -4,7 +4,7 @@
     "require": {
         "twig/twig": "^3.0",
         "tinymce/tinymce": "^8.3",
-		"phpmailer/phpmailer": "^6.8.0",
+		"phpmailer/phpmailer": "^7.4",
 		"illuminate/database": "^10.0",
 		"vlucas/phpdotenv": "^5.5"
 
