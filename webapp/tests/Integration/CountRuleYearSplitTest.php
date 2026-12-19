@@ -5,7 +5,7 @@ use PHPUnit\Framework\TestCase;
 use Illuminate\Database\Capsule\Manager as DB;
 
 /**
- * #ISSUE: a darabszámos szabály (`count`) az évhatáron kettévágott időszak-példányban.
+ * #981: a darabszámos szabály (`count`) az évhatáron kettévágott időszak-példányban.
  *
  * A `generateMassPeriodInstancesForYears()` az évhatáron átnyúló példányt (Téli
  * időszámítás: 10-25 – 03-28) két darabban adja ki, és a jan. 1-jei darab elölről

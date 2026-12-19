@@ -548,7 +548,7 @@ class CalMass extends CalModel
                     $rrule['until']   = $end->toIso8601String();
 
                     /*
-                     * #ISSUE: a darabszámos szabály (`count`) az időszak-példány VALÓDI
+                     * #981: a darabszámos szabály (`count`) az időszak-példány VALÓDI
                      * kezdetétől számol, ahogy a naptár is: a `MassUtil.createCalendarEvent()`
                      * a példány első napjára teszi a dtstart-ot, és az évhatáron nem vág.
                      *
@@ -981,7 +981,7 @@ class CalMass extends CalModel
     }
 
     /**
-     * #ISSUE: a darabszámos szabályból mennyi jut az időszak-példány egy későbbi darabjára?
+     * #981: a darabszámos szabályból mennyi jut az időszak-példány egy későbbi darabjára?
      *
      * A szabályt a példány első napjától a darab kezdetéig bontom ki, a kivett napok
      * nélkül: az RFC 5545 szerint a kivett alkalom is fogy a COUNT-ból, és a `SimpleRRule`
