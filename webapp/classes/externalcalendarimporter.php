@@ -138,9 +138,9 @@ class ExternalCalendarImporter {
         $events = self::parseIcsEvents($icsContent);
         $masses = [];
         foreach ($events as $event) {
-            $mass = self::createCalMassFromEvent($event, $churchId, $calendarId);
-            // #157: az elmaradást jelző bejegyzésből nem lesz mise.
-            if ($mass !== null) {
+            // #157: az elmaradást jelző bejegyzésből nem lesz mise. Több szabályra bontott
+            // ismétlődésből viszont több (l. normalizeRRule()).
+            foreach (self::createCalMassesFromEvent($event, $churchId, $calendarId) as $mass) {
                 $masses[] = $mass;
             }
         }
@@ -555,45 +555,232 @@ class ExternalCalendarImporter {
      *   `SU,MO`      → minden vasárnap és hétfő
      *   `2SU`        → minden hónap 2. vasárnapja
      *   `-1FR`       → a hónap utolsó péntekje
+     *   `1FR,1SA`    → a hónap első péntekje ÉS első szombatja
      *
-     * A `byweekday` MINDIG tömb — ez volt a hiba forrása: a sorszámos ág korábban
-     * stringet adott, és a SimpleRRule típus-kikötése elhasalt rajta.
+     * Elemenként adom vissza a napot és a sorszámát. Az elemek sorszáma eltérhet
+     * (`2TH,4TH`), a tárolható alakra a normalizeRRule() hozza őket.
      *
-     * A sorszám a `bysetpos`-ba megy. Több, KÜLÖNBÖZŐ sorszámot (pl. `1SU,3SU`) nem
-     * tudunk leképezni erre az egy mezőre, ezért azt inkább elutasítjuk — a néma,
-     * fél-jó ismétlődés rosszabb, mint a kihagyott szabály.
-     *
-     * @return array{byweekday: string[], bysetpos: int|null}|null null: nem értelmezhető
+     * @return array<int, array{nap: string, sorszam: int|null}>|null null: nem értelmezhető
      */
     public static function parseByDay(string $value): ?array
     {
-        $napok = [];
-        $sorszamok = [];
+        $elemek = [];
 
         foreach (explode(',', $value) as $elem) {
             $elem = trim($elem);
             if ($elem === '' || !preg_match('/^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/i', $elem, $m)) {
                 return null;
             }
-            $napok[] = strtoupper($m[2]);
-            if (($m[1] ?? '') !== '') {
-                $sorszamok[] = (int) $m[1];
+            $par = [
+                'nap' => strtoupper($m[2]),
+                'sorszam' => ($m[1] ?? '') !== '' ? (int) $m[1] : null,
+            ];
+            if (!in_array($par, $elemek, true)) {
+                $elemek[] = $par;
             }
         }
 
+        return $elemek === [] ? null : $elemek;
+    }
+
+    /** A hét napjai hétfőtől, ahogy a szerver (ISO-hét) számolja őket. */
+    private const HET_NAPJAI = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+
+    /** A hónap n-edik napjai, amiket a SimpleRRule ismer (a többinél kivételt dob). */
+    private const HAVI_SORSZAMOK = [1, 2, 3, 4, 5, -1];
+
+    /**
+     * #990: a külső naptár szabálya olyan alakban, amit a szerver és a naptár UGYANÚGY bont ki.
+     *
+     * A tárolt szabályt a szerveren a `SimpleRRule` bontja ki (misék indexe, keresés, API), a
+     * weboldal naptárában az rrule.js, az iCal- és az sqlite-exportét pedig a fogyasztó, mindkettő
+     * az RFC 5545 szerint. A kettő a szerkesztő alakjain egyezik: heti napok, illetve a hónap
+     * n-edik X napja (`byweekday` EGY nappal és `bysetpos`). Az import eddig ezen kívül is
+     * nyersen tárolt, és a két oldal mást mutatott:
+     *  - `BYDAY=1FR,1SA` (első péntek és első szombat) `bysetpos: 1, byweekday: [FR, SA]` lett;
+     *    a szerver naponként veszi az elsőt (havonta kettő), az rrule.js a két nap közül a
+     *    hónap legelsőjét (havonta egy);
+     *  - a `BYDAY=2TH,4TH`-t elutasította, a sorozatból egy alkalom maradt;
+     *  - `FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU` (október utolsó vasárnapja): a szerver éves ága a
+     *    BYDAY-t nem nézi, a napot a kezdésből veszi, és csak a kezdéstől számított három évet
+     *    bontja ki, így a régi éves bejegyzésből idén semmi sem lesz;
+     *  - a `BYMONTH` és a `BYSETPOS` stringként ment: a `"10"` hónapra az rrule.js semmit nem
+     *    talál, a `"-1"` pozíción elhasal; a `-2`-es pozíción a SimpleRRule dob kivételt.
+     *
+     * Ami pontos megfelelővel átírható, azt átírom: a több napos vagy több sorszámos havi
+     * szabályt napra és sorszámra bontom (egy eseményből több mise lesz), az éves szabályt
+     * 12 havonta ismétlődő havira cserélem. Amire nincs pontos megfelelő, azt elutasítom.
+     *
+     * @param string $rrule   az RRULE értéke, pl. `FREQ=MONTHLY;BYDAY=1FR,1SA`
+     * @param string $dtstart a kezdés ISO alakban (`parseIcsDateTime()`)
+     * @return array<int, array<string, mixed>> a tárolandó szabályok, legalább egy
+     * @throws \InvalidArgumentException ha nincs pontos megfelelő; az üzenet az ok
+     */
+    public static function normalizeRRule(string $rrule, string $dtstart): array
+    {
+        $reszek = [];
+        foreach (explode(';', trim($rrule)) as $resz) {
+            if (trim($resz) === '') {
+                continue;
+            }
+            $kulcsErtek = explode('=', $resz, 2);
+            if (count($kulcsErtek) !== 2 || trim($kulcsErtek[1]) === '') {
+                throw new \InvalidArgumentException("értelmezhetetlen rész: $resz");
+            }
+            $reszek[strtoupper(trim($kulcsErtek[0]))] = strtoupper(trim($kulcsErtek[1]));
+        }
+
+        // BYMONTHDAY, BYWEEKNO, BYYEARDAY, BYHOUR…: a szerver vagy nem nézi, vagy elhasal rajta.
+        $ismeretlen = array_diff(array_keys($reszek), ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTH', 'BYSETPOS', 'WKST']);
+        if ($ismeretlen !== []) {
+            throw new \InvalidArgumentException('nem támogatott rész: ' . implode(', ', $ismeretlen));
+        }
+
+        $freq = strtolower($reszek['FREQ'] ?? '');
+        if (!in_array($freq, ['daily', 'weekly', 'monthly', 'yearly'], true)) {
+            throw new \InvalidArgumentException('nem támogatott gyakoriság: ' . ($reszek['FREQ'] ?? 'nincs'));
+        }
+
+        $interval = isset($reszek['INTERVAL']) ? self::pozitivEgesz($reszek['INTERVAL'], 'INTERVAL') : 1;
+        $count = isset($reszek['COUNT']) ? self::pozitivEgesz($reszek['COUNT'], 'COUNT') : null;
+        $honapok = isset($reszek['BYMONTH']) ? self::egeszLista($reszek['BYMONTH'], 'BYMONTH') : [];
+        $poziciok = isset($reszek['BYSETPOS']) ? self::egeszLista($reszek['BYSETPOS'], 'BYSETPOS') : [];
+        $napok = [];
+        if (isset($reszek['BYDAY'])) {
+            $napok = self::parseByDay($reszek['BYDAY']);
+            if ($napok === null) {
+                throw new \InvalidArgumentException('értelmezhetetlen BYDAY: ' . $reszek['BYDAY']);
+            }
+        }
+
+        // Egész számok, nem stringek: az rrule.js a `"10"` hónapot és a `"-1"` pozíciót nem érti.
+        $alap = ['freq' => $freq];
+        if ($interval > 1) {
+            $alap['interval'] = $interval;
+        }
+        if ($count !== null) {
+            $alap['count'] = $count;
+        }
+        if (isset($reszek['UNTIL'])) {
+            $alap['until'] = self::parseIcsDateTime($reszek['UNTIL']);
+        }
+
+        if ($freq === 'daily' || $freq === 'weekly') {
+            if ($honapok !== [] || $poziciok !== []) {
+                throw new \InvalidArgumentException('a napi és a heti szabály BYMONTH-ját és BYSETPOS-át a szerver nem nézi');
+            }
+            if (array_filter($napok, static fn(array $n): bool => $n['sorszam'] !== null) !== []) {
+                throw new \InvalidArgumentException('sorszámos nap napi vagy heti szabályban');
+            }
+            if ($napok !== []) {
+                // Hétfőtől vasárnapig: a szerver ebben a sorrendben számolja a COUNT-ot a héten belül.
+                $kodok = array_column($napok, 'nap');
+                usort($kodok, static fn(string $a, string $b): int =>
+                    array_search($a, self::HET_NAPJAI, true) <=> array_search($b, self::HET_NAPJAI, true));
+                $alap['byweekday'] = $kodok;
+            }
+            // A hét kezdete csak a több hetente, több napon ismétlődő szabálynál számít. A szerver
+            // hétfőtől számol; a naptárnak megmondjuk, különben a saját (vasárnapi) hétkezdetét veszi.
+            if ($freq === 'weekly' && $interval > 1 && count($napok) > 1) {
+                $wkst = $reszek['WKST'] ?? 'MO';
+                if ($wkst !== 'MO') {
+                    throw new \InvalidArgumentException("WKST=$wkst: a szerver a hetet hétfőtől számolja");
+                }
+                $alap['wkst'] = 'MO';
+            }
+            $alap['dtstart'] = $dtstart;
+
+            return [$alap];
+        }
+
+        if ($freq === 'yearly') {
+            // Az éves szabály 12 havonta ismétlődő havi lesz, a kezdés hónapjában. A szerver havi
+            // ága minden évre kibontja, és ismeri a hónap n-edik napját; az éves nem.
+            $honap = (int) \Carbon\Carbon::parse($dtstart)->month;
+            if ($honapok !== [] && $honapok !== [$honap]) {
+                throw new \InvalidArgumentException('az éves szabály hónapja (BYMONTH) nem a kezdés hónapja');
+            }
+            if ($napok !== [] && $honapok === []) {
+                throw new \InvalidArgumentException('éves szabály BYDAY-jel, BYMONTH nélkül (az év n-edik napja)');
+            }
+            $alap['freq'] = 'monthly';
+            $alap['interval'] = 12 * $interval;
+            $alap['bymonth'] = [$honap];
+        } elseif ($honapok !== []) {
+            throw new \InvalidArgumentException('a havi szabály BYMONTH-ját a szerver nem nézi');
+        }
+
         if ($napok === []) {
-            return null;
+            if ($poziciok !== []) {
+                throw new \InvalidArgumentException('BYSETPOS BYDAY nélkül');
+            }
+            $alap['dtstart'] = $dtstart;
+
+            return [$alap];
         }
 
-        $sorszamok = array_values(array_unique($sorszamok));
-        if (count($sorszamok) > 1) {
-            return null;
+        $sorszamos = array_filter($napok, static fn(array $n): bool => $n['sorszam'] !== null);
+        if (count($sorszamos) === count($napok)) {
+            if ($poziciok !== []) {
+                throw new \InvalidArgumentException('BYSETPOS sorszámos BYDAY mellett');
+            }
+            $parok = $napok;
+        } elseif ($sorszamos === []) {
+            if ($poziciok === []) {
+                throw new \InvalidArgumentException('a hónap minden ' . implode(', ', array_column($napok, 'nap')) . ' napja');
+            }
+            if (count($napok) > 1) {
+                // Pl. `BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1`: a hónap utolsó hétköznapja. A szerver
+                // naponként venné az utolsót, ennek nincs napokra bontott megfelelője.
+                throw new \InvalidArgumentException('BYSETPOS több nap közös sorából');
+            }
+            $parok = array_map(static fn(int $p): array => ['nap' => $napok[0]['nap'], 'sorszam' => $p], $poziciok);
+        } else {
+            throw new \InvalidArgumentException('sorszámos és sorszám nélküli nap vegyesen');
         }
 
-        return [
-            'byweekday' => $napok,
-            'bysetpos' => $sorszamok === [] ? null : $sorszamok[0],
-        ];
+        foreach ($parok as $par) {
+            if (!in_array($par['sorszam'], self::HAVI_SORSZAMOK, true)) {
+                throw new \InvalidArgumentException('a hónap ' . $par['sorszam'] . '. ' . $par['nap'] . ' napja: a szerver csak az 1–5. és az utolsót ismeri');
+            }
+        }
+        if (count($parok) > 1 && $count !== null) {
+            throw new \InvalidArgumentException('COUNT mellett nem bonthatom több szabályra');
+        }
+
+        $szabalyok = [];
+        foreach ($parok as $par) {
+            $szabalyok[] = $alap + [
+                'byweekday' => [$par['nap']],
+                'bysetpos' => $par['sorszam'],
+                'dtstart' => $dtstart,
+            ];
+        }
+
+        return $szabalyok;
+    }
+
+    private static function pozitivEgesz(string $ertek, string $kulcs): int
+    {
+        if (!preg_match('/^\d{1,4}$/', $ertek) || (int) $ertek < 1) {
+            throw new \InvalidArgumentException("$kulcs nem pozitív egész: $ertek");
+        }
+
+        return (int) $ertek;
+    }
+
+    /** @return int[] */
+    private static function egeszLista(string $ertek, string $kulcs): array
+    {
+        $lista = [];
+        foreach (explode(',', $ertek) as $elem) {
+            if (!preg_match('/^[+-]?\d{1,3}$/', trim($elem))) {
+                throw new \InvalidArgumentException("$kulcs nem egész szám: $ertek");
+            }
+            $lista[] = (int) trim($elem);
+        }
+
+        return array_values(array_unique($lista));
     }
 
     /**
@@ -630,10 +817,16 @@ class ExternalCalendarImporter {
     }
 
     /**
-     * Convert iCalendar VEVENT to CalMass object
+     * Convert iCalendar VEVENT to CalMass objects
+     *
+     * Egy eseményből általában egy mise lesz. Ha az ismétlődését több szabályra kell
+     * bontani (l. normalizeRRule()), akkor szabályonként egy, minden más mezőjük azonos.
+     * Az elmaradást jelző eseményből egy sem.
+     *
+     * @return \Eloquent\CalMass[]
      */
-    private static function createCalMassFromEvent($event, $churchId, ?int $calendarId = null) {
-        
+    private static function createCalMassesFromEvent($event, $churchId, ?int $calendarId = null): array {
+
         $summary = isset($event->SUMMARY) ? (string)$event->SUMMARY : 'External Calendar Event';
 
         /*
@@ -645,22 +838,31 @@ class ExternalCalendarImporter {
          * hívő hiába megy el.
          */
         if (\IcalEventProperties::isCancelled($summary, $event->STATUS ?? null)) {
-            return null;
+            return [];
         }
-        $startDate = self::extractStartDate($event);        
+        $startDate = self::extractStartDate($event);
         $duration = self::extractDuration($event);
-        $rrule = null;
+        $rrules = [null];
 
         if($event->RRULE) {
-            $rrule = self::extractRRule($event);
-            $rruleString = $rrule ? json_encode($rrule) : 'none';
-            if($rrule and !isset($rrule['dtstart'])) {
-                echo "  ⚠ Warning: RRULE is missing DTSTART reference, skipping RRULE: " . json_encode($rrule) . "<br>\n";    
-                $rrule = null;
+            try {
+                $rrules = self::normalizeRRule((string) $event->RRULE, $startDate);
+            } catch (\Exception $e) {
+                /*
+                 * #990: a nem átvehető szabályból nem lesz rossz napokra eső sorozat. Az
+                 * esemény az első alkalmával kerül be, ahogy eddig is minden elutasított
+                 * szabálynál. A kimenet a hosztról ütemezett cronnál elvész, ezért a
+                 * szerver-naplóba is írom.
+                 */
+                $uzenet = "templom #$churchId, „" . self::trimSummary($summary) . "”: az ismétlődést nem veszem át ("
+                    . $e->getMessage() . '), csak az első alkalmat. RRULE:' . $event->RRULE;
+                echo "  ⚠ " . htmlspecialchars($uzenet) . "<br>\n";
+                error_log('[miserend] ExternalCalendarImporter: ' . $uzenet);
+                $rrules = [null];
             }
         }
-    
-        if(!empty($event->EXDATE)) {            
+
+        if(!empty($event->EXDATE)) {
             $exdates = self::extractExDates($event);
         }
 
@@ -673,12 +875,11 @@ class ExternalCalendarImporter {
 
         $geo = \IcalEventProperties::parseGeo($event->GEO ?? null);
 
-        $calMass = \Eloquent\CalMass::make([
+        $mezok = [
             'church_id' => $churchId,
             'external_calendar_id' => $calendarId,
             'title' => $title,
             'start_date' => $startDate,
-            'rrule' => $rrule,
             'exdate' => !empty($exdates) ? $exdates : null,
             'duration' => $duration,
             // #157: eddig mindkettő be volt drótozva. A nyelvet a szabványos
@@ -702,9 +903,12 @@ class ExternalCalendarImporter {
             'location_name' => ($event->LOCATION ?? '') !== '' ? $event->LOCATION : null,
             'location_lat' => $geo['lat'] ?? null,
             'location_lon' => $geo['lon'] ?? null,
-        ]);
+        ];
 
-        return $calMass;
+        return array_map(
+            static fn(?array $rrule): \Eloquent\CalMass => \Eloquent\CalMass::make(['rrule' => $rrule] + $mezok),
+            $rrules
+        );
     }
 
     /**
@@ -815,72 +1019,6 @@ class ExternalCalendarImporter {
         } catch (\Exception $e) {
             // On any duration parsing error, default to 1 hour
             return ['hours' => 1, 'minutes' => 0];
-        }
-    }
-
-    /**
-     * Extract RRULE from iCalendar event
-     * Returns JSON: {"rule": "FREQ=WEEKLY;BYDAY=SU,MO;..."}
-     */
-    private static function extractRRule($event) {
-        if (!isset($event->RRULE)) {
-            return null;
-        }
-        
-        try {
-            $ruleArray = [];
-            $rrule = (string)$event->RRULE;
-            $rules = explode(';', $rrule);
-            foreach ($rules as $rule) {
-                [$key, $value] = explode('=', $rule);
-                if ($value) {
-                    if($key == 'FREQ') $value = strtolower($value);
-                    
-                    if ($key === 'BYDAY') {
-                        /*
-                         * #765: a BYDAY kétféle alakja eddig KÉTFÉLE TÍPUST adott:
-                         * a `SU,MO` tömböt, a `2SU` viszont sima stringet. A SimpleRRule
-                         * tömböt vár, ezért a második alak TypeError-ral megölte az egész
-                         * import futását (templom/281).
-                         *
-                         * A régi minta ráadásul némán veszített adatot: a
-                         * `(SU|MO|…)*` ismétlődő csoportból csak az UTOLSÓ találat
-                         * maradt meg, tehát egy `2SU,2MO` alakból a vasárnap eltűnt.
-                         *
-                         * Most az RFC 5545 szerint bontunk: vesszős lista, elemenként
-                         * opcionális előjeles sorszámmal.
-                         */
-                        $parsed = self::parseByDay($value);
-                        if ($parsed === null) {
-                            throw new \Exception("Unsupported RRULE parameter: $key - skipping RRULE: ". $rrule);
-                        }
-                        $ruleArray['byweekday'] = $parsed['byweekday'];
-                        if ($parsed['bysetpos'] !== null) {
-                            $ruleArray['bysetpos'] = $parsed['bysetpos'];
-                        }
-                    }
-                    else {
-                        
-                        if($key == "BYMONTHDAY") {
-                        throw new \Exception("Unsupported RRULE parameter: $key - skipping RRULE: ". $rrule);
-                        }
-
-                        $ruleArray[strtolower($key)] = $value;                
-                    }
-                }
-            }
-            if(!empty($ruleArray)) {
-                $ruleArray['dtstart'] = self::parseIcsDateTime($event->DTSTART);  // Include DTSTART for reference
-            }
-
-            // Convert dtstart and until FROM 20220913T183000 or 20220913T183000 TO 2026-12-23T23:59:00            
-            if(isset($ruleArray['until'])) {
-                $ruleArray['until'] = self::parseIcsDateTime($ruleArray['until']);
-            }
-            return $ruleArray;
-        } catch (\Exception $e) {
-            echo "  ⚠ Failed to parse RRULE: " . $e->getMessage() . "<br>\n";
-            return null;
         }
     }
 

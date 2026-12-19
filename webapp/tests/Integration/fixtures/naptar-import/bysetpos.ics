@@ -1,0 +1,27 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//miserend.hu teszt//naptar-import//HU
+X-WR-CALNAME:Szabály-alakok (BYSETPOS)
+X-WR-TIMEZONE:Europe/Budapest
+BEGIN:VEVENT
+UID:templomszenteles@miserend.test
+DTSTART;TZID=Europe/Budapest:20261025T100000
+DURATION:PT1H
+RRULE:FREQ=YEARLY;BYDAY=SU;BYSETPOS=-1;BYMONTH=10
+SUMMARY:Templomszentelés évfordulója
+END:VEVENT
+BEGIN:VEVENT
+UID:elsovasarnap@miserend.test
+DTSTART;TZID=Europe/Budapest:20270103T083000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=SU;BYSETPOS=1
+SUMMARY:Elsővasárnapi szentmise
+END:VEVENT
+BEGIN:VEVENT
+UID:masodik-negyedik-csutortok@miserend.test
+DTSTART;TZID=Europe/Budapest:20270114T170000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=TH;BYSETPOS=2,4
+SUMMARY:Szentségimádás a hónap 2. és 4. csütörtökén
+END:VEVENT
+END:VCALENDAR
