@@ -127,9 +127,15 @@ class Ical extends \Html\Html {
         // Accept either the rrule array or an array that also contains 'exdate'
         if (!$rrule || !is_array($rrule)) return ['rrule' => '', 'exdate' => ''];
         $parts = [];
+        $eves = strtolower((string) ($rrule['freq'] ?? '')) === 'yearly';
         foreach ($rrule as $k => $v) {
             // skip exdate here; handle later
             if ($k === 'exdate') continue;
+
+            // Az éves szabály napját a szerver (SimpleRRule) a dátumból veszi, a hét napját
+            // és a BYSETPOS-t nem nézi. Az iCal is ezt adja ki: egy régi adatban maradt
+            // `BYDAY=TH` mellett a naptárprogram az újévi misét jan. 7-ére, csütörtökre tenné.
+            if ($eves && in_array($k, ['byweekday', 'bysetpos'], true)) continue;
 
             if($k == 'byweekday') $k = 'byday';
 

@@ -32,6 +32,18 @@ final class IcalUntilTest extends TestCase {
         self::assertSame('FREQ=WEEKLY;BYDAY=SU;UNTIL=20270328T215959Z', $sor);
     }
 
+    /** Az éves szabály hét-napját a szerver nem nézi, az iCal sem adja ki. */
+    public function testAzEvesSzabalyHetNapjaNemMegyKi(): void {
+        $sor = $this->rrule(['freq' => 'yearly', 'count' => 1, 'byweekday' => ['TH'], 'until' => '2027-01-01T23:59:59', 'dtstart' => '2027-01-01T10:00:00']);
+        self::assertSame('FREQ=YEARLY;COUNT=1', $sor);
+    }
+
+    /** A havi szabály hét-napja marad. */
+    public function testAHaviSzabalyHetNapjaMarad(): void {
+        $sor = $this->rrule(['freq' => 'monthly', 'bysetpos' => 1, 'byweekday' => ['FR'], 'until' => '2027-03-28T23:59:59', 'dtstart' => '2026-12-27T10:00:00']);
+        self::assertSame('FREQ=MONTHLY;BYSETPOS=1;BYDAY=FR;UNTIL=20270328T215959Z', $sor);
+    }
+
     private function rrule(array $rrule): string {
         $osztaly = new ReflectionClass(\Html\Church\Ical::class);
         $ical = $osztaly->newInstanceWithoutConstructor();
