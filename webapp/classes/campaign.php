@@ -17,9 +17,10 @@
  *   Campaign::clearoutVolunteers()  — havonta egyszer: inaktív önkéntesek visszafogása
  *
  * Mindkettőt a rendes cron-futtató indítja (webapp/fajlok/crons.php registry), kézzel
- * pedig a cron-oldalról futtatható:
+ * pedig a /health futtató gombjáról vagy parancssorból (az index.php az argumentumokat
+ * egyenként, `=` mentén bontja, az `&`-es egybeírt alakból `q=0` lesz):
  *
- *     docker compose exec miserend php index.php 'q=cron&cron_id=<id>'
+ *     docker compose --env-file .env -f docker/compose.yml exec miserend php index.php q=cron cron_id=<id>
  *
  * Volt hozzá külön CLI-fájl is (webapp/cron/weekly-volunteers.php), de az egyetlen
  * többlete a statisztika kiírása volt — az azóta itt van, tehát mindkét úton látszik.
