@@ -12,6 +12,8 @@ class Health extends Html {
     public $infos;
     public $cronjobs;
     public $stuckCronjobs;
+    /** #959: hibás vagy elavult külső naptárak, l. ExternalCalendarImporter::healthReport(). */
+    public $externalCalendarHealth;
     public $elasticsearch;
     public $churchesWithNoElasticMasses;
     public $churchesWithNoElasticMassesCount;
@@ -199,6 +201,10 @@ class Health extends Html {
 				];
 			}
 		}
+
+		// #959: a naptár-import cronja egy rossz feed miatt már nem bukik el, tehát a hibás
+		// naptár a cron sorából nem látszik. Itt külön listázzuk; a /health-et nem viheti le.
+		$this->externalCalendarHealth = \ExternalCalendarImporter::healthReport();
 
 		// Health of ElasticSearch database
 		$elastic = new \ExternalApi\ElasticsearchApi();
