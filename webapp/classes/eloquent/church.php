@@ -555,7 +555,16 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             $RRulesByPeriods[$periodId]['massrules'] = [];
             foreach($massRules as $k => $massRule) {
                 if(!empty($massRule['rrule'])) {
-                    $rrule = new \SimpleRRule($massRule['rrule']);                    
+                    // #ISSUE: értelmezhetetlen kezdetű misét (pl. `TNaN:NaN:NaN`, #1010)
+                    // kihagyok, ahogy a generátor is. Eddig a kivétel az egész
+                    // service_times exportot vitte: minden templom helyett hibaüzenet ment ki.
+                    try {
+                        $rrule = new \SimpleRRule($massRule['rrule']);
+                    } catch (\Throwable $e) {
+                        error_log('[miserend] MassRRulesByPeriod: értelmezhetetlen kezdet, kihagyom: mise #'
+                            . $massRule['id'] . ': ' . $e->getMessage());
+                        continue;
+                    }
                     $massRule['rrule']['readable'] = $rrule->toText();
                     /*
                      * #832: a kezdőnap a SZABÁLYBÓL, nem legenerált előfordulásból.
