@@ -182,6 +182,7 @@ final class MassMidnight24GenerationTest extends TestCase {
             'dec. 26. 24:00, kilógna' => [$this->karacsony, '2026-12-24T24:00:00', $this->karacsonyiSzabaly('2026-12-24T24:00:00', 26)],
             'bymonth tömbként' => [$this->karacsony, '2026-12-24T24:00:00', ['bymonth' => [12]] + $this->karacsonyiSzabaly('2026-12-24T24:00:00', 24)],
             'nap szövegként, nem egyértelmű' => [$this->karacsony, '2026-12-24T24:00:00', ['bymonthday' => ['24']] + $this->karacsonyiSzabaly('2026-12-24T24:00:00', 24)],
+            'karácsonyi, még egy szabálymezővel' => [$this->karacsony, '2026-12-24T24:00:00', $this->karacsonyiSzabaly('2026-12-24T24:00:00', 24) + ['interval' => 1]],
             'a helyes éjféli mise' => [$this->karacsony, '2026-12-24T00:00:00', $this->karacsonyiSzabaly('2026-12-24T00:00:00', 25)],
             'heti szombat 24:00' => [$this->karacsony, '2026-12-24T24:00:00', $hetiSzombat],
             'egyszeri, évváltással' => [null, '2026-12-31T24:00:00', ['freq' => 'daily', 'count' => 1, 'dtstart' => '2026-12-31T24:00:00']],

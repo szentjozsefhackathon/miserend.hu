@@ -166,6 +166,8 @@ class MassMidnight24Test extends TestCase {
         $ellentmondo['start_date'] = '2026-12-24T00:00:00';
         $idoszakosEgyszeri = $hibas;
         $idoszakosEgyszeri['rrule'] = ['freq' => 'daily', 'count' => 1, 'dtstart' => '2026-12-24T24:00:00'];
+        $tobbMezo = $hibas;
+        $tobbMezo['rrule']['interval'] = 1;
 
         return [
             '115349, a helyes éjféli mise' => [[
@@ -188,6 +190,8 @@ class MassMidnight24Test extends TestCase {
             'zónás dtstart' => [$zonas],
             'a kezdés és a dtstart ellentmond' => [$ellentmondo],
             'időszakhoz kötött egynapos szabály' => [$idoszakosEgyszeri],
+            // Pontosan a karácsonyi mezők kellenek; a migráció is a mezők számát nézi.
+            'karácsonyi szabály még egy mezővel' => [$tobbMezo],
         ];
     }
 
