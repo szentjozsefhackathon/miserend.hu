@@ -1,7 +1,9 @@
 -- #706: a /health séma-ellenőrzése két eltérést jelez az éles adatbázison.
 -- Mindkettő az évek során felgyűlt maradék, nem mostani hiba.
 --
--- !!! ELŐTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-706.sql
+-- !!! ELŐTTE BACKUP:
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
+--      | gzip > backup-PRE-706.sql.gz
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
