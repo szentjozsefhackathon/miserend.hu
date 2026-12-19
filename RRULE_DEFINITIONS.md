@@ -100,10 +100,14 @@ Repeat weekly on specified days. Supports even/odd week filtering via `byweekno`
 {
   "dtstart": "2026-03-08T10:30:00",
   "freq": "weekly",
-  "byweekno": [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51],
+  "byweekno": [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53],
   "byweekday": ["MO"]
 }
 ```
+
+Week numbers are ISO 8601 (weeks start on Monday), as `SimpleRRule` reads them. Week 53 is
+odd (#957): in a 53-week ISO year (2026, 2032) weeks 53 and 1 are both odd. The editor
+detects parity, not the exact list, so older rules ending at 51 still read as odd weeks.
 
 #### 3. **MONTHLY** (freq: 'monthly')
 Repeat monthly on specified days of the month or on a specific occurrence of a weekday.

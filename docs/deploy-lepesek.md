@@ -93,6 +93,42 @@ SELECT COUNT(*) FROM distances d JOIN distances m
 -- >0 -> van még duplikátum
 ```
 
+### `957-53-het.sql` — **2026. dec. 28. előtt kell**
+
+A mentett páratlan heti listák végére fűzi az 53. hetet (#957). A 2026-os ISO-évnek 53 hete
+van (dec. 28. – 2027. jan. 3.), és ezen a héten se páros, se páratlan heti alkalom nem volt a
+keresőben, az API-ban, az sqlite-exportban és az iCal-ban. Csak adatot ír; a függő
+javaslatokat is javítja, hogy elfogadáskor ne a régi lista íródjon vissza.
+
+A deploy után rögtön, napközben futtasd. A fenti „Hogyan használd” `-p`-s parancsa csővel
+a fájl első sorát olvassa be jelszónak; a konténer saját változójával megy:
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/957-53-het.sql
+```
+
+A javított misék `updated_at`-je a futtatás napja lesz: ettől a következő
+`\ExternalApi\ElasticsearchApi::updateMasses()` teljes újraindexelést csinál (6 órán belül
+magától). Gyorsabban a /health „Időzített feladatok” táblájából: előbb az `updateMasses()`,
+majd ha végzett, az `\Api\Sqlite::cron()` (a v4 az ES-ből töltődik). Az iCal kérésre
+számol, az azonnal jó.
+
+A teljes újraindexelés 30+ perc. Ha az `updateMasses()` pár perc alatt végez, az őr
+kihagyta: napra kerekít, így egy éjfélen átnyúló futás elnyelheti a változást. A migráció
+újrafuttatása ezen nem segít, mert már nincs mit javítania. Ez igen, utána indítsd újra:
+```sql
+UPDATE cal_masses SET updated_at = CURDATE()
+ WHERE JSON_CONTAINS(JSON_EXTRACT(rrule, '$.byweekno'), '53');
+```
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE REPLACE(JSON_EXTRACT(rrule, '$.byweekno'), ' ', '')
+     = '[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]';
+-- >0 -> még kell
+```
+
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
 Eldobja a `templomok.orszag`, `.megye`, `.varos` oszlopokat és az `orszagok`, `megye`,

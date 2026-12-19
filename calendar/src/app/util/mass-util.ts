@@ -22,7 +22,14 @@ export class MassUtil {
 
   private static tmpEventIdCounter: number = -1;
 
-  private static readonly oddWeeks: number[] = [1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51];
+  /*
+   * #957: az 53. hét páratlan. A „páratlan hét" az ISO-hétszám paritása (a szerver is így
+   * számol), és az 53 páratlan. A 2026-os ISO-évnek 53 hete van (dec. 28. – 2027. jan. 3.);
+   * a lista eddig 51-gyel zárult, ezért a kereső, az API és az iCal ezen a héten egyetlen
+   * páros vagy páratlan heti alkalmat sem adott. Az 53. és az 1. hét így egymás után
+   * páratlan. 52 hetes évben az 53. hét nem létezik, a listában nem árt.
+   */
+  private static readonly oddWeeks: number[] = [1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53];
   private static readonly evenWeeks: number[] = [2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52];
 
   public static createSimpleCalendarEventByDate(date: Date, churchRite: Rite, massId: number, translate: TranslateService): CalendarEvent {
@@ -605,6 +612,8 @@ export class MassUtil {
 
     if (rrule?.freq === 'weekly') {
       if (rrule.byweekno && rrule.byweekno.length > 0) {
+        // #957: paritást nézünk, nem a pontos listát. A migráció előtt mentett (…51) és az új
+        // (…53) páratlan lista is ODD_WEEK; a dialógusból mentve már az új lista íródik.
         const isEven = rrule.byweekno.every(n => n % 2 === 0);
         const isOdd = rrule.byweekno.every(n => n % 2 === 1);
         if (isEven) {
