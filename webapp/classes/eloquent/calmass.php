@@ -122,9 +122,9 @@ class CalMass extends CalModel
      * #921: a templom misei a naptár-végpontoknak, a `CalModel::toArray()` alakjában.
      *
      * Ez az egyetlen hely, ahol a celebráns neve kimehet. A `$withCelebrant` a hívó helyén
-     * mondja ki, hogy az adott végponton látszik-e — a nyilvános naptárban (A változat)
-     * igen. Ha a karbantartók a B változatot választják (csak a szerkesztő lássa), a
-     * nyilvános végponton ez a paraméter a templom `writeAccess`-ére cserélendő.
+     * mondja ki, hogy az adott végponton látszik-e. A nyilvános naptár-végponton ezt a
+     * `Html\Ajax\Calendar\Church::celebrantVisible()` dönti el; ott van az A és a B
+     * változat (csak a szerkesztő lássa) közti különbség is.
      */
     public static function forCalendar(int $churchId, bool $withCelebrant): array {
         $misek = static::where('church_id', $churchId)->get();
