@@ -30,9 +30,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Tag-pusholásnál a tag neve (v2026.10.24), kézi indításnál az ágé (master).
+      #
+      # Eddig a teljes GITHUB_REF-ről vágtuk le a `refs/tags/` előtagot. Kézi indításnál
+      # a ref `refs/heads/master`, a vágás nem illeszkedik, és ez lett a tag: a Docker
+      # a perjel miatt elutasította („invalid reference format"). Az ág nevében is lehet
+      # perjel (fix/valami), ezért ami Docker-tagben nem állhat, az kötőjel lesz.
+      #
+      # A `phpunit.yml` `workflow_run`-futása ugyanezen a tagon keresi a coverage-image-et:
+      # a kettő nem térhet el.
       - name: Extract tag
         id: tag
-        run: echo "TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        run: |
+          TAG="${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}"
+          echo "TAG=${TAG:0:128}" >> "$GITHUB_OUTPUT"
 
       - name: Build & push image
         uses: docker/build-push-action@v7
