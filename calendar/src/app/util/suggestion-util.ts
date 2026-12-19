@@ -155,7 +155,7 @@ export class SuggestionUtil {
   }
 
   /*
-   * #ISSUE: a szerverről jött mise mezője más alakban jön, mint ahogy a szerkesztő
+   * #1034: a szerverről jött mise mezője más alakban jön, mint ahogy a szerkesztő
    * visszaadja, a jelentése mégis ugyanaz. A MySQL a JSON-oszlop kulcsait rendezi
    * (`freq`, `until`, `dtstart`, …), a szerkesztő `dtstart`, `until`, `freq` sorrendben
    * építi a szabályt. A régi sorok megjegyzése és típuslistája null, a szerkesztő ''-t és
@@ -177,7 +177,7 @@ export class SuggestionUtil {
   }
 
   /*
-   * #ISSUE: az időszakos mise sorozatának határa a generált időszak vége, nem a tárolt
+   * #1034: az időszakos mise sorozatának határa a generált időszak vége, nem a tárolt
    * `until`. A szerver minden kifejtésnél felülírja (`CalMass::generateMassPeriodInstancesForYears`:
    * keresőindex, nyomtatás, iCal, sqlite), a naptár (`MassUtil.createCalendarEvent`) csak azt
    * nézi, van-e. Így a régi `…T23:59:59` és a szerkesztő `…T23:59`-e ugyanazt a sorozatot adja,

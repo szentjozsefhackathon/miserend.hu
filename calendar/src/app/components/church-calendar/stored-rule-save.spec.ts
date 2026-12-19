@@ -20,7 +20,7 @@ import {Day} from '../../enum/day';
 import {DialogResponse} from '../../enum/dialog-response';
 
 /**
- * #ISSUE: a szerverről betöltött mise változatlan mentéséből a #1027 javítása után is javaslat lesz,
+ * #1034: a szerverről betöltött mise változatlan mentéséből a #1027 javítása után is javaslat lesz,
  * mert a tárolt ismétlődési szabály sosem egyezik a szerkesztő által újraépítettel:
  *
  *  - a MySQL a JSON-oszlop kulcsait rendezve adja vissza (`freq`, `until`, `dtstart`, …),
@@ -101,7 +101,7 @@ const ESETEK: [string, () => Mass][] = [
   })],
 ];
 
-describe('a tárolt szabályú mise változatlan mentése (#ISSUE)', () => {
+describe('a tárolt szabályú mise változatlan mentése (#1034)', () => {
 
   let fixture: ComponentFixture<ChurchCalendarComponent>;
   let component: ChurchCalendarComponent;

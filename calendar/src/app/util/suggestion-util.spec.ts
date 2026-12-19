@@ -119,7 +119,7 @@ describe('SuggestionUtil.isMassUnchanged (#352)', () => {
   });
 });
 
-describe('SuggestionUtil.isMassUnchanged: a szerverről jött alak (#ISSUE)', () => {
+describe('SuggestionUtil.isMassUnchanged: a szerverről jött alak (#1034)', () => {
 
   /** A tárolt szabály: a MySQL rendezett kulcsaival, a régi import `until`-jával (Advent). */
   const tarolt = (until: string | null = '2026-12-24T23:59:59'): any =>
