@@ -17,11 +17,12 @@
 -- A függő javaslatokban (`cal_suggestions.changes`) is: elfogadáskor különben a régi
 -- lista íródna vissza a misére.
 --
--- FUTTATÁS (éles, a deploy után rögtön, napközben, egyszer). A `-p` jelszókérés csővel a
--- fájl első sorát olvasná be jelszónak, ezért a konténer saját változójával:
+-- FUTTATÁS (éles, a deploy után rögtön, napközben). A `-p` jelszókérés csővel a fájl első
+-- sorát olvasná be jelszónak, ezért a konténer saját változójával:
 --   docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --     < docker/mysql/migrations/957-53-het.sql
--- Utána az ES- és az sqlite-frissítés: docs/deploy-lepesek.md, 957-es szakasz.
+-- Utána az ES- és az sqlite-frissítés, majd dec. 28. előtt az újraellenőrzés:
+-- docs/deploy-lepesek.md, 957-es szakasz.
 
 SET @regi_paratlan = _utf8mb4'[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]' COLLATE utf8mb4_bin;
 

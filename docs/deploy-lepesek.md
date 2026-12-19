@@ -116,21 +116,36 @@ magától). Gyorsabban a /health „Időzített feladatok” táblájából: el�
 majd ha végzett, az `\Api\Sqlite::cron()` (a v4 az ES-ből töltődik). Az iCal kérésre
 számol, az azonnal jó.
 
-A teljes újraindexelés 30+ perc. Ha az `updateMasses()` pár perc alatt végez, az őr
-kihagyta: napra kerekít, így egy éjfélen átnyúló futás elnyelheti a változást. A migráció
-újrafuttatása ezen nem segít, mert már nincs mit javítania. Ez igen, utána indítsd újra:
-```sql
-UPDATE cal_masses SET updated_at = CURDATE()
- WHERE JSON_CONTAINS(JSON_EXTRACT(rrule, '$.byweekno'), '53');
-```
+Hogy az `updateMasses()` végzett-e, a megnyíló lap utolsó sora mondja meg:
+- `completed in` 30+ perc: kész, a migrált sorokat olvasta. Jöhet az `\Api\Sqlite::cron()`.
+- `completed in` pár másodperc vagy perc: az őr kihagyta. Napra kerekít, így egy éjfélen
+  átnyúló futás elnyelheti a változást. A migráció újrafuttatása ezen nem segít, mert már
+  nincs mit javítania. Ez igen, utána indítsd újra:
+  ```sql
+  UPDATE cal_masses SET updated_at = CURDATE()
+   WHERE JSON_CONTAINS(JSON_EXTRACT(rrule, '$.byweekno'), '53');
+  ```
+- `Már fut egy cron-munka, ezt a kört kihagyom.`: a zár, nem az őr; SQL nem kell. Várd meg a
+  futó munkát, és ugyanaznap indítsd újra: a mai `updated_at` miatt akkor is teljes futás
+  lesz. Az `\Api\Sqlite::cron()`-nál ugyanígy.
 
-**Kell-e még?**
+**Kell-e még?** Az első a misék, a második a függő javaslatok régi páratlan listáit számolja.
 ```sql
 SELECT COUNT(*) FROM cal_masses
  WHERE REPLACE(JSON_EXTRACT(rrule, '$.byweekno'), ' ', '')
      = '[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]';
--- >0 -> még kell
+SELECT COUNT(*) FROM cal_suggestions s
+  JOIN cal_suggestion_packages p ON p.id = s.package_id
+ WHERE p.state = 'PENDING'
+   AND REPLACE(JSON_EXTRACT(s.changes, '$.rrule.byweekno'), ' ', '')
+     = '[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]';
+-- bármelyik >0 -> még kell
 ```
+
+**Dec. 28. előtt nézd meg újra, legkésőbb dec. 27-én délelőtt.** A migráció előtt
+megnyitott szerkesztőlap a régi listát küldheti vissza, mentéskor vagy javaslatként. Ha a
+„Kell-e még?” bármelyik száma >0, futtasd újra a `957-53-het.sql`-t, utána az
+`updateMasses()`-t és az `\Api\Sqlite::cron()`-t, mint fent.
 
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
