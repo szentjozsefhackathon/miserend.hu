@@ -30,7 +30,7 @@ class SearchTimeRangeOverlapTest extends TestCase {
         );
     }
 
-    /** A vége legkorábban az időszak elején van. */
+    /** Az időszak elején még tart: az utolsó pillanata nem korábbi az időszak elejénél. */
     public function testTheEndMustNotBeBeforeTheStartOfTheWindow(): void {
         self::assertSame(
             ['range' => ['end_runtime' => ['gte' => '2026-12-21T19:00:00Z']]],
@@ -39,8 +39,9 @@ class SearchTimeRangeOverlapTest extends TestCase {
     }
 
     /**
-     * A vége futásidejű mező: kezdés + hossz. A 0 (nem megadott) hossznál a vége a kezdés,
-     * tehát ott a régi, kezdés szerinti szűrés marad.
+     * Az utolsó pillanat futásidejű mező: kezdés + hossz, a vég előtti ezredmásodperc, mert
+     * ami pont az időszak elején ér véget, az már nem folyik. A 0 (nem megadott) hossznál
+     * a kezdés, tehát ott a régi, kezdés szerinti szűrés marad.
      */
     public function testTheEndIsComputedFromTheDuration(): void {
         $mezo = $this->atfedo()->runtimeMappings['end_runtime'];
@@ -50,7 +51,8 @@ class SearchTimeRangeOverlapTest extends TestCase {
         self::assertStringContainsString("doc['duration_minutes']", $mezo['script']['source']);
         self::assertStringContainsString("doc.containsKey('duration_minutes')", $mezo['script']['source'],
             'a mező hiánya ne törje el a lekérdezést');
-        self::assertStringContainsString('perc * 60000L', $mezo['script']['source']);
+        self::assertStringContainsString('perc * 60000L - 1', $mezo['script']['source'],
+            'a vég kizáró: a pont az időszak elején véget ért alkalom nem folyik');
     }
 
     /** A szűrő-címke megmondja, hogy a folyó alkalmak is benne vannak. */

@@ -544,10 +544,11 @@ class Search {
      * A timeRange() a kezdésre szűr. Misénél ez rendben van, a szentségimádás viszont
      * órákig tart: a 19 és 22 óra közötti alkalmat 20 órakor a kereső nem találta meg.
      * Itt az alkalom akkor találat, ha átfed az időszakkal: legkésőbb az időszak végén
-     * kezdődik, és legkorábban az időszak elején ér véget.
+     * kezdődik, és az időszak elején még tart. Ami épp az időszak elején ér véget, az
+     * már nem folyik: a 20 és 22 óra közötti alkalom 22 órakor nem találat.
      *
      * A vége a kezdés plusz a `duration_minutes`. A 0 azt jelenti, hogy a hossz nincs
-     * megadva: ilyenkor a vége a kezdés, vagyis marad a kezdés szerinti szűrés.
+     * megadva: ilyenkor a kezdés számít, vagyis marad a kezdés szerinti szűrés.
      *
      * A vége nincs az indexben, futásidejű mező számolja. Hogy ne a teljes indexen fusson,
      * a kezdést alulról is korlátozzuk: FOLYO_ALKALOM_MAX_ORA órával az időszak előtt.
@@ -567,13 +568,16 @@ class Search {
 
         $utc = static fn(Carbon $t): string => $t->format('Y-m-d\\TH:i:s') . 'Z';
 
+        // A futásidejű mező az utolsó pillanat, amikor az alkalom még tart: hossz mellett a
+        // vég előtti ezredmásodperc (a vég már nem az alkalomé), hossz nélkül maga a kezdés.
+        // Így a `gte` a pont az időszak elején kezdődő, hossz nélküli alkalmat is megtartja.
         $this->runtimeMappings['end_runtime'] = [
             'type' => 'date',
             'script' => [
                 'source' => "long kezdes = doc['start_date'].value.toInstant().toEpochMilli(); "
                     . "long perc = 0; "
                     . "if (doc.containsKey('duration_minutes') && doc['duration_minutes'].size() != 0) { perc = (long) doc['duration_minutes'].value; } "
-                    . "emit(kezdes + perc * 60000L);",
+                    . "emit(perc > 0 ? kezdes + perc * 60000L - 1 : kezdes);",
             ],
         ];
         $this->query['bool']['must'][] = [

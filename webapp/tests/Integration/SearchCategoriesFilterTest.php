@@ -111,15 +111,17 @@ class SearchCategoriesFilterTest extends TestCase {
         return $elastic->jsonData->hits->hits[0]->_source ?? null;
     }
 
-    /** Hányszor találja meg ezt a misét az egyperces ablak, ami a kezdése után egy perccel nyílik? */
-    private function egyPerccelUtana(object $alkalom, bool $atfedo): int {
-        $kezdes = \Carbon\Carbon::parse($alkalom->start_date)->setTimezone('UTC');
+    private function kezdes(object $alkalom): \Carbon\Carbon {
+        return \Carbon\Carbon::parse($alkalom->start_date)->setTimezone('UTC');
+    }
 
+    /** Hányszor találja meg ezt a misét az egyperces ablak, ami $nyitas-kor nyílik? */
+    private function azAblakban(object $alkalom, \Carbon\Carbon $nyitas, bool $atfedo): int {
         $search = new \Search('masses');
         $search->timezone = 'UTC';
         $search->addMust(['term' => ['mass_id' => (int) $alkalom->mass_id]]);
-        $tol = $kezdes->copy()->addMinute()->format('Y-m-d\TH:i:s');
-        $ig = $kezdes->copy()->addMinutes(2)->format('Y-m-d\TH:i:s');
+        $tol = $nyitas->format('Y-m-d\TH:i:s');
+        $ig = $nyitas->copy()->addMinute()->format('Y-m-d\TH:i:s');
         if ($atfedo) {
             $search->timeRangeOverlapping($tol, $ig);
         } else {
@@ -129,6 +131,11 @@ class SearchCategoriesFilterTest extends TestCase {
 
         self::assertFalse($search->searchFailed, 'az Elasticsearch elutasította a lekérdezést');
         return (int) $search->total;
+    }
+
+    /** Hányszor találja meg ezt a misét az egyperces ablak, ami a kezdése után egy perccel nyílik? */
+    private function egyPerccelUtana(object $alkalom, bool $atfedo): int {
+        return $this->azAblakban($alkalom, $this->kezdes($alkalom)->addMinute(), $atfedo);
     }
 
     /** A 19 és 22 óra közötti szentségimádás 20 órakor: a kezdés szerint nem, átfedéssel igen. */
@@ -142,6 +149,21 @@ class SearchCategoriesFilterTest extends TestCase {
         self::assertSame(1, $this->egyPerccelUtana($alkalom, true));
     }
 
+    /**
+     * Ami pont az időszak elején ér véget, az már nem folyik: a 20 és 22 óra közötti
+     * alkalom 22 órakor nem találat, egy perccel előtte még igen.
+     */
+    public function testASessionEndingAtTheStartOfTheWindowIsOver(): void {
+        $alkalom = $this->egySzentsegimadas(['gte' => 10]);
+        if ($alkalom === null) {
+            $this->markTestSkipped('Ebben az adatbázisban nincs megadott hosszú szentségimádás.');
+        }
+        $vege = $this->kezdes($alkalom)->addMinutes((int) $alkalom->duration_minutes);
+
+        self::assertSame(0, $this->azAblakban($alkalom, $vege, true), 'a már véget ért alkalom is találat');
+        self::assertSame(1, $this->azAblakban($alkalom, $vege->copy()->subMinute(), true));
+    }
+
     /** Megadott hossz nélkül nem tudjuk, mikor ér véget: ott a kezdés dönt, átfedéssel is. */
     public function testWithoutADurationTheStartStillDecides(): void {
         $alkalom = $this->egySzentsegimadas(['lte' => 0]);
@@ -150,5 +172,7 @@ class SearchCategoriesFilterTest extends TestCase {
         }
 
         self::assertSame(0, $this->egyPerccelUtana($alkalom, true));
+        // A kizáró vég nem ejtheti ki a pont az időszak elején kezdődő, hossz nélküli alkalmat.
+        self::assertSame(1, $this->azAblakban($alkalom, $this->kezdes($alkalom), true));
     }
 }
