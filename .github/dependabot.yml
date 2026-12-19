@@ -1,6 +1,8 @@
 # Havi, csoportosított függőség-frissítés. A biztonsági PR-eket a repó
-# beállítása kapcsolja be; ez a fájl csoportosítja őket.
-# - Főverziót nem emel (a GitHub Actions kivételével): az külön feladat.
+# beállítása kapcsolja be; ez a fájl bejegyzésenként csoportosítja őket.
+# - Verziófrissítésként főverziót nem emel (a GitHub Actions kivételével),
+#   az külön feladat. A biztonsági PR-re ez nem hat: ott a dependabot az
+#   update-types tiltást eldobja, főverzió is jöhet.
 # - cooldown: egy új kiadást 7 napig nem ajánl fel. A biztonsági
 #   frissítésekre nem hat.
 # - Egy csomag az első illeszkedő csoportba kerül, ezért elöl az angular.
@@ -81,8 +83,11 @@ updates:
         update-types:
           - version-update:semver-major
 
-  # A workflow-k főverzió-címkére hivatkoznak (actions/checkout@v7), ezekre
-  # csak főverzió-frissítés létezik, ezért itt nem tiltom.
+  # A workflow-k többsége főverzió-címkére hivatkozik (actions/checkout@v7),
+  # ezekre csak főverzió-frissítés létezik, ezért itt nem tiltom. Kivétel az
+  # appleboy/ssh-action@v1.2.5 (deploy-*.yml): pontos verzió, bármilyen
+  # frissítése jöhet, és a deploy-workflow-k PR-en nem futnak. Ezért mindkét
+  # csoportból kiveszem: mindig külön PR-ben jön.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -93,3 +98,11 @@ updates:
       actions:
         patterns:
           - "*"
+        exclude-patterns:
+          - "appleboy/ssh-action"
+      actions-biztonsagi:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "appleboy/ssh-action"
