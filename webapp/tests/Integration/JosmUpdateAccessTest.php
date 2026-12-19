@@ -12,14 +12,17 @@ use PHPUnit\Framework\TestCase;
  * miserend joggal indulhat (ugyanaz a Cron::mayRun(), mint a cron-oldalon; az admin
  * oldalát a CronWebAccessTest mátrixa méri).
  *
- * Webről a jog sem elég: POST és CSRF-token is kell, mint a cron-oldalon.
+ * Webről a jog sem elég: POST és CSRF-token is kell, mint a cron-oldalon. A frissítés
+ * a cron `miserend_cron` zárját veszi fel, így nem fut egyszerre az éjszakai szinkronnal.
  *
  * Őr nélkül a teszt elérné a szinkront. Ezért a külső hívások ki vannak kapcsolva, és
  * minden egy tranzakcióban fut: se az Overpass, se a fejlesztői adatbázis ne kapjon semmit.
+ * Az adminnak lefutó frissítést a tesztosztály frissites()-e váltja ki.
  */
 final class JosmUpdateAccessTest extends TestCase {
 
     private const UZENET = 'miserend jogú bejelentkezés kell';
+    private const ZAR = 'miserend_cron';
 
     /** @var string|false */
     private $offlineElotte;
@@ -48,6 +51,8 @@ final class JosmUpdateAccessTest extends TestCase {
     }
 
     protected function tearDown(): void {
+        // Ha egy bukó teszt a zárat nálunk hagyta, a következő ne fusson bele.
+        DB::selectOne('SELECT RELEASE_LOCK(?)', [self::ZAR]);
         DB::connection()->rollBack();
         putenv($this->offlineElotte === false
             ? 'EXTERNAL_APIS_OFFLINE'
@@ -112,6 +117,47 @@ final class JosmUpdateAccessTest extends TestCase {
         $this->assertNemFutott();
     }
 
+    /** POST, token, miserend jog: a frissítés lefut, és közben a cron zárját tartja. */
+    public function testAnAdminPostWithATokenRunsTheUpdateUnderTheCronLock(): void {
+        $GLOBALS['user'] = $this->felhasznalo('miserend-user');
+        $this->post();
+
+        $josm = $this->adminFrissites();
+
+        $this->assertTrue($josm->futott, 'A frissítés nem indult el.');
+        $this->assertTrue($josm->zarAlatt, 'A frissítés a miserend_cron zár nélkül futott.');
+        $szabad = DB::selectOne('SELECT IS_FREE_LOCK(?) AS szabad', [self::ZAR]);
+        $this->assertSame(1, (int) $szabad->szabad, 'A frissítés után a zár foglalt maradt.');
+    }
+
+    /**
+     * Amíg egy cron-munka (például az éjszakai OSM-szinkron) tartja a zárat, a frissítés
+     * nem indul el, és az admin üzenetet kap. Eddig a kettő egymásra futhatott.
+     */
+    public function testWhileTheCronLockIsHeldTheUpdateIsRefused(): void {
+        $GLOBALS['user'] = $this->felhasznalo('miserend-user');
+        $this->post();
+        $masik = self::masikKapcsolat();
+        $fogott = $masik->selectOne('SELECT GET_LOCK(?, 0) AS acquired', [self::ZAR]);
+        $this->assertSame(1, (int) $fogott->acquired, 'A tesztzárat nem sikerült megszerezni.');
+
+        try {
+            $josm = $this->adminFrissites();
+
+            $this->assertFalse($josm->futott, 'A frissítés a foglalt zár mellett is elindult.');
+            $this->assertNemFutott();
+            $this->assertTrue(
+                DB::table('messages')->where('text', 'like', '%frissítés nem indult el%')->exists(),
+                'Az admin nem kapott üzenetet az elmaradt frissítésről.'
+            );
+            $zar = $masik->selectOne('SELECT IS_USED_LOCK(?) AS tulaj, CONNECTION_ID() AS en', [self::ZAR]);
+            $this->assertSame((int) $zar->en, (int) $zar->tulaj, 'A zárat elvette a frissítés.');
+        } finally {
+            $masik->selectOne('SELECT RELEASE_LOCK(?)', [self::ZAR]);
+            $masik->disconnect();
+        }
+    }
+
     /**
      * Az adminnak futó frissítés jelentése nyers OSM url:miserend értéket ír ki, amit bárki
      * beállíthat az OSM-ben. A /josm HTML-oldal, oda csak escapelve kerülhet.
@@ -139,6 +185,56 @@ final class JosmUpdateAccessTest extends TestCase {
             ob_end_clean();
         }
         $this->fail('A /josm?update jogosultság nélkül is lefutott.');
+    }
+
+    /** POST-kérés a böngésző sütijéből számolt tokennel. */
+    private function post(): void {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = [\Csrf::FIELD => \Csrf::token()];
+    }
+
+    /**
+     * Webes /josm-kérés, aminek át kell mennie az őrökön. A tényleges frissítés helyett
+     * azt jegyzi fel, hogy lefutott-e, és hogy közben ez a kapcsolat tartotta-e a zárat.
+     */
+    private function adminFrissites(): \Html\Josm {
+        ob_start();
+        try {
+            return new class([]) extends \Html\Josm {
+                public bool $futott = false;
+                public bool $zarAlatt = false;
+
+                protected static function sapi(): string {
+                    return 'apache2handler';
+                }
+
+                protected function frissites(): void {
+                    $this->futott = true;
+                    $sor = DB::selectOne('SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS enyem', ['miserend_cron']);
+                    $this->zarAlatt = (int) ($sor->enyem ?? 0) === 1;
+                }
+            };
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /** Külön kapcsolat, hogy a zárat tényleg MÁSIK futásként tartsuk (l. CronOverlapTest). */
+    private static function masikKapcsolat(): \Illuminate\Database\Connection {
+        global $config;
+        $c = $config['connection'];
+        $capsule = new \Illuminate\Database\Capsule\Manager();
+        $capsule->addConnection([
+            'driver' => 'mysql',
+            'host' => $c['host'],
+            'database' => $c['database'],
+            'username' => $c['user'],
+            'password' => $c['password'],
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+        ], 'josmzar');
+
+        return $capsule->getConnection('josmzar');
     }
 
     /** A szinkron sora érintetlen: se futás, se siker, se új határidő. */
