@@ -33,8 +33,9 @@ gyökeréből:
 `docker compose --env-file .env -f docker/compose.yml exec miserend php index.php q=cron cron_init=1`.
 A deploy ugyanezt hívja, a `.env` betöltése után. A `--env-file .env` ezért kell: abból
 jön a projektnév (`PROJECT`), nélküle a compose a `miserend` projektet keresi.
-Böngészőből (`/index.php?q=cron&cron_init=1`, és ugyanígy a /health cron-linkjei) csak
-`miserend` jogú belépéssel megy, másnak 403.
+Böngészőből a /health „Időzített feladatok” gombjai indítanak futást (a szinkront is
+lefuttatják), csak `miserend` jogú belépéssel. A gomb CSRF-tokenes POST-ot küld; a cron-cím
+közvetlen megnyitása (GET, például `/index.php?q=cron&cron_init=1`) 403-at ad.
 
 ---
 
