@@ -204,6 +204,8 @@ docker build -t localhost/miserend:latest -f docker/miserend/Dockerfile .
 
 A [compose.yml](docker/compose.yml) a `miserend` service-t a `localhost/miserend:latest` image-ből indítja, ezért a fenti build után a szokásos `docker compose -f docker/compose.yml -f docker/compose.dev.yml up` a **helyben épített** image-et használja — nem kell semmit átírni.
 
+Az így épült image-ben — mint élesben — nincsenek fejlesztői csomagok (phpunit, panther). Ha tesztet is futtatnál benne, `--build-arg COMPOSER_DEV=1`-gyel építsd; a `compose.dev.yml` buildje ezt magától megadja.
+
 ## 🗃️ Dump készítés
 
 Ha dump-ot szeretnénk készíteni az adatbázisról fejlesztési célra, a kényes adatok eltávolításáról gondoskodni kell, erre a `docker/mysql/dump.sh` szkript szolgál. A fájl elején lévő változóktat környezeti változóként lehet felülbírálni.
