@@ -53,8 +53,7 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
-    "http-proxy-middleware@3": "^3.0.11",
-    "semver@7": "^7.8.6",
+    "http-proxy-middleware@4": "^4.2.2",
     "terser@5": "^5.51.3"
   }
 }
