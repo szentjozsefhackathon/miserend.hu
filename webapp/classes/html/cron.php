@@ -113,7 +113,11 @@ class Cron extends Html {
 
     private const LOCK_NAME = 'miserend_cron';
 
-    private static function acquireLock(): bool {
+    /**
+     * A cron zárja. A /josm kézi OSM-szinkronja is ezt veszi fel, hogy ne fusson egyszerre
+     * az éjszakaival (l. Html\Josm).
+     */
+    public static function acquireLock(): bool {
         try {
             $row = \Illuminate\Database\Capsule\Manager::selectOne(
                 'SELECT GET_LOCK(?, 0) AS acquired', [self::LOCK_NAME]
@@ -127,7 +131,7 @@ class Cron extends Html {
         return (int) ($row->acquired ?? 0) === 1;
     }
 
-    private static function releaseLock(): void {
+    public static function releaseLock(): void {
         try {
             \Illuminate\Database\Capsule\Manager::selectOne(
                 'SELECT RELEASE_LOCK(?)', [self::LOCK_NAME]
