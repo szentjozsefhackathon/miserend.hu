@@ -15,11 +15,15 @@ fut (fejlesztői környezet); az éles adatbázis a `migrations/` fájlokat kéz
 
 ```bash
 # ellenőrzés
-docker exec -i mysql mysql -u root -p miserend < ellenorzo.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < ellenorzo.sql
 
 # futtatás
-docker exec -i mysql mysql -u root -p miserend < docker/mysql/migrations/<fájl>.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < docker/mysql/migrations/<fájl>.sql
 ```
+
+A konténer neve a szerver `.env`-jében álló `PROJECT`-től függ, a `docker ps` mutatja. A
+mariadb:12-ben nincs `mysql` parancs, a `-p` jelszókérés pedig csővel a fájl első sorát
+olvasná jelszónak; ezért a konténer saját `MYSQL_ROOT_PASSWORD`-jét kapja.
 
 A cronok viszont **maguktól** szinkronizálódnak: a `\Eloquent\Cron::init()` minden
 cron-futásnál felveszi a `webapp/fajlok/crons.php`-ból hiányzó sorokat, és a
@@ -100,8 +104,7 @@ van (dec. 28. – 2027. jan. 3.), és ezen a héten se páros, se páratlan heti
 keresőben, az API-ban, az sqlite-exportban és az iCal-ban. Csak adatot ír; a függő
 javaslatokat is javítja, hogy elfogadáskor ne a régi lista íródjon vissza.
 
-A deploy után rögtön, napközben futtasd. A fenti „Hogyan használd” `-p`-s parancsa csővel
-a fájl első sorát olvassa be jelszónak; a konténer saját változójával megy:
+A deploy után rögtön, napközben futtasd:
 ```bash
 docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
   < docker/mysql/migrations/957-53-het.sql
