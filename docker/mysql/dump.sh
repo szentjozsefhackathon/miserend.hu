@@ -19,6 +19,10 @@ mkdir -p "$DATA_DIR"
 ignore_tables=(
   chat
   church_holders
+  # #285: a kézi kapcsolás sorában ott a kapcsoló user_id-ja és a gyóntató pap neve. A seed
+  # data/confessions.sql-je marad; frissíteni csak az érzékelős sorokat szabad:
+  #   mariadb-dump --no-create-info --where="user_id IS NULL" miserend confessions
+  confessions
   favorites
   emails
   remarks

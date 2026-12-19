@@ -251,8 +251,21 @@ class Church extends \Illuminate\Database\Eloquent\Model {
     }
     
     public function getConfessionStatusAttribute() {
+        return $this->confessionStatusAt();
+    }
+
+    /**
+     * Az élő gyóntatás-jelző állapota: 'ON', 'OFF', vagy false, ha nincs érzékelő.
+     *
+     * @param int|null $now  a „most" időbélyege (teszthez); null = time()
+     */
+    public function confessionStatusAt(?int $now = null) {
+        $now = $now ?? time();
+
         // Get all confessions related to this church
-        $lastConfessionData = \Eloquent\Confession::where('church_id', $this->id)->orderBy('timestamp', 'desc')->limit(1)->get();
+        // #285: azonos időbélyegnél a később beírt sor dönt — a telefonról egy másodpercen
+        // belül is jöhet BE és KI.
+        $lastConfessionData = \Eloquent\Confession::where('church_id', $this->id)->orderBy('timestamp', 'desc')->orderBy('id', 'desc')->limit(1)->get();
         // Ha sosem kaptunk még ilyen adatot, az azt jelenti, hogy a templomban nincs telepítve gyóntatási kapcsoló
         
         if ($lastConfessionData->isEmpty()) {            
@@ -274,15 +287,31 @@ class Church extends \Illuminate\Database\Eloquent\Model {
          * Ezért két konstans, egyező értékkel — ha valaha eltérnek, ne kelljen
          * kibogozni, melyik miért.
          */
-        $toleranceSeconds = strtotime(self::CONFESSION_TOLERANCE) - time();
+        $toleranceSeconds = self::tartamMasodpercben(self::CONFESSION_TOLERANCE);
 
-        if ($confession->status === 'ON' && ( time() - strtotime($confession->timestamp) ) <= $toleranceSeconds ) {
+        // #285: a kézi kapcsolás a saját `until`-jáig él, nem a toleranciáig.
+        if ($confession->status === 'ON' && $now <= self::confessionExpiry($confession, $toleranceSeconds)) {
             $status = 'ON';
         } else {
             $status = 'OFF';
         }
 
         return $status;
+    }
+
+    /**
+     * #285: meddig él egy ON jelzés (unix-idő).
+     *
+     * Az érzékelő rendszeresen újra jelez, ezért nála a tolerancia dönt, az utolsó jelzéstől
+     * számítva. A kézi kapcsolás (mobilapp, `Api\Confession`) nem jelez újra: ott a sor saját
+     * `until`-ja a vége — se tovább nem tart a toleranciánál fogva, se rövidebb nem lesz nála.
+     */
+    private static function confessionExpiry($confession, int $toleranceSeconds): int {
+        if (!empty($confession->until)) {
+            return strtotime($confession->until);
+        }
+
+        return strtotime($confession->timestamp) + $toleranceSeconds;
     }
 
     public function getConfessionsAttribute()
@@ -339,17 +368,26 @@ class Church extends \Illuminate\Database\Eloquent\Model {
      * @param string|null $maxDurationString  a megjelenített szakasz felső korlátja.
      *        Alapból a CONFESSION_MAX_DISPLAY; `null` esetén nincs korlát (a nyers,
      *        toleranciával lezárt szakaszok jönnek vissza).
+     * @param int|null $now  a „most" időbélyege (teszthez); null = time()
      */
-    public function getConfessions($fromString, $toleranceString, $maxDurationString = self::CONFESSION_MAX_DISPLAY)
+    public function getConfessions($fromString, $toleranceString, $maxDurationString = self::CONFESSION_MAX_DISPLAY, ?int $now = null)
     {
-        $toleranceSeconds = strtotime($toleranceString) - time();
+        $now = $now ?? time();
+        $toleranceSeconds = self::tartamMasodpercben($toleranceString);
 
-        $startTime2 = strtotime($fromString);
+        $startTime2 = strtotime($fromString, $now);
         $confessions = \Eloquent\Confession::where('church_id', $this->id)
             ->where('timestamp', '>=', date('Y-m-d H:i:s', $startTime2))
             ->orderBy('timestamp', 'asc')
+            ->orderBy('id', 'asc') // #285: azonos időbélyegnél a beírás sorrendje dönt
             ->limit(50000)
-            ->get(['status', 'timestamp', 'local_id','id']);
+            /*
+             * #285: minden oszlop, nem felsorolva. Az `until` a migráció előtt még nincs a
+             * táblában: felsorolva a lekérdezés akkor minden templomnál elszállna, sor nélkül
+             * is, és vele minden templom naptára. Így a hiányzó oszlop NULL, és az
+             * érzékelős viselkedés marad.
+             */
+            ->get();
 
         $periods = [];
         $current = [];
@@ -365,21 +403,14 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             //echo "Diff from last: {$diffMinutes} minutes<br/>";
             //echo "CurrentIds: ".count($currentIds)."<br/>";
             // Rendezze a $currentIds tömböt érték szerint, a kulcsokat megtartva
+            // #285: a $currentIds eszközönként a LEJÁRAT időpontját tartja (l. confessionExpiry()):
+            // érzékelőnél utolsó jelzés + tolerancia, kézi kapcsolásnál a sor `until`-ja.
             asort($currentIds);
-            foreach ($currentIds as $id => $starttime) {
-                $startDate = date('Y-m-d H:i:s', $starttime);
-                $currentTimeStamp = strtotime($conf->timestamp);
-                $currentTimeStampDate = date('Y-m-d H:i:s', $currentTimeStamp);
-                $diff = $currentTimeStamp - $starttime;
-                $diffMinutes = round($diff / 60, 2);
-                //echo "currentIds[$id]: $startDate, diff: {$diffMinutes} minutes, conf->timestamp: {$currentTimeStampDate}";
-                if( $diff > $toleranceSeconds) {                  
+            foreach ($currentIds as $id => $lejar) {
+                if (strtotime($conf->timestamp) > $lejar) {
                     unset($currentIds[$id]);
-                    $current['end'] = $toleranceSeconds + $starttime;
-                } else {
-                    
+                    $current['end'] = $lejar;
                 }
-                //echo "<br/>";
             }
             
 
@@ -418,14 +449,18 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             
             // Ha rendesen ON, akkor elindítjuk vagy folytatjuk.
             if($conf->status == 'ON') {
-                //Ha nincs, akkor elindítjuk
-                if(!isset($currentIds[$conf->local_id])) {
-                    $current['start'] = strtotime($conf->timestamp);                    
-                    $currentIds[$conf->local_id] = strtotime($conf->timestamp);
-                } else {
-                    //Ha már folyamatban van, akkor a korrábbi start idővel folytatjuk.
-                    $currentIds[$conf->local_id] = strtotime($conf->timestamp);
+                /*
+                 * Ha nincs folyamatban szakasz, akkor elindítjuk.
+                 *
+                 * #285: a szakaszt nézzük, nem az eszközt. Eddig a futó szakaszba belépő
+                 * újabb eszköz újraindította a kezdetet: ha az érzékelő 17:00-kor, a telefon
+                 * 17:30-kor kapcsolt be, a szakasz 17:30-kor kezdődött.
+                 */
+                if(!isset($current['start'])) {
+                    $current['start'] = strtotime($conf->timestamp);
                 }
+                //Ha már folyamatban van, akkor a korábbi start idővel folytatjuk, csak a lejárat tolódik.
+                $currentIds[$conf->local_id] = self::confessionExpiry($conf, $toleranceSeconds);
 
             }
             //echo "SO: current start: " . (isset($current['start']) ? date('Y-m-d H:i:s', $current['start']) : 'n/a') . ", current end: " . (isset($current['end']) ? date('Y-m-d H:i:s', $current['end']) : 'n/a') . "<br/>";
@@ -435,23 +470,43 @@ class Church extends \Illuminate\Database\Eloquent\Model {
 
         //Ha az utolsó periódus még nem zárult le.
         if($current !== []) {
-            if(time() - $toleranceSeconds > $current['start']) {                
+            /*
+             * #285: a szakasz a legkésőbb lejáró eszközig tart. Eddig a kezdet + tolerancia
+             * volt a határ, ami a kézi kapcsolásra nem igaz: annak az `until` a vége, akár
+             * rövidebb, akár hosszabb a toleranciánál. Érzékelőnél a kimenet ugyanaz marad,
+             * amíg a megjelenítési korlát (CONFESSION_MAX_DISPLAY) nem nagyobb a toleranciánál.
+             */
+            $lejar = max($currentIds);
+            if($now > $lejar) {
                 $periods[] = [
                     'start' => date('Y-m-d H:i:s',$current['start']),
-                    'end' => date('Y-m-d H:i:s', $current['start'] + $toleranceSeconds),
-                    'duration' => $toleranceSeconds
+                    'end' => date('Y-m-d H:i:s', $lejar),
+                    'duration' => $lejar - $current['start']
                 ];
             } else {
-                $current['end'] = time();
+                $current['end'] = $now;
                 $periods[] = [
                     'start' => date('Y-m-d H:i:s',$current['start']),                    
-                    'duration' => time() - $current['start']
+                    'duration' => $now - $current['start']
                 ];
             }
             
         }
 
         return self::korlatozottSzakaszok($periods, $maxDurationString);
+    }
+
+    /**
+     * Egy strtotime-alakú időtartam („2 hours") hossza másodpercben, a faliórától függetlenül.
+     *
+     * Eddig `strtotime($tartam) - time()` volt. A `strtotime()` a relatív órát a FALIÓRÁHOZ
+     * adja: az óraátállítás előtti órákban a „2 hours" egy vagy három óra lett, a
+     * „20 hours" tizenkilenc vagy huszonegy. A `ConfessionDisplayLengthTest` így bukott a
+     * CI-ban 2026-10-24 reggel: 72000 helyett 75600. UTC-ben nincs óraátállítás, ott két
+     * óra mindig 7200 másodperc.
+     */
+    private static function tartamMasodpercben(string $tartam): int {
+        return (new \DateTimeImmutable('@0'))->modify($tartam)->getTimestamp();
     }
 
     /**
@@ -469,7 +524,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             return $szakaszok;
         }
 
-        $max = strtotime($maxDurationString) - time();
+        $max = self::tartamMasodpercben($maxDurationString);
         if ($max <= 0) {
             return $szakaszok;
         }
