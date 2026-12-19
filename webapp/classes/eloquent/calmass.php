@@ -601,21 +601,37 @@ class CalMass extends CalModel
 
                 if(!$endsBeforeWindow and !$startsAfterWindow) {
 
-                $newRrule = $mass->rrule;  // Az aktuális tömb lekérése
-                // Nyitott végű szabálynál (nincs UNTIL — pl. "minden vasárnap", ami a
-                // Google-naptárakban a leggyakoribb) az indexelt év vége a záródátum.
-                // Az évet úgyis évenként külön generáljuk, tehát ez nem vág le semmit.
-                $newRrule['until'] = ($until ?? $globalEnd)->toIso8601String();
+                /*
+                 * #ISSUE: a sorozatnak csak az ÉVRE eső része kerül ide.
+                 *
+                 * Eddig a nyitott végű szabály az éppen generált év végét kapta
+                 * záródátumnak, és ez visszaíródott a misére. A következő év már ezt az év
+                 * előtti záródátumot látta, és kihagyta a misét: a [tavaly, idén, jövőre]
+                 * évekre futó indexelésbe csak a tavalyi alkalmak kerültek. A szabály
+                 * ráadásul minden évben az eredeti kezdettől indult, így a záródátumos
+                 * sorozat annyiszor került az indexbe, ahány kért évet átfogott.
+                 */
+                $resz = self::importedPartForYear($mass->rrule, $globalStart, $globalEnd, $mass->id);
+                if ($resz === null) {
+                    continue;
+                }
+                // Az évre szabott szabályt a mise MÁSOLATA kapja, a hívó modellje érintetlen.
+                $mass = clone $mass;
+                $newRrule = $resz['rrule'];
                 $mass->rrule = $newRrule;  // Explicit reasszignálás az Eloquentnek
                
                 $newMassPeriod = [
                     'mass_id' => $mass->id,
                     'period_id' => null,
-                    'generated_period_id' => null,
+                    // #ISSUE: évenként más, különben az iCal-ban minden év része ugyanazt a
+                    // `mise-@hoszt` UID-et kapná, és a naptárprogram csak az egyiket tartaná meg.
+                    'generated_period_id' => $mass->id . '-' . $year,
                     
                     'church_id' => $mass->church_id,
-                    'start_date' =>  $globalStart->toDateString(),
-                    'end_date' =>  $globalEnd->toDateString(),
+                    // Az év első alkalmának napja: az sqlite-export ezt adja ki `datumtol`-ként,
+                    // így a kéthetente ismétlődő sorozat napjai is kiszámolhatók belőle.
+                    'start_date' => $resz['start_date'],
+                    'end_date' => $resz['end_date'],
                     'rite' => $mass->rite,
                     'types' => $mass->types,
                     'title' => $mass->title,
@@ -634,6 +650,86 @@ class CalMass extends CalModel
         }
 
         return $massPeriods;
+    }
+
+    /**
+     * #ISSUE: a period nélküli (importált) sorozat egy évre eső része.
+     *
+     * A sorozatot az EREDETI kezdetétől bontom ki, a tárolt záródátumig vagy az év
+     * végéig, és ebből veszem az év alkalmait. Így a kéthetente (`INTERVAL=2`) vagy
+     * darabszámmal (`COUNT`) ismétlődő sorozat is ugyanazokra a napokra esik, mint
+     * egészben kibontva. A rész szabálya:
+     *  - az év első alkalmától indul, falióra szerint, eltolás nélkül, ahogy az import
+     *    is menti (eltolással a SimpleRRule az első hét óraátállítás utáni alkalmát egy
+     *    órával elcsúsztatja);
+     *  - a havi, hét-napos szabály a hónap elejétől: a SimpleRRule a 29–31-éről
+     *    `addMonths()`-szal lép tovább, és átugorja a rövidebb következő hónapot (a
+     *    „hónap utolsó szombata” sorozatnak 2026-ban és 2027-ben is elveszne a
+     *    februárja);
+     *  - a tárolt záródátumig vagy az év végéig tart, amelyik előbb van;
+     *  - darabszám helyett az év utolsó alkalma a záródátuma, mert az év közepétől
+     *    induló rész elölről kezdené a számolást.
+     *
+     * Amit a SimpleRRule nem tud kibontani (#990: pl. `BYSETPOS=-2`), az a régi alakban
+     * megy tovább: az eredeti kezdettel, az év végéig. A kereső és az iCal ezen ugyanúgy
+     * elhasal, mint eddig, az sqlite-export viszont nem állhat meg miatta.
+     *
+     * @param array      $rrule  a mise tárolt szabálya
+     * @param int|string $massId csak a naplóhoz
+     * @return array{rrule: array, start_date: string, end_date: string}|null
+     *         null, ha az évre nem esik alkalom
+     */
+    private static function importedPartForYear(array $rrule, Carbon $yearStart, Carbon $yearEnd, $massId): ?array
+    {
+        $until = $yearEnd;
+        if (isset($rrule['until']) && Carbon::parse($rrule['until'])->lt($yearEnd)) {
+            $until = Carbon::parse($rrule['until']);
+        }
+
+        $sorozat = $rrule;
+        $sorozat['until'] = $until->toIso8601String();
+        try {
+            $kibontott = (new \SimpleRRule($sorozat))->getOccurrences();
+        } catch (\Throwable $e) {
+            error_log("[miserend] A(z) {$massId}. importált mise szabálya nem bontható ki: " . $e->getMessage());
+            return [
+                'rrule' => $sorozat,
+                'start_date' => $yearStart->toDateString(),
+                'end_date' => $yearEnd->toDateString(),
+            ];
+        }
+        $alkalmak = [];
+        foreach ($kibontott as $alkalom) {
+            if ($alkalom->gte($yearStart)) {
+                $alkalmak[] = $alkalom;
+            }
+        }
+        if ($alkalmak === []) {
+            return null;
+        }
+        // A heti szabály a napokat a felsorolás sorrendjében adja, nem időrendben.
+        usort($alkalmak, static fn($a, $b) => $a <=> $b);
+        $elso = $alkalmak[0];
+
+        $kezdet = $elso;
+        if (strtolower((string) ($rrule['freq'] ?? '')) === 'monthly' && !empty($rrule['byweekday'])) {
+            // Ha a sorozat ebben a hónapban indul, marad az eredeti kezdete.
+            $kezdet = max($elso->copy()->startOfMonth()->setTimeFrom($elso), Carbon::parse($rrule['dtstart']));
+        }
+
+        $resz = $rrule;
+        $resz['dtstart'] = $kezdet->format('Y-m-d\TH:i:s');
+        $resz['until'] = $until->toIso8601String();
+        if (isset($resz['count'])) {
+            unset($resz['count']);
+            $resz['until'] = end($alkalmak)->toIso8601String();
+        }
+
+        return [
+            'rrule' => $resz,
+            'start_date' => $elso->toDateString(),
+            'end_date' => Carbon::parse($resz['until'])->toDateString(),
+        ];
     }
 
     /**
