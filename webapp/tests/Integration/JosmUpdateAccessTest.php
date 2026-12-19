@@ -76,6 +76,17 @@ final class JosmUpdateAccessTest extends TestCase {
         $this->assertNemFutott();
     }
 
+    /**
+     * Az adminnak futó frissítés jelentése nyers OSM url:miserend értéket ír ki, amit bárki
+     * beállíthat az OSM-ben. A /josm HTML-oldal, oda csak escapelve kerülhet.
+     */
+    public function testTheUpdateReportIsEscapedOnTheHtmlPage(): void {
+        $this->assertSame(
+            "node/1 → &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;<br>\nkész",
+            \Html\Josm::escapeltKimenet("node/1 → <script>alert(\"x\")</script>\nkész")
+        );
+    }
+
     /** Webes /josm-kérés, aminek el kell utasítódnia: kivétel és 403. */
     private function elutasitas(): \Throwable {
         ob_start();

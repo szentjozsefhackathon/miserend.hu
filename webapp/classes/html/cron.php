@@ -18,6 +18,15 @@ class Cron extends Html {
             throw new \Exception('A cron webes indításához miserend jogú bejelentkezés kell.');
         }
 
+        // A munkák kimenete külső forrásból jövő szöveget is visszaír, escapelés nélkül: a
+        // naptár-feed nevét (X-WR-CALNAME) és URL-jét, az OSM url:miserend értékét, a
+        // szentségimádás-oldal HTML-jét. HTML-oldalként ez tárolt XSS lenne az admin
+        // munkamenetében, szövegként nem. Parancssorban (docker logs) nincs fejléc.
+        if (static::sapi() !== 'cli' && !headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('X-Content-Type-Options: nosniff');
+        }
+
         set_time_limit('300');
         ini_set('memory_limit', '512M');
 
