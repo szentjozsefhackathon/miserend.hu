@@ -156,26 +156,55 @@ lemezen és a régi URL-jükön maradtak. Az új feltöltések már tiszták; a 
 `tools/photo-metadata-clean.php` nézi át. **Alapból csak számol**, és metaadat-értéket
 (koordinátát, nevet) soha nem ír ki.
 
-```bash
-# 1. felmérés — semmit nem ír
-docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php
+A parancsok bármelyik könyvtárból futnak. A konténer élesben `miserend-prod-miserend-1`,
+fejlesztőin `miserend-miserend-1`; a `docker exec` `www-data`-ként fut (a compose így
+indítja), ugyanazzal a joggal, mint a feltöltés.
 
-# 2. mentés a hoszton (a webapp/kepek az egyetlen tartós kötet)
-tar czf ~/kepek-$(date +%F).tgz -C webapp/kepek templomok
+```bash
+K=miserend-prod-miserend-1
+T=/miserend/webapp/tools/photo-metadata-clean.php
+
+# 0. írhatók-e a templomok könyvtárai, és megvan-e mindenhol a kicsi/ (#893)
+docker exec $K php /miserend/webapp/tools/photo-dir-check.php
+#    0: rendben. 1: előbb a kiírt paranccsal javítsd — a nem írható könyvtárat és a
+#    kicsi/ nélküli templom forgatandó képét a tisztító kihagyja, és hibaként jelenti.
+
+# 1. felmérés — semmit nem ír
+docker exec $K php $T
+#    1: van tennivaló (ez a várt). 0: nincs. 2: nincs meg a képkönyvtár.
+
+# 2. mentés a hosztra, a konténerből kiolvasva; előtte: elfér-e
+docker exec $K du -sh /miserend/webapp/kepek/templomok
+df -h ~
+M=~/kepek-$(date +%F).tgz
+docker exec $K tar czf - -C /miserend/webapp/kepek templomok > "$M" \
+    && tar tzf "$M" > /dev/null && echo "mentés rendben: $M"
+#    Ha nem írja ki, hogy rendben, NE menj tovább.
 
 # 3. próba 20 fájlon; a listából pár képet nézz meg böngészőben
-docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --apply --limit=20 --list
+docker exec $K php $T --apply --limit=20 --list
+#    1 a várt (maradt tennivaló), de a HIBA-blokk legyen üres.
 
-# 4. teljes futás — újrafuttatható; 0-s kilépési kód: nincs több tennivaló
-docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --apply
+# 4. teljes futás — újrafuttatható
+docker exec $K php $T --apply
+#    0: kész. 1: a HIBA-blokk mondja meg, mi maradt. A memóriakorlátba nem férő régi,
+#    nagy képekhez:  docker exec $K php -d memory_limit=1G $T --apply
 
 # 5. a törölt képek kint maradt fájljai: előbb átnézni, aztán törölni
-docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --list
-docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --delete-orphans
+docker exec $K php $T --list
+docker exec $K php $T --delete-orphans
+#    0: kész. 1: maradt árva kép. Az egy óránál fiatalabbat nem törli (lehet, hogy épp
+#    most töltik fel): ha csak ilyen maradt, egy óra múlva futtasd újra.
 ```
 
+Élő oldal mellett is futtatható: a friss árvát nem törli, a futás közben törölt képet nem
+hozza vissza. A nem kép árva fájlt (pl. `.txt`) nem törli, és a kilépési kódot sem rontja:
+azt a `tools/photo-audit.php` mutatja meg.
+
 **A mentés ugyanazokat a metaadatokat tartalmazza**, amiket eltávolítunk: az ellenőrzés
-után töröld. A fájlnevek nem változnak, tehát az URL-ek, az API és az sqlite-export sem.
+után töröld (`rm "$M"`). A fájlnevek nem változnak, tehát az URL-ek, az API és az
+sqlite-export sem. Visszaállítás a mentésből:
+`docker exec -i $K tar xzf - -C /miserend/webapp/kepek < "$M"`.
 
 Amit a szkript nem tud megjavítani: az 1200×800 fölötti képeket eddig is újrakódoltuk, és
 közben a tájolásjelző elveszett — ami így oldalra fordult, azt újra kell tölteni.

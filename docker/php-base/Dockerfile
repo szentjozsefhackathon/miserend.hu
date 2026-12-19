@@ -1,6 +1,5 @@
 FROM php:8.4-apache-bookworm
 
-# #945: az `exif` a feltöltött képek tájolásához kell (Photo::exifOrientation()).
 RUN apt-get update && apt-get install -y \
         git \
         unzip \
@@ -10,7 +9,7 @@ RUN apt-get update && apt-get install -y \
         libpng-dev \
         libzip-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j$(nproc) gd mysqli pdo pdo_mysql zip exif \
+    && docker-php-ext-install -j$(nproc) gd mysqli pdo pdo_mysql zip \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 

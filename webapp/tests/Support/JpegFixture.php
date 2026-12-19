@@ -44,6 +44,21 @@ final class JpegFixture {
         return self::beszur($jpeg, "\xFF\xE1" . pack('n', strlen($tartalom) + 2) . $tartalom);
     }
 
+    /**
+     * Exif APP1 szegmens tetszőleges IFD0-bejegyzésekkel (big-endian): a hibás vagy szokatlan
+     * tájolás-címkékhez. Egy bejegyzés: [címke, típus, darab, az érték 4 bájtja].
+     *
+     * @param list<array{0:int,1:int,2:int,3:string}> $bejegyzesek
+     */
+    public static function exifBejegyzesekkel(string $jpeg, array $bejegyzesek): string {
+        $tiff = 'MM' . pack('n', 42) . pack('N', 8) . pack('n', count($bejegyzesek));
+        foreach ($bejegyzesek as [$cimke, $tipus, $darab, $ertek]) {
+            $tiff .= pack('nnN', $cimke, $tipus, $darab) . $ertek;
+        }
+        $tartalom = "Exif\0\0" . $tiff . pack('N', 0);
+        return self::beszur($jpeg, "\xFF\xE1" . pack('n', strlen($tartalom) + 2) . $tartalom);
+    }
+
     /** XMP (APP1), IPTC (APP13 „Photoshop 3.0") és megjegyzés (COM) szegmens. */
     public static function xmpIptcMegjegyzessel(string $jpeg, string $jelzo = self::JELZO): string {
         $xmp = "http://ns.adobe.com/xap/1.0/\0"

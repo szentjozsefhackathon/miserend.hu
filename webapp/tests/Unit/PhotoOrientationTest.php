@@ -32,11 +32,12 @@ final class PhotoOrientationTest extends TestCase {
     }
 
     /**
-     * A saját olvasó (az `exif` bővítmény tartaléka) mindkét bájtsorrendben.
+     * Az olvasó mindkét bájtsorrendben. Feltöltéskor és a tisztítóban is ez dönt, minden
+     * környezetben ugyanúgy.
      *
      * @dataProvider tajolasok
      */
-    public function testTheFallbackReaderReadsEveryOrientation(int $tajolas): void {
+    public function testTheReaderReadsEveryOrientation(int $tajolas): void {
         foreach (['MM', 'II'] as $bajtsorrend) {
             $ut = $this->fajl(JpegFixture::exiffel(JpegFixture::negyszinu(40, 20), $tajolas, JpegFixture::JELZO, $bajtsorrend));
 
@@ -53,19 +54,39 @@ final class PhotoOrientationTest extends TestCase {
             'csonka Exif-blokk' => "\xFF\xD8\xFF\xE1\x00\x10Exif\0\0MM\x00\x2A\xFF\xFF\xFF\xFF",
             'rossz IFD-eltolás' => substr($jpeg, 0, 2) . "\xFF\xE1\x00\x14Exif\0\0MM\x00\x2A\x7F\xFF\xFF\xF0\x00\x00\x00\x00" . substr($jpeg, 2),
             'érvénytelen érték (9)' => JpegFixture::exiffel($jpeg, 9),
+            // A böngészők (Chrome, Firefox) csak az egyelemű SHORT címkét fogadják el: ami
+            // mást hordoz, azt a feltöltő is forgatás nélkül látta.
+            'LONG típusú címke' => JpegFixture::exifBejegyzesekkel($jpeg, [[0x0112, 4, 1, pack('N', 6)]]),
+            'kételemű címke' => JpegFixture::exifBejegyzesekkel($jpeg, [[0x0112, 3, 2, pack('nn', 6, 0)]]),
             'PNG' => JpegFixture::negyszinuPng(40, 20),
             'üres fájl' => '',
             'szemét' => random_bytes(64),
         ];
 
-        foreach ($esetek as $nev => $tartalom) {
-            $ut = $this->fajl($tartalom);
-            self::assertSame(1, \PhotoMetadata::orientation($ut), $nev);
-            self::assertSame(1, \Eloquent\Photo::exifOrientation($ut), $nev);
-        }
+        $figyelmeztetesek = self::figyelmeztetesek(function () use ($esetek) {
+            foreach ($esetek as $nev => $tartalom) {
+                $ut = $this->fajl($tartalom);
+                self::assertSame(1, \PhotoMetadata::orientation($ut), $nev);
+                self::assertSame(1, \Eloquent\Photo::exifOrientation($ut), $nev);
+                \PhotoMetadata::vizsgal($ut);
+            }
 
-        self::assertSame(1, \PhotoMetadata::orientation('/nincs/ilyen/fajl.jpg'));
-        self::assertSame(1, \PhotoMetadata::orientation(sys_get_temp_dir()), 'könyvtár');
+            self::assertSame(1, \PhotoMetadata::orientation('/nincs/ilyen/fajl.jpg'));
+            self::assertSame(1, \PhotoMetadata::orientation(sys_get_temp_dir()), 'könyvtár');
+        });
+
+        self::assertSame([], $figyelmeztetesek);
+    }
+
+    /** Ha a címke kétszer szerepel, az első dönt — a böngésző is azt veszi. */
+    public function testTheFirstOrientationTagDecides(): void {
+        $ut = $this->fajl(JpegFixture::exifBejegyzesekkel(JpegFixture::negyszinu(40, 20), [
+            [0x0112, 3, 1, pack('n', 6) . "\0\0"],
+            [0x0112, 3, 1, pack('n', 8) . "\0\0"],
+        ]));
+
+        self::assertSame(6, \PhotoMetadata::orientation($ut));
+        self::assertSame(6, \PhotoMetadata::vizsgal($ut)['orientation']);
     }
 
     /**
@@ -183,27 +204,25 @@ final class PhotoOrientationTest extends TestCase {
     }
 
     /**
-     * Ha megvan az `exif` bővítmény, ugyanazt kell mondania, mint a saját olvasónak.
+     * A hívás közben keletkezett figyelmeztetések és megjegyzések — a `@`-tal elnyomottak
+     * nélkül, mert azok a felhasználóig sem jutnak el.
      *
-     * A fejlesztői és a CI-image-ben (még) nincs `exif`, ott ez kimarad. A #945 után
-     * épített éles image-ben megvan: ott a bővítmény dönt, és a kettő nem térhet el.
+     * @return string[]
      */
-    public function testTheExifExtensionAgreesWithTheFallbackReader(): void {
-        if (!function_exists('exif_read_data')) {
-            self::markTestSkipped('nincs exif bővítmény ebben a környezetben');
-        }
-
-        foreach (JpegFixture::ALLO_SARKOK as $tajolas => $_) {
-            foreach (['MM', 'II'] as $bajtsorrend) {
-                foreach ([true, false] as $gps) {
-                    $ut = $this->fajl(JpegFixture::exiffel(JpegFixture::negyszinu(40, 20), $tajolas, JpegFixture::JELZO, $bajtsorrend, $gps));
-                    $exif = @exif_read_data($ut);
-                    self::assertSame($tajolas, (int) ($exif['Orientation'] ?? 0), "$tajolas/$bajtsorrend");
-                    self::assertSame(\PhotoMetadata::orientation($ut), \Eloquent\Photo::exifOrientation($ut));
-                }
+    private static function figyelmeztetesek(callable $hivas): array {
+        $uzenetek = [];
+        set_error_handler(function (int $szint, string $uzenet) use (&$uzenetek): bool {
+            if (error_reporting() & $szint) {
+                $uzenetek[] = $uzenet;
             }
+            return true;
+        });
+        try {
+            $hivas();
+        } finally {
+            restore_error_handler();
         }
-        self::assertSame(1, \Eloquent\Photo::exifOrientation($this->fajl(JpegFixture::negyszinu(40, 20))));
+        return $uzenetek;
     }
 
     private function fajl(string $tartalom): string {

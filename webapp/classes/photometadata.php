@@ -6,9 +6,8 @@ use Illuminate\Database\Capsule\Manager as DB;
  * #945/#947: a képfájlok metaadatainak felderítése és eltávolítása.
  *
  * Két dolgot tud:
- *   1. kiolvassa a JPEG EXIF-tájolásjelzőjét az `exif` bővítmény nélkül is — ez a
- *      Photo::exifOrientation() tartaléka (élesben és a CI-image-ben eddig nem volt
- *      `exif`, a CI pedig csak a következő kiadás után kapja meg);
+ *   1. kiolvassa a JPEG EXIF-tájolásjelzőjét — ez az EGYETLEN olvasó: a feltöltés
+ *      (Photo::exifOrientation()) és a tisztító is ezt használja, minden környezetben;
  *   2. átnézi és megtisztítja a már feltöltött képeket (tools/photo-metadata-clean.php).
  *
  * A JPEG-et szegmensenként járjuk be a képadatig (SOS), a képet nem dekódoljuk. A
@@ -32,10 +31,11 @@ class PhotoMetadata {
     /**
      * A JPEG EXIF-tájolása (1..8), saját olvasóval.
      *
-     * Csak az első Exif APP1 szegmens IFD0-jának 0x0112-es címkéjét nézi — a böngészők
-     * is ezt teszik. Bármilyen rendellenességnél (nem JPEG, csonka szegmens, rossz
-     * eltolás, ismeretlen érték) 1-et ad, és nem ad figyelmeztetést: ilyenkor egyszerűen
-     * nem forgatunk, ahogy eddig sem.
+     * Az első Exif APP1 szegmens IFD0-jának első 0x0112-es címkéjét nézi, és csak akkor
+     * fogadja el, ha egyelemű SHORT — a Chrome és a Firefox is így dönt, tehát a kép úgy
+     * áll, ahogy a feltöltő a böngészőben látta. Bármilyen rendellenességnél (nem JPEG,
+     * csonka szegmens, rossz eltolás, más típus vagy darabszám, ismeretlen érték) 1-et ad,
+     * és nem ad figyelmeztetést: ilyenkor egyszerűen nem forgatunk, ahogy eddig sem.
      */
     public static function orientation(string $ut): int {
         if (!is_file($ut)) {
@@ -107,6 +107,11 @@ class PhotoMetadata {
     }
 
     /**
+     * Ennél fiatalabb árva képfájlt nem törlünk: lehet, hogy épp most töltik fel (l. arva()).
+     */
+    const ARVA_TURELMI_IDO = 3600;
+
+    /**
      * A meglévő képek átnézése, kérésre tisztítása.
      *
      * Alapból CSAK OLVAS. A `kepek/templomok/<templom>/` és a `kicsi/` alkönyvtár
@@ -119,10 +124,15 @@ class PhotoMetadata {
      *                     sem;
      *   - arvak_torlese:  törli a lemezről azokat a képfájlokat, amelyekhez nincs `photos` sor
      *                     (a #947 előtt törölt, de a lemezen és az URL-jükön kint maradt képek);
+     *                     az egy óránál fiatalabbat kihagyja;
      *   - limit:          legfeljebb ennyi fájlt kódol újra (próbafutáshoz);
-     *   - lista:          a jelentés fájlonként is felsorolja a találatokat.
+     *   - lista:          a jelentés fájlonként is felsorolja a találatokat;
+     *   - kep_osztaly:    a kicsinyítést és a tájolás olvasását adó osztály, alapból
+     *                     \Eloquent\Photo (a tesztek cserélik).
      *
-     * Újrafuttatható: egy sikeres `alkalmaz` után a második futás már nem talál semmit.
+     * Újrafuttatható: egy sikeres `alkalmaz` után a második futás már nem talál semmit. Élő
+     * oldal mellett is futhat: a friss árvát nem törli, a futás közben törölt képet nem hozza
+     * vissza (l. ujrakodol()).
      */
     public static function tisztit(string $gyoker, array $opciok = []): array {
         if (!is_dir($gyoker)) {
@@ -133,8 +143,10 @@ class PhotoMetadata {
         $arvakTorlese = !empty($opciok['arvak_torlese']);
         $limit = isset($opciok['limit']) ? max(0, (int) $opciok['limit']) : null;
         $lista = !empty($opciok['lista']);
+        $osztaly = $opciok['kep_osztaly'] ?? \Eloquent\Photo::class;
 
         $j = [
+            'mod' => ['alkalmaz' => $alkalmaz, 'arvak_torlese' => $arvakTorlese],
             'fajl' => 0,
             'tipus' => array_fill_keys(['jpeg', 'png', 'gif', 'bmp', 'egyeb', 'olvashatatlan'], 0),
             'szennyezett' => 0,
@@ -143,7 +155,10 @@ class PhotoMetadata {
             'elforgatott' => 0,
             'kicsi_ujra' => 0,
             'meretcsere' => 0,
+            'kozben_eltunt' => 0,
             'arva' => 0,
+            'arva_nem_kep' => 0,
+            'arva_friss' => 0,
             'arva_torolve' => 0,
             'nem_irhato' => [],
             'hibak' => [],
@@ -205,7 +220,7 @@ class PhotoMetadata {
                         continue;
                     }
                     try {
-                        self::ujrakodol($ut, $v, $al === '' ? $tid : null, $nev, $j);
+                        self::ujrakodol($ut, $v, $al === '' ? $tid : null, $nev, $j, $osztaly);
                     } catch (\Throwable $e) {
                         $j['hibak'][$ut] = $e->getMessage();
                     }
@@ -216,12 +231,28 @@ class PhotoMetadata {
         return $j;
     }
 
-    /** Maradt-e tennivaló a jelentés szerint? (A CLI kilépési kódja ebből jön.) */
+    /**
+     * Maradt-e tennivaló? A CLI kilépési kódja ebből jön: 1, ha igen.
+     *
+     * Csak azt számolja, amit a futás kért, és amit a szkript el is tud végezni:
+     *   - felmérés (se `alkalmaz`, se `arvak_torlese`): van-e metaadatos vagy forgatandó fájl,
+     *     vagy törölhető árva kép;
+     *   - `alkalmaz`: maradt-e metaadatos vagy forgatandó fájl (a `limit` vagy egy hiba miatt);
+     *   - `arvak_torlese`: maradt-e árva kép — a friss is, azt egy óra múlva lehet törölni.
+     * A hiba és a nem írható könyvtár mindig tennivaló. A nem kép árva soha: azt a szkript
+     * nem törli, a photo-audit.php dolga.
+     */
     public static function vanTennivalo(array $j): bool {
-        return $j['szennyezett'] > $j['javitott']
-            || $j['arva'] > $j['arva_torolve']
-            || $j['hibak'] !== []
-            || $j['nem_irhato'] !== [];
+        $metaadat = $j['szennyezett'] > $j['javitott'] + $j['kozben_eltunt'];
+        $arva = $j['arva'] - $j['arva_nem_kep'] > $j['arva_torolve'];
+        $alkalmaz = !empty($j['mod']['alkalmaz']);
+        $arvak = !empty($j['mod']['arvak_torlese']);
+
+        $kert = (!$alkalmaz && !$arvak)
+            ? ($metaadat || $arva)
+            : (($alkalmaz && $metaadat) || ($arvak && $arva));
+
+        return $kert || $j['hibak'] !== [] || $j['nem_irhato'] !== [];
     }
 
     /**
@@ -230,8 +261,18 @@ class PhotoMetadata {
      * Ideiglenes fájlba írunk UGYANABBAN a könyvtárban, ellenőrizzük, és csak utána
      * nevezzük át az eredetire: a rename() atomikus, így a fájl egy pillanatig sem
      * félkész, és hiba esetén az eredeti érintetlen marad.
+     *
+     * A forgatandó kép bélyegképét is újragyártjuk: a bélyegképek a GD-ből jöttek, rajtuk
+     * nincs tájolásjelző, tehát oldalra fordultak. A nagy kép cseréje az UTOLSÓ lépés, mert a
+     * forgatás tudása (a jelző) csak rajta van: ha előbb őt cserélnénk, és a bélyegkép
+     * elhasal, a következő futás már semmit nem látna, 0-val lépne ki, és a bélyegkép oldalra
+     * fordulva maradna. Így bármelyik lépés hibájánál a nagy kép érintetlen, és az
+     * újrafuttatás az egészet megismétli. (A már eddig is újrakódolt nagy képeken a jelző
+     * elveszett: azokat semmi nem tudja visszaforgatni, újra kell tölteni őket.)
+     *
+     * @param class-string<\Eloquent\Photo> $osztaly
      */
-    private static function ujrakodol(string $ut, array $v, ?int $tid, string $nev, array &$j): void {
+    private static function ujrakodol(string $ut, array $v, ?int $tid, string $nev, array &$j, string $osztaly): void {
         $info = @getimagesize($ut);
         if ($info === false) {
             throw new \Exception('nem olvasható képként');
@@ -241,50 +282,70 @@ class PhotoMetadata {
             throw new \Exception(sprintf('%d×%d képpont nem fér a memóriakorlátba (%s); nagyobb korláttal futtasd: '
                 . 'php -d memory_limit=1G …', $szelesseg, $magassag, ini_get('memory_limit')));
         }
-        $tajolas = $v['tipus'] === 'jpeg' ? \Eloquent\Photo::exifOrientation($ut) : 1;
+        $tajolas = $v['tipus'] === 'jpeg' ? $osztaly::exifOrientation($ut) : 1;
 
-        self::csere($ut, function (string $ide) use ($ut, $info, $szelesseg, $magassag, $tajolas) {
-            \Eloquent\Photo::kicsinyites($ut, $ide, max($szelesseg, $magassag), self::TISZTITO_MINOSEG);
+        $kicsi = null;
+        if ($tajolas !== 1 && $tid !== null) {
+            $kicsi = dirname($ut) . '/kicsi/' . $nev;
+            if (!is_dir(dirname($kicsi)) || !is_writable(dirname($kicsi))) {
+                throw new \Exception('a bélyegkép könyvtára hiányzik vagy nem írható (l. tools/photo-dir-check.php); '
+                    . 'addig a képhez sem nyúlok, különben a bélyegképe oldalra fordulva maradna');
+            }
+        }
 
-            $uj = @getimagesize($ide);
+        $ujNagy = self::ideiglenes($ut);
+        $ujKicsi = $kicsi !== null ? self::ideiglenes($kicsi) : null;
+        try {
+            $osztaly::kicsinyites($ut, $ujNagy, max($szelesseg, $magassag), self::TISZTITO_MINOSEG);
+            $uj = @getimagesize($ujNagy);
             $vart = $tajolas >= 5 ? [$magassag, $szelesseg] : [$szelesseg, $magassag];
             if ($uj === false || $uj[2] !== $info[2] || [$uj[0], $uj[1]] !== $vart) {
                 throw new \Exception('az újrakódolt kép nem az elvárt méretű vagy típusú');
             }
-        });
-        $j['javitott']++;
-
-        // A bélyegképek a GD-ből jöttek, rajtuk nincs tájolásjelző. Ha a nagy képé
-        // forgatást kért, a bélyegkép oldalra fordult — a megtisztított nagy képből
-        // újragyártjuk. (A már eddig is újrakódolt nagy képeken a jelző elveszett:
-        // azokat semmi nem tudja visszaforgatni, újra kell tölteni őket.)
-        if ($tajolas === 1 || $tid === null) {
-            return;
-        }
-        $j['elforgatott']++;
-
-        $kicsi = dirname($ut) . '/kicsi/' . $nev;
-        if (is_dir(dirname($kicsi)) && is_writable(dirname($kicsi))) {
-            try {
-                self::csere($kicsi, fn(string $ide) => \Eloquent\Photo::kicsinyites($ut, $ide, 120));
-                $j['kicsi_ujra']++;
-            } catch (\Throwable $e) {
-                $j['hibak'][$kicsi] = 'a bélyegkép nem gyártható újra: ' . $e->getMessage();
+            if ($ujKicsi !== null) {
+                $osztaly::kicsinyites($ujNagy, $ujKicsi, 120);
             }
-        } else {
-            $j['hibak'][$kicsi] = 'a bélyegkép könyvtára hiányzik vagy nem írható';
-        }
 
-        // Az 5-8 tájolás álló képet jelent: a sorban tárolt (nyers, fekvő) méretet
-        // megcseréljük — de csak ott, ahol még a nyers méret áll, így egy második futás
-        // nem cseréli vissza. Lekérdezés-építővel, hogy az `updated_at` ne változzon.
-        if ($tajolas >= 5) {
-            $j['meretcsere'] += DB::table('photos')
-                ->where('church_id', $tid)
-                ->where('filename', $nev)
-                ->where('width', $szelesseg)
-                ->where('height', $magassag)
-                ->update(['width' => $magassag, 'height' => $szelesseg]);
+            // A futás közben törölt képet nem hozzuk vissza, a bélyegképét sem.
+            if (!self::megvan($ut)) {
+                $j['kozben_eltunt']++;
+                return;
+            }
+
+            // Az 5-8 tájolás álló képet jelent: a sorban tárolt (nyers, fekvő) méretet
+            // megcseréljük — de csak ott, ahol még a nyers méret áll, így egy második futás
+            // nem cseréli vissza. Lekérdezés-építővel, hogy az `updated_at` ne változzon. A név
+            // bájtra pontos: a `filename` illesztése a kis- és nagybetűt nem különbözteti meg.
+            if ($tajolas >= 5 && $tid !== null) {
+                $j['meretcsere'] += DB::table('photos')
+                    ->where('church_id', $tid)
+                    ->whereRaw('BINARY `filename` = ?', [$nev])
+                    ->where('width', $szelesseg)
+                    ->where('height', $magassag)
+                    ->update(['width' => $magassag, 'height' => $szelesseg]);
+            }
+
+            if ($ujKicsi !== null) {
+                if (!self::helyere($ujKicsi, $kicsi, $ut)) {
+                    $j['kozben_eltunt']++;
+                    return;
+                }
+                $j['kicsi_ujra']++;
+            }
+            if (!self::helyere($ujNagy, $ut, $ut)) {
+                $j['kozben_eltunt']++;
+                return;
+            }
+            $j['javitott']++;
+            if ($ujKicsi !== null) {
+                $j['elforgatott']++;
+            }
+        } finally {
+            foreach ([$ujNagy, $ujKicsi] as $ideiglenes) {
+                if ($ideiglenes !== null && is_file($ideiglenes)) {
+                    @unlink($ideiglenes);
+                }
+            }
         }
     }
 
@@ -305,37 +366,61 @@ class PhotoMetadata {
         return memory_get_usage(true) + $kell <= $korlat;
     }
 
-    /** A fájlt a $gyart által ideiglenes fájlba írt tartalomra cseréli, atomikusan. */
-    private static function csere(string $ut, callable $gyart): void {
-        $ideiglenes = dirname($ut) . '/.tisztitas-' . bin2hex(random_bytes(6)) . '.tmp';
-        try {
-            $gyart($ideiglenes);
-            if (is_file($ut)) {
-                @chmod($ideiglenes, fileperms($ut) & 0777);
-            }
-            if (!@rename($ideiglenes, $ut)) {
-                throw new \Exception('nem sikerült a helyére tenni');
-            }
-        } finally {
-            if (is_file($ideiglenes)) {
-                @unlink($ideiglenes);
-            }
-        }
+    /** Ideiglenes fájlnév a cél könyvtárában: a rename() csak ugyanazon a fájlrendszeren atomikus. */
+    private static function ideiglenes(string $ut): string {
+        return dirname($ut) . '/.tisztitas-' . bin2hex(random_bytes(6)) . '.tmp';
     }
 
-    /** Egy `photos` sor nélküli fájl: jelentjük, és kérésre töröljük. */
+    /** Megvan-e még a fájl — a stat-gyorstár nélkül, mert a futás közben változhatott. */
+    private static function megvan(string $ut): bool {
+        clearstatcache(true, $ut);
+        return is_file($ut);
+    }
+
+    /**
+     * Az ideiglenes fájlt a helyére teszi (atomikus rename, a cél jogosultságával), de csak
+     * ha a kép ($orszem) még megvan: a futás közben törölt képet nem hozzuk vissza, false.
+     * A vizsgálat és az átnevezés között mikroszekundumos ablak marad.
+     */
+    private static function helyere(string $ideiglenes, string $cel, string $orszem): bool {
+        if (!self::megvan($orszem)) {
+            return false;
+        }
+        if (self::megvan($cel)) {
+            @chmod($ideiglenes, fileperms($cel) & 0777);
+        }
+        if (!@rename($ideiglenes, $cel)) {
+            throw new \Exception('nem sikerült a helyére tenni: ' . basename($cel));
+        }
+        return true;
+    }
+
+    /**
+     * Egy `photos` sor nélküli fájl: jelentjük, és kérésre töröljük.
+     *
+     * Csak képet törlünk. Ami nem kép, az a photo-audit.php dolga: ott kell átnézni, mielőtt
+     * eltűnik. A friss képet sem töröljük: a feltöltés előbb a fájlt teszi a helyére, a sort
+     * csak a feldolgozás után menti, és ha a futás épp ekkor ér ide, a frissen feltöltött kép
+     * árvának látszik.
+     */
     private static function arva(string $ut, string $nev, bool $torolheto, bool $lista, array &$j): void {
         $j['arva']++;
         $kep = in_array(strtolower(pathinfo($nev, PATHINFO_EXTENSION)), self::KEP_KITERJESZTESEK, true);
-        if ($lista) {
-            $j['lista'][] = $ut . ($kep ? ' (árva)' : ' (árva, nem kép — l. tools/photo-audit.php)');
+        $friss = $kep && (int) @filemtime($ut) > time() - self::ARVA_TURELMI_IDO;
+        if (!$kep) {
+            $j['arva_nem_kep']++;
+        } elseif ($friss) {
+            $j['arva_friss']++;
         }
-        // Csak képet törlünk. Ami nem kép, az a photo-audit.php dolga: ott kell
-        // átnézni, mielőtt eltűnik.
-        if (!$torolheto || !$kep) {
+        if ($lista) {
+            $j['lista'][] = $ut . (!$kep ? ' (árva, nem kép — l. tools/photo-audit.php)'
+                : ($friss ? ' (árva, de friss: most nem törlöm)' : ' (árva)'));
+        }
+        if (!$torolheto || !$kep || $friss) {
             return;
         }
-        if (@unlink($ut)) {
+        // Ha közben már más törölte, az is jó.
+        if (@unlink($ut) || !self::megvan($ut)) {
             $j['arva_torolve']++;
         } else {
             $j['hibak'][$ut] = 'az árva fájl nem törölhető';
@@ -499,16 +584,22 @@ class PhotoMetadata {
         }
 
         $tajolas = 1;
+        $tajolasMegvan = false;
         $gps = false;
         foreach (self::ifdBejegyzesek($t, unpack($l, $t, 4)[1], $s) as $e) {
             $cimke = unpack($s, $t, $e)[1];
             $tipus = unpack($s, $t, $e + 2)[1];
             if ($cimke === 0x0112) {
-                // SHORT a szabvány; LONG-ot is elfogadunk, mert van, aki azt ír.
-                $ertek = $tipus === 3 ? unpack($s, $t, $e + 8)[1] : ($tipus === 4 ? unpack($l, $t, $e + 8)[1] : 0);
-                if ($ertek >= 1 && $ertek <= 8) {
-                    $tajolas = $ertek;
+                // Az első címke dönt, és csak az egyelemű SHORT érvényes: a böngésző is csak
+                // ezt veszi figyelembe (a LONG-ot és a többeleműt nem), és a képnek úgy kell
+                // állnia, ahogy a feltöltő látta.
+                if (!$tajolasMegvan && $tipus === 3 && unpack($l, $t, $e + 4)[1] === 1) {
+                    $ertek = unpack($s, $t, $e + 8)[1];
+                    if ($ertek >= 1 && $ertek <= 8) {
+                        $tajolas = $ertek;
+                    }
                 }
+                $tajolasMegvan = true;
             } elseif ($cimke === 0x8825) {
                 // A GPS-IFD önmagában még nem koordináta (a kikapcsolt helymeghatározásnál
                 // is lehet benne verziószám); a szélesség vagy hosszúság a lényeg.

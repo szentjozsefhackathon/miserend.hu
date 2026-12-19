@@ -41,9 +41,11 @@ final class PhotoMetadataCleanTest extends TestCase {
         $this->kep('exif.jpg', JpegFixture::xmpIptcMegjegyzessel(JpegFixture::exiffel(JpegFixture::negyszinu(300, 200), 1, JpegFixture::JELZO, 'II', false)), [300, 200]);
         // álló telefonos kép GPS-szel, a bélyegképe oldalra fordult
         $this->kep('allo.jpg', JpegFixture::exiffel(JpegFixture::negyszinu(400, 200), 6), [400, 200]);
-        // törölt kép, aminek a fájljai kint maradtak
+        // törölt kép, aminek a fájljai kint maradtak — régen, nem a futás közben
         file_put_contents($this->konyvtar . '/arva.jpg', JpegFixture::negyszinu(40, 20));
         file_put_contents($this->konyvtar . '/kicsi/arva.jpg', JpegFixture::negyszinu(20, 10));
+        touch($this->konyvtar . '/arva.jpg', time() - 7200);
+        touch($this->konyvtar . '/kicsi/arva.jpg', time() - 7200);
     }
 
     protected function tearDown(): void {
@@ -83,6 +85,8 @@ final class PhotoMetadataCleanTest extends TestCase {
         self::assertSame(1, $j['kicsi_ujra']);
         self::assertSame(1, $j['meretcsere']);
         self::assertSame([], $j['hibak']);
+        self::assertFalse(\PhotoMetadata::vanTennivalo($j),
+            'a tisztítás kész: az árva fájlok miatt nem maradhat 1 a kilépési kód, azokat az --apply nem kérte');
 
         self::assertSame($tiszta, hash_file('sha1', $this->konyvtar . '/tiszta.jpg'), 'a tiszta képhez nem nyúlunk');
         foreach (['exif.jpg', 'allo.jpg'] as $nev) {
@@ -131,6 +135,100 @@ final class PhotoMetadataCleanTest extends TestCase {
         self::assertFileExists($this->konyvtar . '/exif.jpg');
         self::assertFileExists($this->konyvtar . '/kicsi/allo.jpg');
         self::assertNotEmpty(preg_grep('#/arva\.jpg \(árva\)$#', $j['lista']));
+        self::assertFalse(\PhotoMetadata::vanTennivalo($j),
+            'a nem kép árva a photo-audit.php dolga: miatta nem maradhat 1 a kilépési kód');
+    }
+
+    /**
+     * Friss árva fájlt nem töröl. A feltöltés előbb a fájlt teszi a helyére, a sort csak a
+     * feldolgozás után menti: ha a futás épp ekkor ér a templom könyvtárához, a frissen
+     * feltöltött kép árvának látszik. Az egy óránál fiatalabb árvát kihagyja, és
+     * tennivalóként jelenti.
+     */
+    public function testAFreshOrphanIsNotDeleted(): void {
+        $friss = $this->konyvtar . '/most-feltoltott.jpg';
+        file_put_contents($friss, JpegFixture::negyszinu(40, 20));
+
+        $j = \PhotoMetadata::tisztit($this->gyoker, ['arvak_torlese' => true]);
+
+        self::assertFileExists($friss);
+        self::assertFileDoesNotExist($this->konyvtar . '/arva.jpg', 'a régi árvát törli');
+        self::assertSame(1, $j['arva_friss']);
+        self::assertTrue(\PhotoMetadata::vanTennivalo($j), 'a friss árva miatt később újra kell futtatni');
+    }
+
+    /**
+     * A bélyegkép újragyártásának hibája a következő futásban is látszik. A forgatás tudása
+     * (a tájolásjelző) csak a nagy képen van: eddig a nagy kép megtisztult, a hiba egyszer
+     * megjelent, a második futás viszont már semmit nem látott, 0-val lépett ki, és a
+     * bélyegkép oldalra fordulva vagy hiányozva maradt.
+     */
+    public function testAFailedThumbnailRegenerationIsRetriedOnTheNextRun(): void {
+        $allo = $this->konyvtar . '/allo.jpg';
+        // A #893 előtti állapot: a templom könyvtára megvan, a `kicsi/` nincs.
+        $this->torol($this->konyvtar . '/kicsi');
+
+        $elso = \PhotoMetadata::tisztit($this->gyoker, ['alkalmaz' => true]);
+
+        self::assertArrayHasKey($allo, $elso['hibak']);
+        self::assertStringContainsString(JpegFixture::JELZO, file_get_contents($allo), 'a forgatandó nagy képhez nem nyúlt');
+        self::assertSame(1, $elso['javitott'], 'a nem forgatandó képet ettől még megtisztítja');
+        self::assertSame([400, 200], $this->meret('allo.jpg'));
+        self::assertTrue(\PhotoMetadata::vanTennivalo($elso));
+
+        mkdir($this->konyvtar . '/kicsi', 0775);
+        $masodik = \PhotoMetadata::tisztit($this->gyoker, ['alkalmaz' => true]);
+
+        self::assertSame([], $masodik['hibak']);
+        self::assertSame(1, $masodik['javitott']);
+        self::assertSame('BRWG', JpegFixture::sarkok($allo));
+        self::assertSame('BRWG', JpegFixture::sarkok($this->konyvtar . '/kicsi/allo.jpg'));
+        self::assertSame([200, 400], $this->meret('allo.jpg'));
+        self::assertFalse(\PhotoMetadata::vanTennivalo($masodik));
+    }
+
+    /**
+     * Ha a képet a futás közben törlik, az újrakódolt változat nem hozhatja vissza a régi
+     * nevén, a bélyegképével együtt sem. A törlést egy olyan kicsinyítő szimulálja, amelyik
+     * a munka közben eltünteti a kép mindkét fájlját, ahogy a Photo::delete() tenné.
+     */
+    public function testAFileDeletedDuringTheRewriteIsNotBroughtBack(): void {
+        $allo = $this->konyvtar . '/allo.jpg';
+        TorlesKozbenPhoto::$torlendo = [$allo, $this->konyvtar . '/kicsi/allo.jpg'];
+        try {
+            $j = \PhotoMetadata::tisztit($this->gyoker, ['alkalmaz' => true, 'kep_osztaly' => TorlesKozbenPhoto::class]);
+        } finally {
+            TorlesKozbenPhoto::$torlendo = [];
+        }
+
+        self::assertFileDoesNotExist($allo);
+        self::assertFileDoesNotExist($this->konyvtar . '/kicsi/allo.jpg');
+        self::assertSame([], glob($this->konyvtar . '/{,kicsi/}.tisztitas-*', GLOB_BRACE), 'ideiglenes fájl sem marad');
+        self::assertSame([], $j['hibak']);
+        self::assertSame(1, $j['kozben_eltunt']);
+        self::assertSame(1, $j['javitott'], 'a többi képet megtisztítja');
+        self::assertFalse(\PhotoMetadata::vanTennivalo($j));
+    }
+
+    /**
+     * A méretcsere bájtra pontos névvel keres. A `filename` oszlop illesztése kis- és
+     * nagybetűre érzéketlen, a régi adatban pedig öt templom+fájlnév pár csak ebben tér el:
+     * az álló `allo.jpg` forgatása nem cserélheti meg a fekvő `ALLO.jpg` méretét.
+     */
+    public function testTheSizeSwapTouchesOnlyTheExactFilename(): void {
+        $this->kep('ALLO.jpg', JpegFixture::negyszinu(400, 200), [400, 200]);
+
+        \PhotoMetadata::tisztit($this->gyoker, ['alkalmaz' => true]);
+
+        self::assertSame([200, 400], $this->meret('allo.jpg'));
+        self::assertSame([400, 200], $this->meret('ALLO.jpg'));
+    }
+
+    /** @return array{0:int,1:int} a sorban álló szélesség és magasság */
+    private function meret(string $nev): array {
+        $sor = DB::table('photos')->where('church_id', $this->churchId)
+            ->whereRaw('BINARY `filename` = ?', [$nev])->first();
+        return [(int) $sor->width, (int) $sor->height];
     }
 
     /** A nem írható könyvtárat jelenti és kihagyja (#893), nem hasal el rajta. */
@@ -212,5 +310,24 @@ final class PhotoMetadataCleanTest extends TestCase {
             is_dir($teljes) ? $this->torol($teljes) : @unlink($teljes);
         }
         @rmdir($ut);
+    }
+}
+
+/**
+ * Egy párhuzamos Photo::delete() mása: amikor a kicsinyítés a megadott lista első fájljából
+ * kódolt, a lista minden fájlját törli. Így a tisztító épp a kódolás és a csere között
+ * veszíti el a képet.
+ */
+final class TorlesKozbenPhoto extends \Eloquent\Photo {
+    /** @var string[] */
+    public static array $torlendo = [];
+
+    static function kicsinyites($forras, $kimenet, $max, int $minoseg = 85) {
+        parent::kicsinyites($forras, $kimenet, $max, $minoseg);
+        if (self::$torlendo !== [] && $forras === self::$torlendo[0]) {
+            foreach (self::$torlendo as $fajl) {
+                @unlink($fajl);
+            }
+        }
     }
 }

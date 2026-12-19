@@ -54,8 +54,13 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
      * bélyegkép viszont a lemezen maradt, és a régi URL-jén továbbra is bárki letölthette.
      * A szerkesztő közben azt írja, hogy a törlés „visszavonhatatlan".
      *
-     * A fájlt csak akkor töröljük, ha más sor nem hivatkozik rá: a régi adatban van nyolc
-     * templom+fájlnév pár, amire két sor mutat.
+     * A fájlt csak akkor töröljük, ha más sor nem hivatkozik rá: a régi adatban három
+     * templom+fájlnév pár van, amire két sor mutat.
+     *
+     * Az összevetés bájtra pontos. A `filename` oszlop illesztése (utf8mb4_unicode_ci) a kis-
+     * és nagybetűt, az ékezetet nem különbözteti meg, a lemez viszont igen: a régi adatban öt
+     * templom+fájlnév pár csak a betű méretében tér el (pl. `veroce2.jpg` és `veroce2.JPG`),
+     * és ezek külön fájlok. Az illesztés szerint a törölt kép fájlja „használatban" maradt.
      */
     public function delete() {
         $fajlnev = (string) ($this->attributes['filename'] ?? '');
@@ -64,7 +69,7 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         // A basename-összevetés a régi, kézzel bevitt soroknak szól: a fájlnév ne
         // vezethessen ki a templom könyvtárából.
         if ($torolve && $fajlnev !== '' && $fajlnev === basename($fajlnev)
-                && !self::where('church_id', $this->church_id)->where('filename', $fajlnev)->exists()) {
+                && !self::where('church_id', $this->church_id)->whereRaw('BINARY `filename` = ?', [$fajlnev])->exists()) {
             $konyvtar = $this->pathToPhotos . "/" . $this->church_id;
             foreach ([$konyvtar . "/" . $fajlnev, $konyvtar . "/kicsi/" . $fajlnev] as $fajl) {
                 if (is_file($fajl) && !@\unlink($fajl)) {
@@ -442,18 +447,13 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
     /**
      * #945: a JPEG EXIF-tájolása (1..8); 1, ha nincs vagy nem értelmezhető.
      *
-     * Az `exif` bővítményt használjuk, ha megvan. Ha nincs — az éles és a CI-image eddig
-     * nem tartalmazta, a CI pedig csak a következő kiadás után kapja meg —, a saját
-     * olvasónk dönt (\PhotoMetadata::orientation()). Kihagyni és naplózni nem elég: a
-     * forgatás akkor épp ott maradna el csendben, ahol a tesztek futnak, és egy régi
-     * image-ről indított konténer is újra oldalra fordítaná a képeket.
+     * Mindig a saját olvasó dönt (\PhotoMetadata::orientation()), az `exif` bővítmény nem: a
+     * kettő a hibás címkéken (LONG típus, kételemű vagy kétszer szereplő címke) eltér, és a
+     * saját olvasó úgy dönt, ahogy a böngésző. Ha élesben a bővítmény forgatna, a fejlesztői
+     * és a CI-környezetben pedig a saját olvasó, a tesztek nem azt mérnék, ami élesben fut.
+     * A tisztító is ezzel az olvasóval jelöli meg a forgatandó képet.
      */
     static function exifOrientation(string $ut): int {
-        if (\function_exists('exif_read_data')) {
-            $exif = @\exif_read_data($ut);
-            $tajolas = \is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
-            return ($tajolas >= 1 && $tajolas <= 8) ? $tajolas : 1;
-        }
         return \PhotoMetadata::orientation($ut);
     }
 

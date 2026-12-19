@@ -123,6 +123,35 @@ final class PhotoUploadMetadataTest extends TestCase {
         self::assertFileExists($kicsi);
     }
 
+    /**
+     * A `filename` oszlop illesztése kis- és nagybetűre, ékezetre érzéketlen. A régi adatban
+     * öt templom+fájlnév pár csak a betű méretében tér el (pl. `veroce2.jpg` és
+     * `veroce2.JPG`): ezek külön fájlok, mégis „ugyanannak" látszottak, és a törölt kép
+     * fájlja a nyilvános címén maradt.
+     */
+    public function testDeleteRemovesAFileThatDiffersFromAnotherOnlyInCaseOrAccent(): void {
+        $konyvtar = $this->gyoker . '/' . $this->churchId;
+        mkdir($konyvtar . '/kicsi', 0775, true);
+        $idk = [];
+        foreach (['kep.jpg', 'KEP.jpg', 'kép.jpg'] as $nev) {
+            file_put_contents($konyvtar . '/' . $nev, JpegFixture::negyszinu(40, 20));
+            file_put_contents($konyvtar . '/kicsi/' . $nev, JpegFixture::negyszinu(20, 10));
+            $idk[$nev] = (int) DB::table('photos')->insertGetId([
+                'church_id' => $this->churchId, 'filename' => $nev, 'title' => $nev, 'flag' => 'n', 'weight' => 0,
+            ]);
+        }
+
+        TesztKepkonyvtarPhoto::find($idk['KEP.jpg'])->delete();
+        TesztKepkonyvtarPhoto::find($idk['kép.jpg'])->delete();
+
+        foreach (['KEP.jpg', 'kép.jpg'] as $nev) {
+            self::assertFileDoesNotExist($konyvtar . '/' . $nev);
+            self::assertFileDoesNotExist($konyvtar . '/kicsi/' . $nev);
+        }
+        self::assertFileExists($konyvtar . '/kep.jpg', 'a megmaradt sor fájlja');
+        self::assertFileExists($konyvtar . '/kicsi/kep.jpg');
+    }
+
     private function feltolt(string $tartalom): \Eloquent\Photo {
         $forras = JpegFixture::fajlba($tartalom);
 

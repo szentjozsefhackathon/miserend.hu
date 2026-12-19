@@ -15,8 +15,10 @@ if (PHP_SAPI !== 'cli') {
  * ALAPBÓL CSAK OLVAS, és csak számokat ír ki — koordinátát, nevet soha, útvonalat csak
  * `--list`-tel.
  *
- *   docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php
+ *   docker exec <app-konténer> php /miserend/webapp/tools/photo-metadata-clean.php
  *       [--apply] [--limit=N] [--delete-orphans] [--list]
+ *
+ *   (élesben a konténer: miserend-prod-miserend-1, fejlesztőin: miserend-miserend-1)
  *
  *   --apply           a metaadatos JPEG/PNG fájlokat újrakódolja (90-es minőséggel, az
  *                     EXIF-tájolás szerint elforgatva, átméretezés nélkül) és atomikusan a
@@ -25,8 +27,12 @@ if (PHP_SAPI !== 'cli') {
  *                     a `photos` sor méretét felcseréli.
  *   --limit=N         legfeljebb N fájlt kódol újra (próbafutás).
  *   --delete-orphans  törli azokat a képfájlokat, amelyekhez nincs `photos` sor (a #947
- *                     előtt törölt képek). Előtte nézd át a listát: `--list`.
+ *                     előtt törölt képek). Az egy óránál fiatalabbat kihagyja: lehet, hogy
+ *                     épp most töltik fel. Előtte nézd át a listát: `--list`.
  *   --list            fájlonként is kiírja a találatokat.
+ *
+ * Élő oldal mellett is futtatható: a friss árvát nem törli, és a futás közben törölt képet
+ * nem hozza vissza.
  *
  * Előtte mentés kell — és a mentés ugyanazokat a metaadatokat tartalmazza, amiket
  * eltávolítunk, tehát az ellenőrzés után azt is törölni kell. A lépések:
@@ -35,7 +41,11 @@ if (PHP_SAPI !== 'cli') {
  * A memóriakorlátba nem férő (régi, nagy) képeket kihagyja és a hibák közt jelenti:
  * azokhoz `php -d memory_limit=1G` kell.
  *
- * Kilépési kód: 0 ha nincs tennivaló, 1 ha van (vagy maradt) — így cronból is figyelhető.
+ * Kilépési kód: 0, ha a kért munka kész, 1, ha maradt belőle (vagy hiba volt), 2, ha nincs
+ * meg a képkönyvtár. Kapcsoló nélkül: 1, ha van metaadatos vagy forgatandó fájl, vagy
+ * törölhető árva kép. `--apply`: 1, ha maradt metaadatos vagy forgatandó fájl. `--delete-
+ * orphans`: 1, ha maradt árva kép (a friss is). A nem kép árva (l. tools/photo-audit.php)
+ * a kódot nem befolyásolja, a hiba és a nem írható könyvtár mindig 1.
  */
 
 require __DIR__ . '/../load.php';
@@ -53,10 +63,9 @@ if (!is_dir($gyoker)) {
 }
 
 printf("Képkönyvtár: %s\n", $gyoker);
-printf("Mód: %s%s%s\n", $alkalmaz ? 'TISZTÍTÁS' : 'csak olvasás',
+printf("Mód: %s%s%s\n\n", $alkalmaz ? 'TISZTÍTÁS' : 'csak olvasás',
     $arvak ? ', árva fájlok TÖRLÉSE' : '',
     isset($opciok['limit']) ? ', legfeljebb ' . (int) $opciok['limit'] . ' fájl' : '');
-printf("Tájolás olvasása: %s\n\n", function_exists('exif_read_data') ? 'exif bővítmény' : 'saját olvasó (nincs exif bővítmény)');
 
 $j = \PhotoMetadata::tisztit($gyoker, [
     'alkalmaz' => $alkalmaz,
@@ -79,12 +88,14 @@ foreach ($j['jelzok'] as $jelzo => $db) {
         printf("  %-21s %d\n", $jelzo . ':', $db);
     }
 }
-printf("Árva fájl (nincs sora): %d\n", $j['arva']);
+printf("Árva fájl (nincs sora): %d (nem kép: %d, egy óránál fiatalabb: %d)\n",
+    $j['arva'], $j['arva_nem_kep'], $j['arva_friss']);
 
 if ($alkalmaz || $arvak) {
     printf("\nÚjrakódolva:            %d\n", $j['javitott']);
     printf("  elforgatva:           %d (bélyegkép újra: %d, sorban felcserélt méret: %d)\n",
         $j['elforgatott'], $j['kicsi_ujra'], $j['meretcsere']);
+    printf("  közben törölték:      %d\n", $j['kozben_eltunt']);
     printf("Árva fájl törölve:      %d\n", $j['arva_torolve']);
 }
 
