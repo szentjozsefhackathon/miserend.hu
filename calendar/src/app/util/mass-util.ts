@@ -23,11 +23,13 @@ export class MassUtil {
   private static tmpEventIdCounter: number = -1;
 
   /*
-   * #957: az 53. hét páratlan. A „páratlan hét" az ISO-hétszám paritása (a szerver is így
+   * #957: az 53. hét páratlan. A „páratlan hét" az ISO-hétszám paritása (a szerver így
    * számol), és az 53 páratlan. A 2026-os ISO-évnek 53 hete van (dec. 28. – 2027. jan. 3.);
    * a lista eddig 51-gyel zárult, ezért a kereső, az API és az iCal ezen a héten egyetlen
    * páros vagy páratlan heti alkalmat sem adott. Az 53. és az 1. hét így egymás után
-   * páratlan. 52 hetes évben az 53. hét nem létezik, a listában nem árt.
+   * páratlan. ISO-ban 52 hetes évben nincs 53. hét. A naptár rrule.js-e viszont vasárnap
+   * kezdődő hetekkel számol (`firstDay: 7`, WKST=SU), és évhatár körüli napokat néha
+   * 53-nak vesz (pl. 2027. jan. 1–2.); ott a páratlan alkalom jelenik meg.
    */
   private static readonly oddWeeks: number[] = [1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53];
   private static readonly evenWeeks: number[] = [2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52];

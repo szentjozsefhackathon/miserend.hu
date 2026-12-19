@@ -106,7 +106,10 @@ final class Het53Test extends TestCase {
         );
     }
 
-    /** Az iCal és az sqlite v5 RRULE-ja az 53-at is kiviszi. */
+    /**
+     * Az sqlite v5 RRULE-ja (`toRfcString`) az 53-at is kiviszi. Az iCal saját sorosítóval
+     * írja ki a tárolt listát; azt ez a teszt nem nézi.
+     */
     public function testAzRruleSzovegbenOttAz53(): void {
         self::assertStringEndsWith(
             ';BYWEEKNO=' . implode(',', self::paratlan()),
