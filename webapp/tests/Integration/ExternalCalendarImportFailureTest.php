@@ -153,6 +153,22 @@ final class ExternalCalendarImportFailureTest extends TestCase
         $this->assertStringContainsString('Duplicate entry', (string) $ideiglenes->last_error);
     }
 
+    /**
+     * A feloldhatatlan hoszt DNS-hiba, nem URL-tiltás: a /health a valódi okot mutassa.
+     * A feloldott címeket a teszt adja, tehát nincs hálózat és nincs DNS-kérés.
+     */
+    public function testAFeloldhatatlanHosztDnsHibakentJelenikMeg(): void
+    {
+        $uzenet = self::letoltesiHiba('https://nincs-ilyen.example.test/calendar/ical/x/' . self::TOKEN . '/basic.ics', []);
+        $this->assertSame('Download failed: a(z) nincs-ilyen.example.test nem oldható fel IPv4-címre (DNS)', $uzenet);
+        $this->assertStringNotContainsString(self::TOKEN, $uzenet);
+
+        // A feloldott, de nem publikus cím továbbra is tiltott; hoszt nélküli URL-nél nincs DNS-ág.
+        $tiltas = 'Download failed: Only public HTTPS iCalendar URLs are allowed.';
+        $this->assertSame($tiltas, self::letoltesiHiba('https://belso.example.test/x.ics', ['10.0.0.4']));
+        $this->assertSame($tiltas, self::letoltesiHiba('https:///x.ics', []));
+    }
+
     public function testAHealthListajaAHibasEsAzElavultNaptarakat(): void
     {
         $most = time();
@@ -273,6 +289,18 @@ final class ExternalCalendarImportFailureTest extends TestCase
                 (int) $naptar->id
             );
         };
+    }
+
+    /** A (privát) letöltő hibaüzenete a megadott feloldott címekkel, hálózat nélkül. */
+    private static function letoltesiHiba(string $url, array $ips): string
+    {
+        $letolto = new ReflectionMethod(ExternalCalendarImporter::class, 'downloadIcsFromUrl');
+        try {
+            $letolto->invoke(null, $url, $ips);
+        } catch (Exception $e) {
+            return $e->getMessage();
+        }
+        self::fail('A letöltésnek el kellett volna hasalnia: ' . $url);
     }
 
     private function futtat(callable $importalo): string

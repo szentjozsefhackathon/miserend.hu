@@ -434,11 +434,19 @@ class ExternalCalendarImporter {
 
     /**
      * Download ICS content from URL using ExternalApi
+     *
+     * @param array|null $resolvedIps teszthez: a feloldott IP-k, hálózat nélkül
      */
-    private static function downloadIcsFromUrl($url) {
+    private static function downloadIcsFromUrl($url, ?array $resolvedIps = null) {
         try {
             $host = parse_url($url, PHP_URL_HOST);
-            $ips = self::resolveHostIps((string)$host);
+            $ips = $resolvedIps ?? self::resolveHostIps((string)$host);
+            // #959: a DNS-hiba nem URL-szabálysértés. A /health a valódi okot mutassa, ne
+            // az URL-ben keresse a hibát a karbantartó. A gethostbynamel() csak IPv4-et ad,
+            // ezért a csak AAAA-rekordos hoszt is ide fut.
+            if ((string)$host !== '' && $ips === []) {
+                throw new \Exception('a(z) ' . $host . ' nem oldható fel IPv4-címre (DNS)');
+            }
             if (!self::isAllowedCalendarUrl($url, $ips)) {
                 throw new \Exception('Only public HTTPS iCalendar URLs are allowed.');
             }
