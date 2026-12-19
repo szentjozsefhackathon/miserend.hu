@@ -381,7 +381,13 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             ->orderBy('timestamp', 'asc')
             ->orderBy('id', 'asc') // #285: azonos időbélyegnél a beírás sorrendje dönt
             ->limit(50000)
-            ->get(['status', 'timestamp', 'local_id', 'id', 'until']);
+            /*
+             * #285: minden oszlop, nem felsorolva. Az `until` a migráció előtt még nincs a
+             * táblában: felsorolva a lekérdezés akkor minden templomnál elszállna, sor nélkül
+             * is, és vele minden templom naptára. Így a hiányzó oszlop NULL, és az
+             * érzékelős viselkedés marad.
+             */
+            ->get();
 
         $periods = [];
         $current = [];
