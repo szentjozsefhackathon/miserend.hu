@@ -6,7 +6,7 @@ use Illuminate\Database\Capsule\Manager as DB;
 require_once __DIR__ . '/../../classes/MockPhpInputStreamWrapper.php';
 
 /**
- * #ISSUE: a `/user` az örökölt gondnokságot is kiadja.
+ * #988: a `/user` az örökölt gondnokságot is kiadja.
  *
  * A #819 óta a gondnokság lefelé öröklődik: a plébánia gondnoka a fíliákat is
  * szerkesztheti (`checkWriteAccess()`). A `/user` `responsibilities` mezője viszont

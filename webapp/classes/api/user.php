@@ -74,7 +74,7 @@ class User extends Api {
 
 
         $user->getFavorites();
-        // #ISSUE: kedvenc nélkül a `getFavorites()` nem állítja be a tulajdonságot.
+        // #988: kedvenc nélkül a `getFavorites()` nem állítja be a tulajdonságot.
         foreach ($user->favorites ?? [] as $favorite)
             $data['favorites'][] = $favorite['tid'];
 
@@ -89,7 +89,7 @@ class User extends Api {
         $data['responsibilities'] = $responsibilities;
 
         /*
-         * #ISSUE: a v5-ben minden templom, amelyet a felhasználó GONDNOKKÉNT szerkeszthet.
+         * #988: a v5-ben minden templom, amelyet a felhasználó GONDNOKKÉNT szerkeszthet.
          *
          * A #819 óta a gondnokság lefelé öröklődik (`checkWriteAccess()`): a plébánia
          * gondnoka a fíliákat is szerkesztheti. A `responsibilities` viszont csak a
