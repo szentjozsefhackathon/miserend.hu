@@ -23,7 +23,26 @@ class NearbyMasses extends Api
     {
         return [
             'description' => '<p>Adott pont körüli, sugáron és időtartományon belüli miséket adja vissza távolság szerint.</p>',
-            'response' => '<p>A „misek” lista elemei tartalmazzák a mise, a templom és a kilométerben mért távolság adatait.</p>',
+            // #928: a tételek mezői eddig nem voltak leírva.
+            'response' => <<<HTML
+            <ul>
+                <li>„error”: <strong>0</strong>, ha nincs hiba, <strong>1</strong>, ha van. Hibánál a „text” írja le, mi a baj.</li>
+                <li>„sum”: a feltételeknek megfelelő alkalmak száma. Több is lehet, mint ahány tétel a „limit” miatt kimegy.</li>
+                <li>„misek”: az alkalmak, a legközelebbi templommal kezdve. Egy tétel mezői:
+                    <ul>
+                        <li><code>id</code>: a mise azonosítója, ugyanaz, mint a v5 <code>church</code> miséinek <code>mise_id</code>-je;</li>
+                        <li><code>start_date</code>: a kezdés ISO 8601 alakban, a <code>from</code> időzónájában;</li>
+                        <li><code>title</code>: a mise megnevezése, ahogy a templom megadta (a v5 <code>church</code>-ben <code>megnevezes</code>);</li>
+                        <li><code>distance_km</code>: a templom távolsága a megadott ponttól, kilométerben;</li>
+                        <li><code>church</code>: <code>id</code>, <code>name</code>, <code>city</code>, <code>lat</code>, <code>lon</code>.</li>
+                    </ul>
+                </li>
+                <li><strong>v5-től</strong> a tételek a mise jellemzőit is hordozzák, ugyanúgy, mint a v5 <code>church</code> misék:
+                    <code>ritus</code> (string), <code>nyelvek</code> (string[], egy nyelvnél is lista), <code>tipusok</code> (string[]),
+                    <code>megjegyzes</code> (string, üres, ha nincs) és <code>hossz_perc</code> (egész, 0, ha nincs megadva).
+                    A v4 tételei változatlanok.</li>
+            </ul>
+            HTML,
         ];
     }
 
@@ -44,6 +63,15 @@ class NearbyMasses extends Api
         $search->nearby((float) $this->input['lat'], (float) $this->input['lon'], (float) $this->input['radius']);
         $results = $search->getResults(0, (int) ($this->input['limit'] ?? 50));
 
+        /*
+         * #928: v5-től a mise jellemzői is kimennek. Egy templomban egyszerre kezdődő két
+         * mise eddig két egyforma „18:00 Szentmise” tétel volt; a nyelv, a típus és a
+         * megjegyzés különbözteti meg őket. Az adat már a találatban van, csak eldobtuk.
+         *
+         * A v4 tételei nem változnak (#56: a régebbi verziók válasza változatlan).
+         */
+        $v5 = (int) $this->version >= 5;
+
         $masses = [];
         foreach ($results as $result) {
             $church = \Eloquent\Church::find($result->church_id);
@@ -52,6 +80,7 @@ class NearbyMasses extends Api
                 'id' => (int) $result->mass_id,
                 'start_date' => $result->start_date,
                 'title' => $result->title,
+                ...($v5 ? \Eloquent\CalMass::apiAttributesFromIndex($result) : []),
                 'distance_km' => $result->distance_km,
                 'church' => [
                     'id' => (int) $church->id,
