@@ -64,6 +64,30 @@ class Ical extends \Html\Html {
         return $massPeriods;
     }
 
+    /**
+     * Az EXDATE értékei: az elmaradó alkalom KEZDETE, a DTSTART zónájában.
+     *
+     * A naptárprogram csak azt az alkalmat hagyja ki, amelynek a kezdete pontosan
+     * egyezik (RFC 5545). A kivételek viszont napok (`2026-12-25`), és eddig
+     * UTC-éjfélként mentek ki a budapesti zóna címkéjével: `20261224T230000`, vagyis
+     * 24-én 23:00. Ilyen alkalom nincs, így a feliratkozók naptárában a hétköznapi
+     * mise karácsonykor és adventben is ott maradt a helyette tartott misék mellett.
+     *
+     * @param string[] $napok  'Y-m-d' napok, ahogy a SimpleRRule is összeveti őket
+     * @param mixed    $dtstart a szabály kezdete; ebből a helyi kezdési idő
+     * @return string[]
+     */
+    public static function exdateValues(array $napok, $dtstart): array {
+        $zona = new \DateTimeZone('Europe/Budapest');
+        $ido = $dtstart !== null && $dtstart !== ''
+            ? (new \DateTime((string) $dtstart, $zona))->setTimezone($zona)->format('His')
+            : '000000';
+
+        return array_map(static function ($nap) use ($zona, $ido): string {
+            return (new \DateTime((string) $nap, $zona))->setTimezone($zona)->format('Ymd') . 'T' . $ido;
+        }, array_values($napok));
+    }
+
     private function formatIcsDate(string $iso): string {
         // Accept YYYY-MM-DD or ISO datetime
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $iso)) {
@@ -113,10 +137,7 @@ class Ical extends \Html\Html {
         // handle exdate if present: build a single EXDATE line with TZID
         $exdateLine = '';
         if (isset($rrule['exdate']) && is_array($rrule['exdate']) && count($rrule['exdate']) > 0) {
-            $formatted = array_map(function($d){ 
-                $dt = new \DateTime($d);
-                return $dt->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\\THis');
-            }, $rrule['exdate']);
+            $formatted = self::exdateValues($rrule['exdate'], $rrule['dtstart'] ?? null);
             $exdateLine = 'EXDATE;TZID=Europe/Budapest:' . implode(',', $formatted);
         }
 
