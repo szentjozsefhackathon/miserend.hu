@@ -79,8 +79,10 @@ class ExternalCalendarImporter {
     /**
      * #959: egy naptár importhibájának nyoma — napló és adatbázis.
      *
-     * A naplóba `[miserend]` előtaggal megy (docs/logok.md), az URL-ből csak a hoszt.
-     * Az adatbázisba a hiba szövege és ideje: ebből listázza a /health a hibás naptárakat.
+     * A PHP hibanaplóba `[miserend]` előtaggal megy (docs/logok.md), az URL-ből csak a
+     * hoszt. A hosztról ütemezett, CLI-s futásnál ez a futtató folyamat hibakimenete, nem a
+     * `docker logs`. A tartós nyom az adatbázisban van: a hiba szövege és ideje, ebből
+     * listázza a /health a hibás naptárakat.
      *
      * A naptár URL-jét itt, a közös kijáratnál cseréljük hosztra, nem csak ott, ahol az
      * üzenet készül: a Google privát iCal-címe titkos tokent hordoz, ez a szöveg pedig a

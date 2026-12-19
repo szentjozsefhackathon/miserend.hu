@@ -5,7 +5,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * #959: egy hibás külső naptár miatt hónapokig sikertelen volt a naptár-import cronja,
- * és nem látszott, melyik naptár a hibás.
+ * és sem a /health, sem a naptárak táblája nem mutatta, melyik naptár a hibás.
  *
  * Hálózat nélkül: a cron importálója kicserélhető, a jó naptár egy helyi fájlból jön, a
  * rossz úgy hasal el, ahogy a letöltő egy 404-re. A többi aktív naptárat a tranzakción

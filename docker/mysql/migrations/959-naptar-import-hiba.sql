@@ -1,10 +1,11 @@
 -- #959: a külső naptár legutóbbi importhibája, naptáronként.
 --
 -- A naptár-import cronja élesben szeptember 17. óta sikertelen, de hogy MELYIK naptár
--- miatt, az sehol nem látszott: a táblában csak a sikeres import ideje (`last_import_at`)
--- állt. Mostantól a hiba szövege és ideje is ide kerül, a következő sikeres import pedig
--- törli, tehát a kitöltött `last_error` mindig a LEGUTÓBBI próbálkozásról szól. A /health
--- ebből listázza a hibás naptárakat.
+-- miatt, az sem a /health-en, sem ebben a táblában nem látszott (csak egy kézi futás
+-- kimenetében): itt csak a sikeres import ideje (`last_import_at`) állt. Mostantól a
+-- hiba szövege és ideje is ide kerül, a következő sikeres import pedig törli, tehát a
+-- kitöltött `last_error` mindig a LEGUTÓBBI próbálkozásról szól. A /health ebből
+-- listázza a hibás naptárakat.
 --
 -- A `last_error_at` szándékosan DATETIME, nem TIMESTAMP: a munkamenet-időzóna nem
 -- konvertálja, így a #890 időzóna-javításának nem kell tudnia róla.
