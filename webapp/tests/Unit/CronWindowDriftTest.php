@@ -73,6 +73,27 @@ class CronWindowDriftTest extends TestCase
         self::assertSame('2027-03-29 02:00:00', self::kovetkezo('1 day', self::TOL, self::IG, '2027-03-28 03:07:00'));
     }
 
+    /* ---------- ami a horgonyra épül ---------- */
+
+    /**
+     * A Campaign heti kiosztása kihagyja, aki az utóbbi RECENT_HOURS órában adagot kapott.
+     * Ennek rövidebbnek kell lennie, mint egy futás és a következő ütemezett futás közti
+     * legkisebb köz, különben egy kézi futás után a következő heti adag kimarad. A
+     * legkisebb köz: a futás közvetlenül az ablak nyitása előtt ér véget, tehát az előző
+     * napi ablakhoz tartozik; a második eset a tavaszi óraátállítás hete. A +4 óra: a
+     * határ budapesti idő, a DB-munkamenet +05:00-s (functions.php), az `updates` sorai
+     * tehát legfeljebb 4 órával frissebbnek látszanak.
+     */
+    public function testCampaignRecentHoursIsShorterThanTheShortestWeeklyGap(): void
+    {
+        $friss = (new \ReflectionClassConstant(\Campaign::class, 'RECENT_HOURS'))->getValue();
+
+        foreach (['2026-12-16 00:59:59', '2027-03-24 00:59:59'] as $vege) {
+            $koz = (strtotime(self::kovetkezo('1 week', '1am', '6am', $vege)) - strtotime($vege)) / 3600;
+            self::assertLessThan($koz, $friss + 4, "kézi futás vége: $vege, köz: $koz óra");
+        }
+    }
+
     /* ---------- ami nem változik ---------- */
 
     /** A napnál sűrűbb ablakos munka egy éjszaka többször fut: marad a ritmusa. */
