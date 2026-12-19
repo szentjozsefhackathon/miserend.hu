@@ -15,7 +15,7 @@
 -- elhasal, és a cron piros marad.
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/959-naptar-import-hiba.sql
 
 USE `miserend`;
