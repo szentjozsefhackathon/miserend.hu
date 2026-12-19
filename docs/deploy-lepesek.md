@@ -148,6 +148,38 @@ ez nem, a /health „a referencia elavult"-at mond, és az összevetés eredmén
 docker exec <konténer> php /miserend/webapp/tools/schema-reference.php
 ```
 
+### Képek: metaadat-tisztítás (#947) és tájolás (#945)
+
+A #947 előtt az 1200×800-nál kisebb kép bájtra pontosan, minden metaadatával került ki a
+nyilvános címére (gépmodell, készítés ideje, XMP, akár GPS), a törölt képek fájljai pedig a
+lemezen és a régi URL-jükön maradtak. Az új feltöltések már tiszták; a meglévőket a
+`tools/photo-metadata-clean.php` nézi át. **Alapból csak számol**, és metaadat-értéket
+(koordinátát, nevet) soha nem ír ki.
+
+```bash
+# 1. felmérés — semmit nem ír
+docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php
+
+# 2. mentés a hoszton (a webapp/kepek az egyetlen tartós kötet)
+tar czf ~/kepek-$(date +%F).tgz -C webapp/kepek templomok
+
+# 3. próba 20 fájlon; a listából pár képet nézz meg böngészőben
+docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --apply --limit=20 --list
+
+# 4. teljes futás — újrafuttatható; 0-s kilépési kód: nincs több tennivaló
+docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --apply
+
+# 5. a törölt képek kint maradt fájljai: előbb átnézni, aztán törölni
+docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --list
+docker compose exec miserend php /miserend/webapp/tools/photo-metadata-clean.php --delete-orphans
+```
+
+**A mentés ugyanazokat a metaadatokat tartalmazza**, amiket eltávolítunk: az ellenőrzés
+után töröld. A fájlnevek nem változnak, tehát az URL-ek, az API és az sqlite-export sem.
+
+Amit a szkript nem tud megjavítani: az 1200×800 fölötti képeket eddig is újrakódoltuk, és
+közben a tájolásjelző elveszett — ami így oldalra fordult, azt újra kell tölteni.
+
 ### `157-mise-kulso-naptar.sql`
 
 A `cal_masses` új oszlopot kap (`external_calendar_id`), és a meglévő importált misék
