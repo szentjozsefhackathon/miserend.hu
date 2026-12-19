@@ -111,7 +111,7 @@ export class MassUtil {
         const calEvent: CalendarEvent = {
           //id: mass.id!.toString(),
           title: mass.title,
-          rrule: ScriptUtil.clone(mass.rrule!),
+          rrule: MassUtil.calendarRRule(mass.rrule!),
           ...(mass.duration && {duration: mass.duration}),
           ...(mass.exdate && {exdate: mass.exdate}),
           ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -136,7 +136,7 @@ export class MassUtil {
       const calEvent: CalendarEvent = {
         //id: mass.id!.toString(),
         title: mass.title,
-        rrule: ScriptUtil.clone(mass.rrule!),
+        rrule: MassUtil.calendarRRule(mass.rrule!),
         ...(mass.duration && {duration: mass.duration}),
         ...(mass.exdate && {exdate: mass.exdate}),
         ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -170,6 +170,22 @@ export class MassUtil {
       calEvents.push(calEvent);
     }
     return calEvents;
+  }
+
+  /**
+   * #979: a tárolt szabály másolata a naptárnak, hétfői hétkezdettel (WKST=MO).
+   *
+   * Ha a szabály nem mondja meg, a FullCalendar rrule-pluginja a naptár `firstDay`-éből
+   * számolja a hét kezdetét. Nálunk ez vasárnap (`firstDay: 7`), így a naptár a hetet
+   * vasárnaptól számozta, a szerver, az iCal és az app pedig ISO-hét szerint, hétfőtől.
+   * A páros és páratlan heti alkalmak emiatt a naptárban a szomszédos hétre kerültek:
+   * 2026-ban a hétköznapiak, 2025-ben és 2027-ben a vasárnapiak. A WKST csak a hétszámos
+   * (`byweekno`) és a több hetente ismétlődő szabályt érinti.
+   *
+   * A mentett szabályba nem kerül bele: ez csak a megjelenítésnek szól.
+   */
+  private static calendarRRule(rrule: RecurrenceRule): RecurrenceRule {
+    return {...ScriptUtil.clone(rrule), wkst: Day.MO};
   }
 
   /**
