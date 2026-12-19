@@ -275,6 +275,28 @@ final class ConfessionDisplayLengthTest extends TestCase {
     }
 
     /**
+     * Időtartamot nem mérünk a faliórához.
+     *
+     * A rögzített órás esetek ezt nem fogják meg: a `time()` nem injektálható, így a régi
+     * `strtotime($tartam) - time()` alak egy átlagos napon zöld, és csak az óraátállítás
+     * előtti órákban bukik, ahogy a CI-ban 2026-10-24 reggel. Ezért a forrást nézem,
+     * kommentek nélkül: a `church.php` docblockja idézi a régi alakot.
+     */
+    public function testNoDurationIsMeasuredAgainstTheWallClock(): void {
+        foreach (['classes/eloquent/church.php', 'classes/html/ajax/calendar/church.php'] as $fajl) {
+            $kod = '';
+            foreach (token_get_all(file_get_contents(PATH . $fajl)) as $token) {
+                if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                    continue;
+                }
+                $kod .= is_array($token) ? $token[1] : $token;
+            }
+            preg_match_all('/strtotime\([^;]*?\)\s*-\s*time\(\)/', $kod, $talalatok);
+            self::assertSame([], $talalatok[0], "faliórához mért időtartam: $fajl");
+        }
+    }
+
+    /**
      * Több szakasz esetén mindegyikre külön érvényes a korlát.
      *
      * @dataProvider orak
