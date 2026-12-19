@@ -204,7 +204,8 @@ final class ExternalCalendarImportFailureTest extends TestCase
 
     public function testAHealthListajaAHibasEsAzElavultNaptarakat(): void
     {
-        $most = time();
+        // Fix időpont, óraátállítástól távol: a napokban mért kor ne függjön a futás napjától.
+        $most = strtotime('2026-12-15 12:00:00');
         $nap = 86400;
         $ido = static fn (int $t): string => date('Y-m-d H:i:s', $t);
 
@@ -215,6 +216,7 @@ final class ExternalCalendarImportFailureTest extends TestCase
         ]);
         $elavult = $this->naptar('Elavult', 'https://b.example.test/b.ics', ['last_import_at' => $ido($most - 4 * $nap)]);
         $friss = $this->naptar('Friss', 'https://c.example.test/c.ics', ['last_import_at' => $ido($most - $nap)]);
+        $this->naptar('Két és fél napos', 'https://g.example.test/g.ics', ['last_import_at' => $ido($most - (int) (2.5 * $nap))]);
         $sohaRegi = $this->naptar('Soha, régi', 'https://d.example.test/d.ics', ['created_at' => $ido($most - 5 * $nap)]);
         $this->naptar('Soha, új', 'https://e.example.test/e.ics', ['created_at' => $ido($most - 3600)]);
         $this->naptar('Kikapcsolt', 'https://f.example.test/f.ics', [
@@ -223,7 +225,8 @@ final class ExternalCalendarImportFailureTest extends TestCase
             'last_error_at' => $ido($most - 600),
         ]);
 
-        // Napi cron: 3 napnál régebbi siker számít elavultnak. Elöl a hibás.
+        // Napi cron: a 3 napnál régebbi siker elavult, a 2,5 napos még nem (egy-két kimaradt
+        // futás belefér, ahogy az elakadt cronoknál). Elöl a hibás.
         $lista = ExternalCalendarImporter::problemCalendars('1 day', $most);
 
         $this->assertSame(
@@ -243,6 +246,14 @@ final class ExternalCalendarImportFailureTest extends TestCase
         $this->assertContains(
             (int) $friss->id,
             array_map('intval', array_column(ExternalCalendarImporter::problemCalendars('6 hours', $most), 'id'))
+        );
+
+        // Paraméter nélkül a crons sorából olvassa (élesben kézzel hangolt is lehet). A
+        // módosítást a tearDown visszagörgeti.
+        $this->assertSame(1, Eloquent\Cron::where('function', 'importAllExternalCalendars')->update(['frequency' => '6 hours']));
+        $this->assertContains(
+            (int) $friss->id,
+            array_map('intval', array_column(ExternalCalendarImporter::problemCalendars(null, $most), 'id'))
         );
 
         $jelentes = ExternalCalendarImporter::healthReport();
