@@ -51,7 +51,24 @@ class CalMass extends CalModel
         'location_lat',
         'location_lon',
         'location_name',
+        // #921: ki tartja a misét. Személyes adat — a láthatóságát a $hidden szabja meg.
+        'celebrant',
     ];
+
+    /**
+     * #921: a celebráns neve alapból NEM megy ki a `toArray()`-jel.
+     *
+     * Szándékosan fordított a logika: nem a kivezetéseket soroljuk fel, ahonnan ki kell
+     * venni, hanem azt az egyet, ahol látszhat — a templom saját naptárát (`forCalendar()`).
+     * A kereső találati oldala, a Horarios de Misa (`Church::getMassRRulesByPeriodAttribute`)
+     * és minden későbbi `toArray()`-fogyasztó így nem kapja meg véletlenül. Az ES, az
+     * sqlite, az iCal és a nyomtatvány a `generateMassPeriodInstancesForYears()` mezőlistájából
+     * dolgozik, abban sincs benne.
+     */
+    protected $hidden = ['celebrant'];
+
+    /** #921: a `cal_masses.celebrant` oszlop hossza. */
+    public const CELEBRANT_MAX_LENGTH = 100;
 
     protected $casts = [
         'church_id' => 'integer',
@@ -71,7 +88,52 @@ class CalMass extends CalModel
         'location_lat' => 'float',
         'location_lon' => 'float',
         'location_name' => 'string',
+        'celebrant' => 'string',
     ];
+
+    /**
+     * #921: a celebráns nevének tisztítása mentés előtt. Tiszta függvény.
+     *
+     * Címke nélkül, egy sorba, legfeljebb 100 karakterre. Az üres érték NULL: így a
+     * kiürített mező tényleg törli a nevet, nem egy üres sztring marad a helyén.
+     * Nem szöveges értéket (tömb, objektum) nem fogadunk el.
+     *
+     * A karakterosztály és a karakterre vágás egyezik a kliensével
+     * (`MassUtil.normalizeCelebrant`): ha eltérne, a kliens a tárolt nevet
+     * „megváltozottnak" látná, és fantom-javaslatot küldene (#352).
+     */
+    public static function normalizeCelebrant($value): ?string {
+        if ($value === null || is_array($value) || is_object($value) || is_bool($value)) {
+            return null;
+        }
+
+        $nev = strip_tags((string) $value);
+        // Érvénytelen UTF-8-nál a preg_replace null-t ad — akkor nincs mit eltárolni.
+        $nev = preg_replace('/[\p{C}\p{Z}\s]+/u', ' ', $nev) ?? '';
+        $nev = trim($nev);
+        if ($nev === '') {
+            return null;
+        }
+
+        return rtrim(mb_substr($nev, 0, self::CELEBRANT_MAX_LENGTH));
+    }
+
+    /**
+     * #921: a templom misei a naptár-végpontoknak, a `CalModel::toArray()` alakjában.
+     *
+     * Ez az egyetlen hely, ahol a celebráns neve kimehet. A `$withCelebrant` a hívó helyén
+     * mondja ki, hogy az adott végponton látszik-e — a nyilvános naptárban (A változat)
+     * igen. Ha a karbantartók a B változatot választják (csak a szerkesztő lássa), a
+     * nyilvános végponton ez a paraméter a templom `writeAccess`-ére cserélendő.
+     */
+    public static function forCalendar(int $churchId, bool $withCelebrant): array {
+        $misek = static::where('church_id', $churchId)->get();
+        if ($withCelebrant) {
+            $misek->makeVisible('celebrant');
+        }
+
+        return $misek->toArray();
+    }
 
     /**
      * #431: van-e az alkalomnak SAJÁT helyszíne, a templomtól eltérő?

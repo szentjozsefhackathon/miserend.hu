@@ -73,6 +73,23 @@
       <span class="badge-text">{{ getCategoryLabel(category) | translate }}</span>
     </button>
   </div>
+
+  <!-- #921: ki tartja — csak ha a naptárban van kitöltött név. Csak ezen a naptáron belül szűr. -->
+  @if (celebrantNames(); as nevek) {
+    @if (nevek.length > 0) {
+      <div class="celebrant-filter">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>{{ 'CELEBRANT_FILTER' | translate }}</mat-label>
+          <mat-select [value]="celebrantFilter" (selectionChange)="onCelebrantFilterChanged($event.value)">
+            <mat-option [value]="null">{{ 'CELEBRANT_FILTER_ALL' | translate }}</mat-option>
+            @for (nev of nevek; track nev) {
+              <mat-option [value]="nev">{{ nev }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+  }
 } @else {
   <!-- Javaslatok oldalon nincsenek Badge-ek -->
   
@@ -80,7 +97,7 @@
 
 <!-- Template used to render FullCalendar list items via Angular bindings.
      Context variables provided from component: timeText, title, lang, types, comment -->
-<ng-template #eventListTemplate let-timeText="timeText" let-title="title" let-lang="lang" let-types="types" let-comment="comment" let-ownLocation="ownLocation">
+<ng-template #eventListTemplate let-timeText="timeText" let-title="title" let-lang="lang" let-types="types" let-comment="comment" let-ownLocation="ownLocation" let-celebrant="celebrant">
   <div class="fc-list-item-container d-flex align-items-center" style="gap:6px;">
     <span class="fc-list-item-time" *ngIf="timeText">{{ timeText }}</span>
     <div class="fc-list-item-main d-flex align-items-center" style="gap:6px;">
@@ -109,6 +126,14 @@
         <span class="mcal-location-badge" [matTooltip]="'DIFFERENT_LOCATION_BADGE' | translate:{place: ownLocation}">
           <span class="material-icons" style="height:18px; font-size:18px; vertical-align:top;">place</span>
           <span class="mcal-location-name">{{ ownLocation }}</span>
+        </span>
+      </ng-container>
+
+      <!-- #921: ki tartja. A listás nézetben a név is kifér. -->
+      <ng-container *ngIf="celebrant">
+        <span class="mcal-celebrant">
+          <span class="material-icons" style="height:18px; font-size:18px; vertical-align:top;">person</span>
+          <span class="mcal-celebrant-name">{{ celebrant }}</span>
         </span>
       </ng-container>
     </div>
@@ -287,6 +312,10 @@
                      [matTooltip]="('DIFFERENT_LOCATION_BADGE' | translate:{place: m.ownLocation}) + ' — ' + ('DIFFERENT_LOCATION_SHOW_ON_MAP' | translate)">
                     <mat-icon class="mcal-location-icon">place</mat-icon>
                   </a>
+                  <!-- #921: ki tartja. -->
+                  <div *ngIf="m.celebrant" class="text-muted small mcal-celebrant-line">
+                    <mat-icon class="mcal-celebrant-icon">person</mat-icon>{{ m.celebrant }}
+                  </div>
                 </td>
                 <td style="padding:10px">
                   <div *ngIf="(m.experiodNames && m.experiodNames.length) || m.exdate || m.exDates" class="text-muted small">
@@ -379,6 +408,10 @@
                    [matTooltip]="('DIFFERENT_LOCATION_BADGE' | translate:{place: m.ownLocation}) + ' — ' + ('DIFFERENT_LOCATION_SHOW_ON_MAP' | translate)">
                   <mat-icon class="mcal-location-icon">place</mat-icon>
                 </a>
+                <!-- #921: ki tartja. -->
+                <div *ngIf="m.celebrant" class="text-muted small mcal-celebrant-line">
+                  <mat-icon class="mcal-celebrant-icon">person</mat-icon>{{ m.celebrant }}
+                </div>
               </td>
               <td style="padding:10px">
                 <div *ngIf="(m.experiodNames && m.experiodNames.length) || m.exdate || m.exDates" class="text-muted small">

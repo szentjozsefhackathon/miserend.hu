@@ -17,5 +17,8 @@ export interface ExtendedProps {
   churchId?: number;
   churchName?: string;
 
+  /** #921: ki tartja — a naptár szűrője és a listás nézet ebből dolgozik. */
+  celebrant?: string;
+
   //Ha a naptárba akarunk majd megjeleníteni infókat, azt ide érdemes felvenni.
 }
