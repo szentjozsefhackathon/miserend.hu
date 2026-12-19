@@ -65,6 +65,23 @@ class Ical extends \Html\Html {
     }
 
     /**
+     * Az UNTIL értéke UTC-ben, `Z`-vel.
+     *
+     * A DTSTART-nak zónája van (TZID=Europe/Budapest), ilyenkor az RFC 5545 szerint az
+     * UNTIL csak UTC-idő lehet. Eddig a `Z` lemaradt, a naptárprogram az UTC-számjegyeket
+     * helyi időnek olvasta, és a záró nap utolsó egy-két órája kiesett; a szigorú
+     * feldolgozó az egész szabályt eldobhatja. A csak dátumos határ a nap végét jelenti.
+     */
+    public static function untilValue($until): string {
+        $zona = new \DateTimeZone('Europe/Budapest');
+        $until = (string) $until;
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $until)) {
+            $until .= 'T23:59:59';
+        }
+        return (new \DateTime($until, $zona))->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\\THis\\Z');
+    }
+
+    /**
      * Az EXDATE értékei: az elmaradó alkalom KEZDETE, a DTSTART zónájában.
      *
      * A naptárprogram csak azt az alkalmat hagyja ki, amelynek a kezdete pontosan
@@ -118,7 +135,11 @@ class Ical extends \Html\Html {
 
             if ($k === 'dtstart') continue;
             if ($k === 'until') {
-                $parts[] = 'UNTIL=' . $this->formatIcsDate($v);
+                // RFC 5545: COUNT és UNTIL nem állhat együtt. A COUNT-os időszakpéldánynál
+                // a withFirstOccurrence már kiszűrte, ha az első alkalom az UNTIL után esne.
+                if (!isset($rrule['count'])) {
+                    $parts[] = 'UNTIL=' . self::untilValue($v);
+                }
                 continue;
             }
             if (is_array($v)) {
