@@ -200,7 +200,7 @@ class CalMass extends CalModel
     }
 
     /**
-     * #ISSUE: egyszeri alkalom-e a szabály?
+     * #1000: egyszeri alkalom-e a szabály?
      *
      * Ilyen a szerkesztő „Egyszeri alkalom"-ja (`daily`, `count: 1`), és a szabály
      * nélküli mise is: a generátor azt ugyanígy, egyetlen napra teszi. Az évente
@@ -222,7 +222,7 @@ class CalMass extends CalModel
     }
 
     /**
-     * #ISSUE: az egyszeri alkalomnak nincs időszaka, és kizárása sem.
+     * #1000: az egyszeri alkalomnak nincs időszaka, és kizárása sem.
      *
      * A mentés és a javaslat elfogadása csak a beküldött mezőket írja felül, a
      * szerkesztő pedig egyszeri alkalomra se időszakot, se kizárást nem küld. Az

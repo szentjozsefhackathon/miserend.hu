@@ -68,9 +68,9 @@ SELECT COUNT(*) FROM information_schema.TABLES
 -- 1 -> még kell
 ```
 
-### `ISSUE-egyszeri-alkalom-idoszak.sql`
+### `1000-egyszeri-alkalom-idoszak.sql`
 
-Az egyszeri alkalomról leveszi a régi időszakot és kizárásokat (#ISSUE). Az ismétlődőből
+Az egyszeri alkalomról leveszi a régi időszakot és kizárásokat (#1000). Az ismétlődőből
 egyszerire átírt mise megtartotta őket, és az időszak-példányok első napjára került, a
 saját napján nem jelent meg. A dátumhoz nem nyúl. A kódtól független, a deploy előtt is
 futtatható; újrafuttatható. Az `updated_at` a mai budapesti nap lesz, így a következő

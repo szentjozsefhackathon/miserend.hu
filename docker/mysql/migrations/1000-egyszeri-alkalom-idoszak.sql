@@ -1,4 +1,4 @@
--- #ISSUE: az egyszeri alkalomnak nincs időszaka, se kizárása.
+-- #1000: az egyszeri alkalomnak nincs időszaka, se kizárása.
 --
 -- A szerkesztő egyszeri alkalomra nem küld időszakot és kizárást, a mentés pedig csak a
 -- beküldött mezőket írta felül. Az ismétlődőből egyszerire átírt mise így megtartotta a
@@ -22,7 +22,7 @@
 --
 -- FUTTATÁS (a kódtól független, akár a deploy előtt is):
 --   docker exec -i <mysql-konténer> sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
---     < docker/mysql/migrations/ISSUE-egyszeri-alkalom-idoszak.sql
+--     < docker/mysql/migrations/1000-egyszeri-alkalom-idoszak.sql
 
 -- 1) Előnézet: ezeket a sorokat írja át a 2. lépés.
 SELECT m.`id`, m.`church_id`, m.`period_id`, m.`start_date`, m.`experiod`, m.`manual_experiod`,

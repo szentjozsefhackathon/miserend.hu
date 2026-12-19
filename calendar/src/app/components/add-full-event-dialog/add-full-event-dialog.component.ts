@@ -323,7 +323,7 @@ export class AddFullEventDialogComponent {
       this.data.event.period = this.periodCtr.value;
     }
 
-    // #ISSUE: az egyszeri alkalomnak nincs időszaka, se kizárása. Az ismétlődőből átírt
+    // #1000: az egyszeri alkalomnak nincs időszaka, se kizárása. Az ismétlődőből átírt
     // vagy régi adatú misénél itt maradna a régi, és a naptár az időszakhoz igazítaná.
     if (this.singleEvent) {
       this.data.event.period = null;

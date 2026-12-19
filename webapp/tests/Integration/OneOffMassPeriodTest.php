@@ -5,7 +5,7 @@ use Illuminate\Database\Capsule\Manager as DB;
 use PHPUnit\Framework\TestCase;
 
 /**
- * #ISSUE: az egyszeri alkalomnak nincs időszaka.
+ * #1000: az egyszeri alkalomnak nincs időszaka.
  *
  * A szerkesztő az „Egyszeri alkalom" választásakor törli és elrejti az időszakot, a
  * mentés viszont csak a beküldött mezőket írta felül, és ilyenkor se `periodId`, se
@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
  */
 final class OneOffMassPeriodTest extends TestCase {
 
-    private const MIGRACIO = '/docker/mysql/migrations/ISSUE-egyszeri-alkalom-idoszak.sql';
+    private const MIGRACIO = '/docker/mysql/migrations/1000-egyszeri-alkalom-idoszak.sql';
     private const NAP = '2026-02-22T07:00:00';
 
     private int $templom;

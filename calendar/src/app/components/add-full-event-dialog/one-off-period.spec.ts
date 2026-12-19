@@ -16,7 +16,7 @@ import {Day} from '../../enum/day';
 import {DialogResponse} from '../../enum/dialog-response';
 
 /**
- * #ISSUE: az egyszeri alkalomnak nincs időszaka.
+ * #1000: az egyszeri alkalomnak nincs időszaka.
  *
  * A fejlesztői adat 98098-as miséje egyszeri alkalom (`daily`, `count: 1`, 2026-02-22),
  * de ismétlődő korából megmaradt az időszaka (Téli időszámítás) és a kizárásai. A
@@ -48,7 +48,7 @@ function egyszeri(overrides: Partial<DialogEvent> = {}): DialogEvent {
   };
 }
 
-describe('MassUtil.createEventByType egyszeri alkalomnál (#ISSUE)', () => {
+describe('MassUtil.createEventByType egyszeri alkalomnál (#1000)', () => {
 
   it('a saját napjára teszi, akkor is, ha időszak tapad hozzá', () => {
     const esemeny = MassUtil.createEventByType(egyszeri(), 98098);
@@ -65,7 +65,7 @@ describe('MassUtil.createEventByType egyszeri alkalomnál (#ISSUE)', () => {
   });
 });
 
-describe('AddFullEventDialogComponent egyszeri alkalom mentése (#ISSUE)', () => {
+describe('AddFullEventDialogComponent egyszeri alkalom mentése (#1000)', () => {
 
   async function megnyit(event: DialogEvent) {
     await TestBed.configureTestingModule({

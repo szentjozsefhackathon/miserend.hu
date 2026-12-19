@@ -253,7 +253,7 @@ export class MassUtil {
             title: event.title,
             ...(this.getDuration(event)),
             rrule: {
-              // #ISSUE: az egyszeri alkalom a saját napján van, nem az időszak elején.
+              // #1000: az egyszeri alkalom a saját napján van, nem az időszak elején.
               dtstart: DateTimeUtil.getIsoString(event.start),
               freq: 'daily',
               count: 1,
