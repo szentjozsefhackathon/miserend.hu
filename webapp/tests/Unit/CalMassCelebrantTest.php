@@ -93,6 +93,39 @@ class CalMassCelebrantTest extends TestCase {
         self::assertSame([], $szurt);
     }
 
+    /**
+     * A `CalModel::fill()` a kulcsot `Str::snake()`-kel képezi oszlopra: a „Celebrant", a
+     * „ celebrant" és a „celebrant " is a celebrant oszlopba írna. Egyik sem juthat át.
+     */
+    public function testAJavaslatbolAKulcsValtozatokatIsKiszuri(): void {
+        foreach (['Celebrant', ' celebrant', 'celebrant ', "celebrant\t", "Celebrant\n"] as $kulcs) {
+            $szurt = \Html\Ajax\Calendar\Suggestions::withoutEditorOnlyFields([$kulcs => 'Pál Ferenc', 'comment' => 'x']);
+
+            self::assertSame(['comment' => 'x'], $szurt, json_encode($kulcs));
+        }
+    }
+
+    /**
+     * A lényeg a fill() felől nézve: szűrés után semmilyen kulcsból nem kerülhet név az
+     * oszlopba. A csupa nagybetűs alakot a fill() más, nem létező oszlopra képezi.
+     */
+    public function testSzuresUtanAFillSemmilyenKulcsbolNemIrNevet(): void {
+        foreach (['celebrant', 'Celebrant', ' celebrant', 'celebrant ', "celebrant\t", 'CELEBRANT', 'celebranT'] as $kulcs) {
+            $mise = new \Eloquent\CalMass();
+            $mise->fill(\Html\Ajax\Calendar\Suggestions::withoutEditorOnlyFields([$kulcs => 'Pál Ferenc', 'comment' => 'x']));
+
+            self::assertNull($mise->celebrant, json_encode($kulcs));
+            self::assertSame('x', $mise->comment);
+        }
+    }
+
+    /** A többi kulcs eredeti alakjában marad: a kliens camelCase kulcsokat küld. */
+    public function testAzEgyebKulcsokEredetiAlakbanMaradnak(): void {
+        $valtozasok = ['startDate' => '2027-03-07T10:00:00', 'periodId' => 3, 'Comment' => 'x', 0 => 'y'];
+
+        self::assertSame($valtozasok, \Html\Ajax\Calendar\Suggestions::withoutEditorOnlyFields($valtozasok));
+    }
+
     /** A tárolt javaslat JSON-szövegként is jöhet. */
     public function testAJsonSzovegetIsSzuri(): void {
         $szurt = \Html\Ajax\Calendar\Suggestions::withoutEditorOnlyFields('{"celebrant":"Pál Ferenc","lang":"hu"}');
