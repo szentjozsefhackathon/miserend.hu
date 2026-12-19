@@ -1,6 +1,7 @@
 {% extends "layout.twig" %}
 
 {% import "forms.twig" as forms %}
+{% import 'macros/futtatas.twig' as futtatas %}
 
 {# Provide church metadata for mobile header #}
 {% set id = church.id %}
@@ -140,7 +141,7 @@
                                         <li>url:miserend = https://miserend.hu/templom/{{ church.id }}</li>
                                     </ul>
                                 </ol>
-                                <li>A miserend.hu-n a naponta automatikusan lefutó ellenőrző mechanizmus után automatikusan felismeri a kapcsolatot. Ezt le lehet futtatni <a href="/josm?update">itt is.</a></li>
+                                <li>A miserend.hu-n a naponta automatikusan lefutó ellenőrző mechanizmus után automatikusan felismeri a kapcsolatot.{% if user.isadmin %} Ezt le lehet futtatni {{ futtatas.josmGomb('itt is.', 'josm-frissites') }}{% endif %}</li>
                     </td></tr>
             {% endif %}
             <tr>
@@ -318,6 +319,9 @@
             </tr>
         </table>
     </form>
+    {# A súgó „itt is” gombja ezt küldi el: a szerkesztő űrlapján belül nem állhat <form>.
+       Új lapon, hogy a félkész szerkesztés megmaradjon. #}
+    {% if user.isadmin %}{{ futtatas.josmUrlap('josm-frissites', true) }}{% endif %}
     <script language="javascript" type="text/javascript" src="/vendor/tinymce/tinymce/tinymce.min.js"></script>
     <script language="javascript" type="text/javascript" src="/js/tiny_mce_init.js"></script>
     

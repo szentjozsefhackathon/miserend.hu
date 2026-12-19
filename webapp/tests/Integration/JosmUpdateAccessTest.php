@@ -12,6 +12,8 @@ use PHPUnit\Framework\TestCase;
  * miserend joggal indulhat (ugyanaz a Cron::mayRun(), mint a cron-oldalon; az admin
  * oldalát a CronWebAccessTest mátrixa méri).
  *
+ * Webről a jog sem elég: POST és CSRF-token is kell, mint a cron-oldalon.
+ *
  * Őr nélkül a teszt elérné a szinkront. Ezért a külső hívások ki vannak kapcsolva, és
  * minden egy tranzakcióban fut: se az Overpass, se a fejlesztői adatbázis ne kapjon semmit.
  */
@@ -22,10 +24,16 @@ final class JosmUpdateAccessTest extends TestCase {
     /** @var string|false */
     private $offlineElotte;
     private object $munka;
+    private ?string $metodusElotte;
 
     protected function setUp(): void {
         $this->offlineElotte = getenv('EXTERNAL_APIS_OFFLINE');
         putenv('EXTERNAL_APIS_OFFLINE=1');
+        $this->metodusElotte = $_SERVER['REQUEST_METHOD'] ?? null;
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+        unset($_SERVER[\Csrf::HEADER]);
+        \Csrf::reset();
         DB::connection()->beginTransaction();
 
         $munka = DB::table('crons')
@@ -45,6 +53,13 @@ final class JosmUpdateAccessTest extends TestCase {
             ? 'EXTERNAL_APIS_OFFLINE'
             : 'EXTERNAL_APIS_OFFLINE=' . $this->offlineElotte);
         $_REQUEST = [];
+        $_POST = [];
+        \Csrf::reset();
+        if ($this->metodusElotte === null) {
+            unset($_SERVER['REQUEST_METHOD']);
+        } else {
+            $_SERVER['REQUEST_METHOD'] = $this->metodusElotte;
+        }
         $GLOBALS['user'] = new \User();
         http_response_code(200);
     }
@@ -73,6 +88,27 @@ final class JosmUpdateAccessTest extends TestCase {
         $hiba = $this->elutasitas();
 
         $this->assertStringContainsString(self::UZENET, $hiba->getMessage());
+        $this->assertNemFutott();
+    }
+
+    /** Az admin GET-je (link, átirányítás idegen oldalról) nem indítja a szinkront. */
+    public function testAnAdminGetRunsNothing(): void {
+        $GLOBALS['user'] = $this->felhasznalo('miserend-user');
+
+        $hiba = $this->elutasitas();
+
+        $this->assertStringContainsString('csak POST', $hiba->getMessage());
+        $this->assertNemFutott();
+    }
+
+    /** POST token nélkül: ezt egy idegen oldal rejtett űrlapja is elküldheti. */
+    public function testAnAdminPostWithoutATokenRunsNothing(): void {
+        $GLOBALS['user'] = $this->felhasznalo('miserend-user');
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+
+        $hiba = $this->elutasitas();
+
+        $this->assertStringContainsString('biztonsági token', $hiba->getMessage());
         $this->assertNemFutott();
     }
 

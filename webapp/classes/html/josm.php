@@ -29,6 +29,12 @@ class Josm extends Html {
                 throw new \Exception('Az OSM-szinkron webes indításához miserend jogú bejelentkezés kell.');
             }
 
+            // POST és CSRF-token, mint a cron-oldalon: a `token` süti a felső szintű
+            // GET-navigációval idegen oldalról is elmegy. A gombok tokenes POST-ot küldenek.
+            if (static::sapi() !== 'cli') {
+                \Csrf::guard();
+            }
+
             set_time_limit('300');
 
             // A szinkron jelentése nyersen kiírja az OSM url:miserend értékeit, és azokat
