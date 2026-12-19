@@ -140,6 +140,32 @@ class CalMass extends CalModel
         return array_values(array_unique($parts));
     }
 
+    /**
+     * #928: a mise jellemzői API-alakban, egy `mass_index` dokumentumból.
+     *
+     * A v5 `church` misék és a v5 `nearbymasses` tételek közös forrása. Eddig csak a
+     * `church` adta ki ezeket, a `nearbymasses` eldobta őket, pedig a keresés már
+     * betöltötte. Egy helyen áll elő, hogy a két végpont ugyanazt a mezőt ugyanúgy adja.
+     *
+     * Tiszta függvény: se adatbázis, se Elasticsearch, a dokumentum már a hívónál van.
+     *
+     * @param  object $doc a Search::getResults() egy eleme (a dokumentum `_source`-a)
+     * @return array{ritus: string, nyelvek: string[], tipusok: string[], megjegyzes: string, hossz_perc: int}
+     */
+    public static function apiAttributesFromIndex(object $doc): array {
+        // #334 előtt sztringként indexeltünk ("sk,la"), azóta listaként: mindkettő előfordul.
+        $lang = $doc->lang ?? null;
+
+        return [
+            'ritus'      => (string) ($doc->rite ?? ''),
+            // #334: egy misének több nyelve is lehet, ezért mindig lista.
+            'nyelvek'    => self::splitLanguages(is_array($lang) ? implode(',', $lang) : $lang),
+            'tipusok'    => array_values((array) ($doc->types ?? [])),
+            'megjegyzes' => (string) ($doc->comment ?? ''),
+            'hossz_perc' => (int) ($doc->duration_minutes ?? 0),
+        ];
+    }
+
     /*
      * #592: az importált miséket a külső naptár szinkronja írja és törli teljes
      * cserével, ezért a szerkesztő nem nyúlhat hozzájuk — a következő import úgyis
