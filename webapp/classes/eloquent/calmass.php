@@ -140,6 +140,54 @@ class CalMass extends CalModel
         return array_values(array_unique($parts));
     }
 
+    /**
+     * #928: a mise jellemzői API-alakban, egy `mass_index` dokumentumból.
+     *
+     * A v5 `church` misék és a v5 `nearbymasses` tételek közös forrása. Eddig csak a
+     * `church` adta ki ezeket, a `nearbymasses` eldobta őket, pedig a keresés már
+     * betöltötte. Egy helyen áll elő, hogy a két végpont ugyanazt a mezőt ugyanúgy adja.
+     *
+     * Se adatbázis, se Elasticsearch: a dokumentum már a hívónál van.
+     *
+     * @param  object $doc a Search::getResults() egy eleme (a dokumentum `_source`-a)
+     * @return array{ritus: string, nyelvek: string[], tipusok: string[], megjegyzes: string, hossz_perc: int, kategoria: ?string}
+     */
+    public static function apiAttributesFromIndex(object $doc): array {
+        // #334 előtt sztringként indexeltünk ("sk,la"), azóta listaként: mindkettő előfordul.
+        $lang = $doc->lang ?? null;
+
+        return [
+            'ritus'      => (string) ($doc->rite ?? ''),
+            // #334: egy misének több nyelve is lehet, ezért mindig lista.
+            'nyelvek'    => self::splitLanguages(is_array($lang) ? implode(',', $lang) : $lang),
+            'tipusok'    => array_values((array) ($doc->types ?? [])),
+            'megjegyzes' => (string) ($doc->comment ?? ''),
+            'hossz_perc' => (int) ($doc->duration_minutes ?? 0),
+            // #938: az alkalom fajtája, hogy a kliensnek ne kelljen a címfelismerőt újraírnia.
+            'kategoria'  => self::categoryFromIndex($doc),
+        ];
+    }
+
+    /**
+     * #938: MASS, ADORATION, CONFESSION vagy OTHER; null, ha a címből nem ismerhető fel.
+     *
+     * Elsősorban az indexelt `category` (#157), hogy a válasz azt mondja, amire a
+     * kategóriaszűrő illeszkedett. Ha a dokumentumban nincs (a #157 előtt épült index),
+     * a címből számoljuk, ugyanazzal a felismerővel, amelyik az indexeléskor is fut.
+     */
+    private static function categoryFromIndex(object $doc): ?string {
+        $indexelt = $doc->category ?? null;
+        if (is_string($indexelt) && $indexelt !== '') {
+            return $indexelt;
+        }
+
+        // A MassDefinitions fájlból olvas: kérésenként egyszer elég.
+        static $definitions = null;
+        $definitions ??= new \MassDefinitions();
+
+        return $definitions->categoryForTitle((string) ($doc->title ?? ''));
+    }
+
     /*
      * #592: az importált miséket a külső naptár szinkronja írja és törli teljes
      * cserével, ezért a szerkesztő nem nyúlhat hozzájuk — a következő import úgyis
@@ -624,7 +672,10 @@ class CalMass extends CalModel
                     'location_lon' => $mass->location_lon,
                     'location_name' => $mass->location_name,
                     'lang' => $mass->langs, // #334: lista, mert egy mise több nyelvű is lehet
-                    'comment' => "extra ".$mass->comment,
+                    // #928: itt a megjegyzés „extra ” előtagot kapott, leírás nélkül is. Semmi
+                    // nem olvasta, de kiment az API-ba (`megjegyzes`, a v4 `informacio`-ban
+                    // „(extra )”), a kereső tooltipjébe és az SQLite-exportba.
+                    'comment' => $mass->comment,
                     'rrule' => $mass->rrule, 
                     
                 ];

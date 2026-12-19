@@ -66,6 +66,23 @@ final class SearchFilterLabelXssTest extends TestCase {
         self::assertStringContainsString('&quot;', $ki);
     }
 
+    /**
+     * Az időzóna is a címkébe kerül, a webes keresőben a kérésből (`timezone`). A
+     * `sanitize()` a `<b>`-t attribútumostul átengedi, így escape nélkül ez is
+     * reflected XSS volt.
+     */
+    public function testTheTimezoneIsEscapedInTheTimeLabels(): void {
+        foreach (['timeRange', 'timeRangeOverlapping', 'dateRange'] as $metodus) {
+            $search = new \Search('masses');
+            $search->timezone = '<b onmouseover=alert(1)>tz</b>';
+            $search->$metodus('2026-12-21', '2026-12-22');
+            $cimke = implode("\n", $search->getFilters());
+
+            self::assertStringNotContainsString('<b onmouseover', $cimke, $metodus);
+            self::assertStringContainsString('&lt;b onmouseover', $cimke, $metodus);
+        }
+    }
+
     /* ---- Egyik hívóhely se maradhasson ki ---- */
 
     /**
