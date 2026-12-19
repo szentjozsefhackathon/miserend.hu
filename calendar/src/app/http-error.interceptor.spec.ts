@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {HTTP_INTERCEPTORS, HttpClient, provideHttpClient, withInterceptorsFromDi} from '@angular/common/http';
+import {HTTP_INTERCEPTORS, HttpClient, provideHttpClient, withInterceptorsFromDi, withXhr} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 import {throwError} from 'rxjs';
 
@@ -29,7 +29,7 @@ describe('HttpErrorInterceptor', () => {
 
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideHttpClientTesting(),
         {provide: MatSnackBarService, useValue: snackBar},
         {provide: HTTP_INTERCEPTORS, useClass: HttpErrorInterceptor, multi: true},

@@ -1,4 +1,4 @@
-import {Component, OnInit, ViewChild} from '@angular/core';
+import {Component, OnInit, ViewChild, ChangeDetectionStrategy} from '@angular/core';
 import {ActivatedRoute, RouterLink} from '@angular/router';
 import {EventService} from '../../event.service';
 import {Mass} from '../../model/mass';
@@ -53,6 +53,7 @@ import {SpecialType} from "../../model/period";
     RouterLink,
   ],
   templateUrl: './suggestions.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './suggestions.component.css'
 })
 export class SuggestionsComponent implements OnInit {

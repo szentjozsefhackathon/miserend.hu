@@ -10,7 +10,8 @@ import {
   ViewChild,
   TemplateRef,
   ViewContainerRef,
-  EmbeddedViewRef
+  EmbeddedViewRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import {AsyncPipe, CommonModule} from '@angular/common';
 import {FullCalendarComponent, FullCalendarModule} from '@fullcalendar/angular';
@@ -103,6 +104,7 @@ export interface DialogData {
   selector: 'app-church-calendar',
   imports: [CommonModule, FullCalendarModule, AsyncPipe, MatButton, TranslatePipe, MatInput, MatFormField, MatLabel, FormsModule, ReactiveFormsModule, MatButtonToggle, MatButtonToggleGroup, MatIcon, MatTooltip],
   templateUrl: './church-calendar.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../../styles.scss', './church-calendar.component.css']
 })
 export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges {

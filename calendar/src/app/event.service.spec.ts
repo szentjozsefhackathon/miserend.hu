@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideHttpClient} from '@angular/common/http';
+import {provideHttpClient, withXhr} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 
 import {EventService} from './event.service';
@@ -35,7 +35,7 @@ describe('EventService', () => {
     TestBed.configureTestingModule({
       providers: [
         EventService,
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {provide: MatSnackBarService, useValue: snackBar},
       ],
