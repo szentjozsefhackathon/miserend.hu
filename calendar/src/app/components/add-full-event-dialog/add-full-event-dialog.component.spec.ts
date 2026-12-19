@@ -522,23 +522,35 @@ describe('AddFullEventDialogComponent (#958 24:00)', () => {
     fixture.detectChanges();
   }
 
-  /**
-   * Ahogy a gondnok teszi: beírja (a változásészlelés közben lefut, a mező még fókuszban
-   * van), majd továbblép — a modell az `updateOn: 'blur'` miatt csak ekkor frissül.
-   */
-  async function beir(szoveg: string) {
-    const input = component.startTimeInput!.nativeElement;
+  function mezo(): HTMLInputElement {
+    return component.startTimeInput!.nativeElement;
+  }
+
+  /** Begépeli; a mező fókuszban marad, a modell az `updateOn: 'blur'` miatt még nem frissül. */
+  async function gepel(szoveg: string) {
+    const input = mezo();
     input.focus();
     input.value = szoveg;
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     await fixture.whenStable();
+  }
+
+  /** Továbblép a mezőből: a modell csak ekkor frissül. */
+  async function elhagy() {
+    const input = mezo();
     input.dispatchEvent(new Event('change'));
     input.blur();
     input.dispatchEvent(new Event('blur'));
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+  }
+
+  /** Ahogy a gondnok teszi: beírja, majd továbblép. */
+  async function beir(szoveg: string) {
+    await gepel(szoveg);
+    await elhagy();
   }
 
   /** A Mentés gombbal, ahogy a felületen (OnPush: a sablon eseménye frissíti a nézetet). */
@@ -567,12 +579,57 @@ describe('AddFullEventDialogComponent (#958 24:00)', () => {
     expect(component.dialogRef.close).not.toHaveBeenCalled();
   });
 
-  it('már beíráskor jelez, mentés előtt', async () => {
+  it('már gépelés közben jelez, a mező elhagyása és a mentés előtt', async () => {
     await setup();
 
-    await beir('24:00');
+    await gepel('24:00');
 
+    expect(document.activeElement).withContext('a mező még fókuszban').toBe(mezo());
     expect(hibauzenetek()).toEqual(['ERRORS.MIDNIGHT_24']);
+  });
+
+  it('a listából választva azonnal eltűnik a súgó, és úgy is marad', async () => {
+    await setup();
+    await beir('24:00');
+    expect(hibauzenetek()).toEqual(['ERRORS.MIDNIGHT_24']);
+
+    // A mezőre kattintva nyílik a lista (openOnClick); az első elem az éjfél.
+    mezo().click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const ejfel = document.querySelector('.mat-timepicker-panel mat-option') as HTMLElement;
+    expect(ejfel).withContext('a timepicker listája').not.toBeNull();
+    ejfel.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(DateTimeUtil.isHour24(mezo().value)).withContext(mezo().value).toBeFalse();
+    expect(component.midnight24Error).withContext('a választás után').toBeFalse();
+    expect(hibauzenetek()).toEqual([]);
+
+    await elhagy();
+
+    expect(component.midnight24Error).withContext('a mező elhagyása után').toBeFalse();
+    expect(hibauzenetek()).toEqual([]);
+    expect(component.data.event.start.getHours()).toBe(0);
+  });
+
+  it('az Esc-pel törölt mezőnél a mező elhagyásakor eltűnik a súgó', async () => {
+    await setup();
+    await gepel('24:00');
+    expect(hibauzenetek()).toEqual(['ERRORS.MIDNIGHT_24']);
+
+    // A timepicker az Esc-re input esemény nélkül üríti a mezőt.
+    const esc = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+    Object.defineProperty(esc, 'keyCode', {get: () => 27});
+    mezo().dispatchEvent(esc);
+    fixture.detectChanges();
+    expect(mezo().value).toBe('');
+
+    await elhagy();
+
+    expect(component.midnight24Error).toBeFalse();
+    expect(hibauzenetek()).toEqual([]);
   });
 
   it('a 00:00-ra javítva eltűnik a súgó, és a mentés átmegy', async () => {

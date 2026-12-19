@@ -167,7 +167,7 @@
                  (change)="onStartTimeChange()"
                  (input)="checkMidnight24()"
                  [ngModelOptions]="{updateOn: 'blur'}">
-          <mat-timepicker #timepicker/>
+          <mat-timepicker #timepicker (selected)="checkMidnight24()"/>
           <mat-timepicker-toggle [for]="timepicker" matSuffix/>
           @if (midnight24Error) {
             <div><mat-error class="input-error">{{ 'ERRORS.MIDNIGHT_24' | translate }}</mat-error></div>

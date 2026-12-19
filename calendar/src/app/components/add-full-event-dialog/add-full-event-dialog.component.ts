@@ -451,8 +451,10 @@ export class AddFullEventDialogComponent {
 
   /**
    * #958: a mezőben álló szövegből nézzük, nem a modellből: a 24:00-ból a timepicker
-   * Invalid Date-et csinál, abból már nem látszik, mit írtak be. Ha a listából
-   * választanak helyette, a timepicker a mezőt is átírja, így a jelzés magától eltűnik.
+   * Invalid Date-et csinál, abból már nem látszik, mit írtak be. Gépeléskor az `input`,
+   * a listából választáskor a timepicker `selected` eseménye hív ide (addigra a mezőt
+   * átírta), a mező elhagyásakor az `onStartTimeChange()`: ez fogja meg azt is, ha a
+   * mező input esemény nélkül változott (Esc).
    */
   checkMidnight24(): void {
     this.midnight24Error = DateTimeUtil.isHour24(this.startTimeInput?.nativeElement.value);
