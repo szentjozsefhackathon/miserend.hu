@@ -15,8 +15,8 @@ use PHPUnit\Framework\TestCase;
  * futtat, webről csak miserend joggal lehet.
  *
  * A PHPUnit maga parancssorból fut: a webes kérést a Cron::sapi() felülírásával
- * mérjük. A 403-as státuszt itt nem lehet nézni (a PHPUnit kimenete után a fejléc már
- * elment); azt a konstruktor a kivétel előtt állítja be.
+ * mérjük. A 403-as státuszt a http_response_code() adja vissza: a PHPUnit 10 a
+ * kimenetét fwrite()-tal írja, a fejléc tehát közben sem megy el.
  */
 final class CronWebAccessTest extends TestCase {
 
@@ -41,12 +41,17 @@ final class CronWebAccessTest extends TestCase {
 
         $_REQUEST = [];
         $GLOBALS['user'] = new \User();
+
+        // Egy korábbi teszt (pl. a CsrfTest) 403-at hagyhat itt. Alaphelyzet nélkül az
+        // elutasítás státusz-ellenőrzése akkor is zöld lenne, ha az őr nem állítaná be.
+        http_response_code(200);
     }
 
     protected function tearDown(): void {
         DB::connection()->rollBack();
         $_REQUEST = [];
         $GLOBALS['user'] = new \User();
+        http_response_code(200);
     }
 
     public function testTheCommandLineRunsAJobWithoutLogin(): void {
@@ -63,14 +68,39 @@ final class CronWebAccessTest extends TestCase {
         $this->assertNemFutott();
     }
 
-    /** A registry-szinkron is az őr mögött van: az töröl is (pruneRemoved). */
-    public function testAnAnonymousWebRequestDoesNotTouchTheRegistry(): void {
+    /**
+     * A csupasz `?q=cron` (így hívnak az ütemezők) is az őr mögött van: az esedékes munka
+     * sem indul el.
+     */
+    public function testAnAnonymousBareCronRequestRunsNoDueJob(): void {
+        DB::table('crons')->where('id', $this->jobId)->update(['deadline_at' => self::REGEN]);
+
+        $hiba = $this->elutasitas([]);
+
+        $this->assertStringContainsString(self::UZENET, $hiba->getMessage());
+        $this->assertNemFutott();
+    }
+
+    /**
+     * A registry-szinkron is az őr mögött van: az töröl is (pruneRemoved). Nem csak a
+     * `cron_init=1` szinkronizál, a csupasz `?q=cron` is.
+     *
+     * @dataProvider szinkronizaloKeresek
+     */
+    public function testAnAnonymousWebRequestDoesNotTouchTheRegistry(array $keres): void {
         DB::table('crons')->where('id', $this->jobId)->delete();
 
-        $this->elutasitas(['cron_init' => '1']);
+        $this->elutasitas($keres);
 
         $this->assertSame(0, DB::table('crons')
             ->where('class', '\Message')->where('function', 'clean')->count());
+    }
+
+    public static function szinkronizaloKeresek(): array {
+        return [
+            'cron_init=1'     => [['cron_init' => '1']],
+            'csupasz ?q=cron' => [[]],
+        ];
     }
 
     /** Bejelentkezés önmagában nem elég, miserend jog kell. */
@@ -129,11 +159,12 @@ final class CronWebAccessTest extends TestCase {
         return $kimenet;
     }
 
-    /** Webes kérés, aminek el kell utasítódnia. */
+    /** Webes kérés, aminek el kell utasítódnia: kivétel és 403. */
     private function elutasitas(array $keres): \Throwable {
         try {
             $this->futtat($keres, true);
         } catch (\Throwable $e) {
+            $this->assertSame(403, http_response_code(), 'A visszautasított webes kérés státusza nem 403.');
             return $e;
         }
         $this->fail('A webes kérés jogosultság nélkül is lefutott.');
