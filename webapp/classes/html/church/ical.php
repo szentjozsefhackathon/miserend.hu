@@ -27,15 +27,9 @@ class Ical extends \Html\Html {
         $this->church = $church;
         $masses = CalMass::where('church_id', $tid)->get()->all();
 
-        $massPeriods = CalMass::generateMassPeriodInstancesForYears( $masses, [], [date('Y'),date('Y')+1]);
-        foreach($massPeriods as $k => $mass) {
-            $rrule = new SimpleRRule($mass['rrule']);
-            $occ = reset($rrule->getOccurrences());            
-            
-            $massPeriods[$k]['start_date'] = $occ->toString();
-            
-
-        }
+        $massPeriods = self::withFirstOccurrence(
+            CalMass::generateMassPeriodInstancesForYears($masses, [], [date('Y'), date('Y') + 1])
+        );
         $ical = $this->generateIcal($massPeriods, $church, $tid);
 
         // Output headers for .ics
@@ -46,6 +40,28 @@ class Ical extends \Html\Html {
   
         echo $ical;
         exit;
+    }
+
+    /**
+     * Minden időszak-példány az első alkalmával kezdődik; amelyikre nem esik alkalom,
+     * az kimarad a naptárból.
+     *
+     * Eddig az üres kibontás (`reset([])` → false) a templom TELJES iCal-ját vitte el
+     * („Call to a member function toString() on false"), és a feliratkozó naptár
+     * helyett HTML-hibaoldalt kapott. Üres például a március 28-ig tartó időszak
+     * „ötödik vasárnapja", ha arra az időszakra nem esik ötödik vasárnap.
+     */
+    public static function withFirstOccurrence(array $massPeriods): array {
+        foreach ($massPeriods as $k => $mass) {
+            $occurrences = (new SimpleRRule($mass['rrule']))->getOccurrences();
+            $first = reset($occurrences);
+            if ($first === false) {
+                unset($massPeriods[$k]);
+                continue;
+            }
+            $massPeriods[$k]['start_date'] = $first->toString();
+        }
+        return $massPeriods;
     }
 
     private function formatIcsDate(string $iso): string {
