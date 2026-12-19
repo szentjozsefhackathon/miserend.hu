@@ -198,5 +198,49 @@ describe('ChurchCalendarComponent', () => {
       expect(component.celebrantFilter).toBeNull();
       expect(esemenyek().map(e => e.extendedProps?.massId)).toEqual([2]);
     });
+
+    /**
+     * A mentés és a javaslat-elfogadás után a naptár újratölt. A kiválasztott név mellett
+     * ne jelenjen meg újra minden alkalom.
+     */
+    it('újratöltés után is csak a kiválasztott név alkalmai látszanak', async () => {
+      await misekkel([egyszeri(1, 'Pál Ferenc'), egyszeri(2, 'Kovács János'), egyszeri(3, null)]);
+      component.celebrantFilter = 'Pál Ferenc';
+
+      // A `misekkel` függő betöltése még az üres misékkel futott le, ezért kifejezetten
+      // újratöltünk, ahogy a mentés (`proceedWithSave`) is.
+      component.reLoadCalendar();
+      await new Promise(kesz => setTimeout(kesz));
+
+      expect(component.celebrantFilter).toBe('Pál Ferenc');
+      expect(esemenyek().map(e => e.extendedProps?.massId)).toEqual([1]);
+    });
+  });
+
+  /**
+   * #921: a „Ki tartja?" mezőt csak a szerkesztő kapja meg. Javaslatnál nem látszik: a
+   * szerver úgyis eldobná, és a mező alatti figyelmeztetés a vendégnek nem igaz.
+   */
+  describe('celebráns mező a dialógusban (#921)', () => {
+
+    function dialogusAdata(): any {
+      const nyitas = spyOn(component.dialog, 'open')
+        .and.returnValue({afterClosed: () => of(undefined)} as any);
+      component.openFullDialog('ADD_NEW_MASS');
+      return nyitas.calls.mostRecent().args[1]!.data;
+    }
+
+    it('javaslattevő nem kapja meg', () => {
+      component.editable = false;
+      component.suggestible = true;
+
+      expect(dialogusAdata().canSetCelebrant).toBeFalse();
+    });
+
+    it('a szerkesztő megkapja', () => {
+      component.editable = true;
+
+      expect(dialogusAdata().canSetCelebrant).toBeTrue();
+    });
   });
 });
