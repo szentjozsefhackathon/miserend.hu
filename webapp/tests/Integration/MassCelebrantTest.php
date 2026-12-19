@@ -16,6 +16,9 @@ use Html\Ajax\Calendar\Http\ChangeRequest;
  * A dátum szándékosan rögzített év, nem „+30 nap": decemberben az utóbbi átcsúszik a
  * következő évbe, és a generálás üres lesz (l. #951).
  *
+ * A végpontokat kilépés nélküli példánnyal hívjuk (l. `mentoVegpont()`): a hibaáguk
+ * `exit`-tel zárna, és vele az egész PHPUnit-futás.
+ *
  * Tranzakcióban fut, tearDown-ban rollback.
  */
 class MassCelebrantTest extends TestCase {
@@ -44,11 +47,39 @@ class MassCelebrantTest extends TestCase {
     }
 
     protected function tearDown(): void {
+        // Teljesen vissza: egy félbeszakadt végpont belső tranzakciója se maradjon nyitva.
         if (DB::transactionLevel() > 0) {
-            DB::rollBack();
+            DB::rollBack(0);
         }
         $GLOBALS['user'] = new \User();
         parent::tearDown();
+    }
+
+    // ---- a végpontok, kilépés nélkül --------------------------------------------------
+
+    /*
+     * A végpontok hibánál `exit`-tel zárnak (`CalendarApi::sendJsonError`). Tesztben ez az
+     * egész PHPUnit-futást leállítaná, 0-s kilépési kóddal és az addigi hibák kiírása
+     * nélkül: a CI zöld maradna. Ezek a példányok kivételt dobnak helyette, így egy
+     * regresszió rendes tesztbukás. Konstruktor nélkül, mert az a kérést dolgozná fel.
+     */
+
+    private function mentoVegpont(): \Html\Ajax\Calendar\Masses {
+        return new class extends \Html\Ajax\Calendar\Masses {
+            public function __construct() {}
+            public function sendJsonError($message, $code): void {
+                throw new \RuntimeException("sendJsonError($code): $message");
+            }
+        };
+    }
+
+    private function javaslatVegpont(): \Html\Ajax\Calendar\Suggestions {
+        return new class extends \Html\Ajax\Calendar\Suggestions {
+            public function __construct() {}
+            public function sendJsonError($message, $code): void {
+                throw new \RuntimeException("sendJsonError($code): $message");
+            }
+        };
     }
 
     /** @param array<string,mixed> $mezok felülírandó mezők */
@@ -113,8 +144,7 @@ class MassCelebrantTest extends TestCase {
     public function testASzerkesztoMentesValaszaIsViszi(): void {
         $this->mise(['celebrant' => 'Pál Ferenc']);
 
-        $vegpont = (new ReflectionClass(\Html\Ajax\Calendar\Masses::class))->newInstanceWithoutConstructor();
-        $misek = $vegpont->getByChurchId($this->churchId);
+        $misek = $this->mentoVegpont()->getByChurchId($this->churchId);
 
         self::assertSame('Pál Ferenc', $misek[0]['celebrant']);
     }
@@ -167,8 +197,8 @@ class MassCelebrantTest extends TestCase {
     // ---- a mentés ------------------------------------------------------------------
 
     /**
-     * Szerkesztői jog a teszt templomához. Előre megnézzük: hiányában a végpontok
-     * `exit`-tel zárnának (`sendJsonError`), és vele a teljes tesztfutás.
+     * Szerkesztői jog a teszt templomához. Előre megnézzük: hiányában a végpont jogosultsági
+     * hibát dobna, pedig az a fejlesztői adatbázis hiánya, nem a kódé.
      */
     private function szerkesztokent(): void {
         $adminUid = DB::table('user')->where('jogok', 'LIKE', '%miserend%')->value('uid');
@@ -185,7 +215,7 @@ class MassCelebrantTest extends TestCase {
     private function ment(array $mise): void {
         $this->szerkesztokent();
 
-        $vegpont = (new ReflectionClass(\Html\Ajax\Calendar\Masses::class))->newInstanceWithoutConstructor();
+        $vegpont = $this->mentoVegpont();
         $vegpont->tid = $this->churchId;
         $vegpont->save(new ChangeRequest([$mise], []));
     }
@@ -250,11 +280,77 @@ class MassCelebrantTest extends TestCase {
     // ---- javaslat -------------------------------------------------------------------
 
     /**
-     * Javaslatból nem állítható. A beküldéskor a szerver kiszűri; egy korábban, még szűrés
-     * nélkül tárolt függő javaslatot pedig az elfogadás szűr ki. A többi változás átmegy.
+     * Javaslat beküldése vendégként, a valódi úton (`handleNewSuggestionPackage`).
+     *
+     * A kérés törzse a `php://input` helyére kerül. A levelek a fekete lyukba mennek
+     * (mail debug 5): a fejlesztői környezet egyébként a mailcatchernek küldené őket.
+     *
+     * @param  array<int,array<string,mixed>> $javaslatok a kliens `suggestions` tömbje
+     * @return int az első csomag azonosítója
      */
-    public function testAJavaslatElfogadasaNemIrjaAtANevet(): void {
-        $mise = $this->mise(['celebrant' => 'Pál Ferenc']);
+    private function bekuld(array $javaslatok): int {
+        require_once __DIR__ . '/../../classes/MockPhpInputStreamWrapper.php';
+
+        $GLOBALS['user'] = new \User();
+        $elozoDebug = $GLOBALS['config']['mail']['debug'] ?? null;
+        $GLOBALS['config']['mail']['debug'] = 5;
+
+        $vegpont = $this->javaslatVegpont();
+        \MockPhpInputStreamWrapper::mockPhpInput(json_encode([
+            'churchId' => $this->churchId,
+            'state' => 'PENDING',
+            'senderName' => 'Teszt Beküldő',
+            'suggestions' => $javaslatok,
+        ]));
+        try {
+            (new ReflectionMethod(\Html\Ajax\Calendar\Suggestions::class, 'handleNewSuggestionPackage'))
+                ->invoke($vegpont);
+        } finally {
+            // Nem a `restorePhpInput()`: az csak leveszi a sajátját, és utána a teljes
+            // php:// séma hiányzik (a php://memory és a php://temp is) a futás végéig.
+            stream_wrapper_restore('php');
+            $GLOBALS['config']['mail']['debug'] = $elozoDebug;
+        }
+
+        return (int) json_decode($vegpont->content, true)['id'];
+    }
+
+    /** @return array<string,mixed> a csomag első javaslatának tárolt változásai */
+    private function taroltValtozasok(int $csomagId): array {
+        $json = DB::table('cal_suggestions')->where('package_id', $csomagId)->value('changes');
+
+        return json_decode((string) $json, true) ?? [];
+    }
+
+    /**
+     * Javaslatból nem állítható, és így a javaslatról szóló levélbe sem kerül: a levél a
+     * tárolt változásokból készül. A többi változás megmarad.
+     */
+    public function testABekuldottJavaslatbolKiszuriANevet(): void {
+        $csomagId = $this->bekuld([[
+            'massState' => 'NEW',
+            'changes' => [
+                'churchId' => $this->churchId,
+                'title' => 'Szentmise',
+                'startDate' => self::NAP . 'T10:00:00',
+                'celebrant' => 'Pál Ferenc',
+                'comment' => 'új alkalom',
+            ],
+        ]]);
+
+        $valtozasok = $this->taroltValtozasok($csomagId);
+        self::assertSame('új alkalom', $valtozasok['comment']);
+        self::assertArrayNotHasKey('celebrant', $valtozasok);
+    }
+
+    /**
+     * Egy függő csomag egyetlen MODIFIED javaslattal, majd az elfogadása szerkesztőként,
+     * a valódi úton (`handleModifiedPost`).
+     *
+     * @param  array<string,mixed> $valtozasok a javaslat tárolt `changes` mezője
+     * @return array<string,mixed> a végpont válasza
+     */
+    private function elfogad(int $miseId, array $valtozasok): array {
         $this->szerkesztokent();
 
         // Az elfogadás menti a templomot (`frissites`), a `Church::save()` pedig jóváhagyott
@@ -273,17 +369,42 @@ class MassCelebrantTest extends TestCase {
         ]);
         DB::table('cal_suggestions')->insert([
             'package_id' => $csomagId,
-            'mass_id' => $mise->id,
+            'mass_id' => $miseId,
             'mass_state' => 'MODIFIED',
-            'changes' => json_encode(['celebrant' => 'Hamis Név', 'comment' => 'elfogadva']),
+            'changes' => json_encode($valtozasok),
             'created_at' => $most,
             'updated_at' => $most,
         ]);
 
-        $vegpont = (new ReflectionClass(\Html\Ajax\Calendar\Suggestions::class))->newInstanceWithoutConstructor();
-        (new ReflectionMethod($vegpont, 'handleModifiedPost'))->invoke($vegpont, 'accept', $csomagId, ['state' => 'ACCEPTED']);
+        $vegpont = $this->javaslatVegpont();
+        (new ReflectionMethod(\Html\Ajax\Calendar\Suggestions::class, 'handleModifiedPost'))
+            ->invoke($vegpont, 'accept', $csomagId, ['state' => 'ACCEPTED']);
+
+        return json_decode($vegpont->content, true);
+    }
+
+    /**
+     * Egy korábban, még szűrés nélkül tárolt függő javaslatot az elfogadás szűr ki.
+     * A többi változás átmegy.
+     */
+    public function testAJavaslatElfogadasaNemIrjaAtANevet(): void {
+        $mise = $this->mise(['celebrant' => 'Pál Ferenc']);
+
+        $this->elfogad($mise->id, ['celebrant' => 'Hamis Név', 'comment' => 'elfogadva']);
 
         self::assertSame('Pál Ferenc', $this->taroltNev($mise->id));
         self::assertSame('elfogadva', DB::table('cal_masses')->where('id', $mise->id)->value('comment'));
+    }
+
+    /**
+     * A javaslatkezelő felület ebből a válaszból építi újra a naptárait. Ha innen hiányozna
+     * a név, elfogadás után újratöltésig eltűnne.
+     */
+    public function testAJavaslatElfogadasValaszaIsViszi(): void {
+        $mise = $this->mise(['celebrant' => 'Pál Ferenc']);
+
+        $valasz = $this->elfogad($mise->id, ['comment' => 'elfogadva']);
+
+        self::assertSame('Pál Ferenc', $valasz['calendarMasses'][0]['celebrant']);
     }
 }
