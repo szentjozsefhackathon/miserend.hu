@@ -50,7 +50,12 @@ foreach ($iterator as $file) {
 
     $checked++;
 
-    $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+    // #946: a jóváhagyásra váró kép `….jpg.fuggo` néven áll; a kiterjesztése a toldalék
+    // előtti. (A kiszolgálása tiltott, épp ezért van ott.) A tartalmát ugyanúgy nézzük.
+    $alapnev = str_ends_with($name, \Eloquent\Photo::FUGGO_UTOTAG)
+        ? substr($name, 0, -strlen(\Eloquent\Photo::FUGGO_UTOTAG))
+        : $name;
+    $extension = strtolower(pathinfo($alapnev, PATHINFO_EXTENSION));
     $reasons = [];
 
     if ($extension === '' || !in_array($extension, ALLOWED_EXTENSIONS, true)) {

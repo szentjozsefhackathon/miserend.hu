@@ -43,6 +43,9 @@
 		Ha egy képnek nagyobb súlyt adunk, akkor a sorrendben lennebb kerül az albumban.
 		Ha törlésre jelölünk ki egy képet, akkor az oldal mentése után visszavonhatatlanul törlődik a kép.
 		</p>
+		{# #946 #}
+		<p>A jóváhagyásra váró képek elöl állnak. Amíg nem hagyod jóvá őket, sehol nem jelennek meg.
+		Ha egy beküldött kép nem megfelelő, jelöld törlésre: ez az elutasítás.</p>
 		<p>Új képet a templom oldaláról az <a href="javascript:OpenNewWindow('/templom/{{ church.id }}/ujkep',450,530);" class=link>
             <font color=#8D317C size=''><b>Új kép beküldése</b></font></a> pontra kattintva lehet feltölteni.</p>
 		
@@ -52,7 +55,8 @@
     {{ csrf_field() }}
         <input type=hidden name=church[id] value={{ church.id }}>
 			
-		{% for photo in church.photos %}
+		{# #946: a jóváhagyásra várók is — elöl. A címük a bejelentkezéshez kötött előnézet. #}
+		{% for photo in church.allPhotos %}
 			<div class="row" id="photo-{{ photo.id }}">
 				<div class="col-sm-4">
 				  <a href="{{ constant('DOMAIN') }}{{ photo.url }}" data-lightbox="templomkepek-{{ church.id }}" >
@@ -61,7 +65,21 @@
 				</div>
 				<div  class="col-sm-8">
 					<input type="hidden" name="photos[{{ photo.id }}][id]" value="{{ photo.id }}">
-								
+
+					{% if photo.status == 'pending' %}
+					<div class="alert alert-warning">
+						<strong>Jóváhagyásra vár.</strong>
+						Beküldte: {% if photo.uploader %}{{ photo.uploader.nev }} ({{ photo.uploader.login }}){% else %}vendég{% endif %}{% if photo.created_at %}, {{ photo.created_at }}{% endif %}.
+					</div>
+					<div class="form-group form-horizontal input-group-sm form-check">
+						<label class="col-sm-4 form-check-label text-end" for="photos_{{ photo.id }}_jovahagy">jóváhagyom</label>
+						<div class="col-sm-8">
+							<input type="checkbox" name="photos[{{ photo.id }}][jovahagy]" id="photos_{{ photo.id }}_jovahagy" value="1" class="form-check-input">
+							<small>Mentés után megjelenik a templom oldalán.</small>
+						</div>
+					</div>
+					{% endif %}
+
 					<div class="form-group form-horizontal input-group-sm form-check">                
 						<label class="col-sm-4 form-check-label text-end" for="photos_{{ photo.id }}_kiemeles">kiemelt</label>
 						<div class="col-sm-8">														

@@ -112,7 +112,8 @@ class Home extends Html {
         arsort($langCounts);
         $this->langs = array_keys($langCounts);
         
-        $this->photo = \Eloquent\Photo::big()->vertical()->where('flag', 'i')->orderbyRaw('RAND()')->first();
+        // #946: csak jóváhagyott kép lehet a nyitólapon.
+        $this->photo = \Eloquent\Photo::approved()->big()->vertical()->where('flag', 'i')->orderbyRaw('RAND()')->first();
         // A védés marad, de a mögötte álló jegyzet („van, hogy a random képhez nem is
         // tartozik templom, valami régi hiba miatt") már nem igaz: 29 451 képből NULLA
         // az árva, és nulla a törölt templomhoz tartozó. A `first()` viszont null-t adhat,
@@ -146,6 +147,13 @@ class Home extends Html {
             $this->admindashboard['suggestion_packages'] = \Eloquent\CalSuggestionPackage::where('updated_at', '>', $user->lastlogin)
                              ->orWhere('state', 'PENDING')
                              ->orderBy('created_at', 'asc')
+                             ->get();
+
+            // #946: a jóváhagyásra váró képek — azoké a templomoké is, ahol nincs gondnok.
+            $this->admindashboard['photos'] = \Eloquent\Photo::pending()
+                             ->with('church')
+                             ->orderBy('created_at', 'asc')
+                             ->limit(100)
                              ->get();
                                               
 		}

@@ -3,6 +3,8 @@
 use Illuminate\Database\Capsule\Manager as DB;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../Support/TesztKepkonyvtarPhoto.php';
+
 /**
  * #893: a képfeltöltés és a könyvtárai.
  *
@@ -131,6 +133,8 @@ final class PhotoUploadDirectoryTest extends TestCase {
 
         $photo = new TesztKepkonyvtarPhoto();
         $photo->church_id = $this->churchId;
+        // #946: a jóváhagyott kép útja; a függőét a PhotoApprovalTest méri.
+        $photo->status = \Eloquent\Photo::JOVAHAGYOTT;
         $photo->flag = 'n';
         $photo->weight = 0;
 
@@ -161,14 +165,5 @@ final class PhotoUploadDirectoryTest extends TestCase {
             is_dir($teljes) ? $this->torol($teljes) : @unlink($teljes);
         }
         @rmdir($ut);
-    }
-}
-
-/** A képkönyvtár helyét felülíró változat — a valódi `kepek/` fához nem nyúlunk. */
-final class TesztKepkonyvtarPhoto extends \Eloquent\Photo {
-    public static string $gyoker = '';
-
-    public function getPathToPhotosAttribute($value) {
-        return self::$gyoker;
     }
 }

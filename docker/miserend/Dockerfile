@@ -21,6 +21,8 @@ FROM php:8.4-apache
 
 WORKDIR /miserend
 
+# #945: az `exif` a feltöltött képek tájolásához kell (Photo::exifOrientation()). Nélküle
+# a saját JPEG-olvasónk dönt — ugyanez a sor a php-base és a Dockerfile.test képben is.
 RUN apt-get update && apt-get install -y \
         git \
         unzip \
@@ -31,7 +33,7 @@ RUN apt-get update && apt-get install -y \
         libzip-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) gd \
-    && docker-php-ext-install mysqli pdo pdo_mysql zip \
+    && docker-php-ext-install mysqli pdo pdo_mysql zip exif \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/*
 
