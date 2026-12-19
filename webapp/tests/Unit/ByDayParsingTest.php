@@ -57,7 +57,7 @@ class ByDayParsingTest extends TestCase
     }
 
     /**
-     * #ISSUE: a különböző sorszám (1. és 3. vasárnap) is megmarad, elemenként. Eddig
+     * #990: a különböző sorszám (1. és 3. vasárnap) is megmarad, elemenként. Eddig
      * elutasítottuk, mert egyetlen bysetpos-ra nem fér rá; a normalizeRRule() most
      * sorszámonként külön szabályra bontja.
      */

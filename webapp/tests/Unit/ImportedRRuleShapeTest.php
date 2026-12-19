@@ -3,7 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 /**
- * #ISSUE: a külső naptár szabálya csak olyan alakban kerülhet be, amit a szerver
+ * #990: a külső naptár szabálya csak olyan alakban kerülhet be, amit a szerver
  * (`SimpleRRule`) és a weboldal naptára (rrule.js) ugyanúgy bont ki.
  *
  * Ezek a tárolt alakok. Hogy a szerver és az rrule.js tényleg ugyanazokat a napokat adja

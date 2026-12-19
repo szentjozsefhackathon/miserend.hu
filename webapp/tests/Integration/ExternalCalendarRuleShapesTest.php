@@ -4,7 +4,7 @@ use Illuminate\Database\Capsule\Manager as DB;
 use PHPUnit\Framework\TestCase;
 
 /**
- * #ISSUE: a külső naptár szabálya a szerveren ugyanazokra a napokra essen, mint a
+ * #990: a külső naptár szabálya a szerveren ugyanazokra a napokra essen, mint a
  * weboldal naptárában és az eredeti naptárban.
  *
  * A teszt-feedek (`fixtures/naptar-import/`) a gyakori alakokat hordozzák, egyszer a

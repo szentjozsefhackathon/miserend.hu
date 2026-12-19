@@ -590,7 +590,7 @@ class ExternalCalendarImporter {
     private const HAVI_SORSZAMOK = [1, 2, 3, 4, 5, -1];
 
     /**
-     * #ISSUE: a külső naptár szabálya olyan alakban, amit a szerver és a naptár UGYANÚGY bont ki.
+     * #990: a külső naptár szabálya olyan alakban, amit a szerver és a naptár UGYANÚGY bont ki.
      *
      * A tárolt szabályt a szerveren a `SimpleRRule` bontja ki (misék indexe, keresés, API), a
      * weboldal naptárában az rrule.js, az iCal- és az sqlite-exportét pedig a fogyasztó, mindkettő
@@ -849,7 +849,7 @@ class ExternalCalendarImporter {
                 $rrules = self::normalizeRRule((string) $event->RRULE, $startDate);
             } catch (\Exception $e) {
                 /*
-                 * #ISSUE: a nem átvehető szabályból nem lesz rossz napokra eső sorozat. Az
+                 * #990: a nem átvehető szabályból nem lesz rossz napokra eső sorozat. Az
                  * esemény az első alkalmával kerül be, ahogy eddig is minden elutasított
                  * szabálynál. A kimenet a hosztról ütemezett cronnál elvész, ezért a
                  * szerver-naplóba is írom.
