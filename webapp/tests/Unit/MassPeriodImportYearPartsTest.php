@@ -4,7 +4,7 @@ use Carbon\Carbon;
 use PHPUnit\Framework\TestCase;
 
 /**
- * #ISSUE: a period nélküli (importált) sorozat, több évre kérve.
+ * #1007: a period nélküli (importált) sorozat, több évre kérve.
  *
  * A `generateMassPeriodInstancesForYears()` a nyitott végű szabálynak az első kért év
  * végét adta záródátumnak, és ezt visszaírta a misére. A következő év már ezt az év

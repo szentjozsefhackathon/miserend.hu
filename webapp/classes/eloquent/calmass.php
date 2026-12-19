@@ -602,7 +602,7 @@ class CalMass extends CalModel
                 if(!$endsBeforeWindow and !$startsAfterWindow) {
 
                 /*
-                 * #ISSUE: a sorozatnak csak az ÉVRE eső része kerül ide.
+                 * #1007: a sorozatnak csak az ÉVRE eső része kerül ide.
                  *
                  * Eddig a nyitott végű szabály az éppen generált év végét kapta
                  * záródátumnak, és ez visszaíródott a misére. A következő év már ezt az év
@@ -623,7 +623,7 @@ class CalMass extends CalModel
                 $newMassPeriod = [
                     'mass_id' => $mass->id,
                     'period_id' => null,
-                    // #ISSUE: évenként más, különben az iCal-ban minden év része ugyanazt a
+                    // #1007: évenként más, különben az iCal-ban minden év része ugyanazt a
                     // `mise-@hoszt` UID-et kapná, és a naptárprogram csak az egyiket tartaná meg.
                     'generated_period_id' => $mass->id . '-' . $year,
                     
@@ -653,7 +653,7 @@ class CalMass extends CalModel
     }
 
     /**
-     * #ISSUE: a period nélküli (importált) sorozat egy évre eső része.
+     * #1007: a period nélküli (importált) sorozat egy évre eső része.
      *
      * A sorozatot az EREDETI kezdetétől bontom ki, a tárolt záródátumig vagy az év
      * végéig, és ebből veszem az év alkalmait. Így a kéthetente (`INTERVAL=2`) vagy
