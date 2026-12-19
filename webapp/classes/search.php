@@ -493,11 +493,17 @@ class Search {
             : 'Legfeljebb <b>' . (int) $km . ' km</b>-re a megadott helytől';
     }
 
-    /** Az időszak szűrő-címkéje, a beállított időzónában. */
+    /**
+     * Az időszak szűrő-címkéje, a beállított időzónában.
+     *
+     * Az időzóna a webes keresőben a kérésből jön (`timezone`), a címke pedig `|raw`-val
+     * jut ki, ezért escape-elni kell: nélküle reflected XSS volt, mint a #864-ben (a
+     * `sanitize()` a `<b>`-t attribútumostul átengedi).
+     */
     private function timeRangeLabel($fromDatetime, $toDatetime): string {
         $filter = "Időpont: <b>" . htmlspecialchars(twig_hungarian_date_format($fromDatetime)) . "</b> - <b>" . htmlspecialchars(twig_hungarian_date_format($toDatetime)) . "</b>";
         if ($this->timezone !== $this->defaultTimezone) {
-            $filter .= " (" . $this->timezone . ")";
+            $filter .= " (" . htmlspecialchars($this->timezone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ")";
         }
         return $filter;
     }
@@ -638,7 +644,8 @@ class Search {
         // Keep human-readable filter text in the configured timezone
         $filter = "Dátum: <b>" . htmlspecialchars(twig_hungarian_date_format($fromDate)) . "</b> - <b>" . htmlspecialchars(twig_hungarian_date_format($toDate)) . "</b>";
         if ($this->timezone !== $this->defaultTimezone) {
-            $filter .= " (" . $this->timezone . ")";
+            // Ugyanaz a védelem, mint a timeRangeLabel()-ben.
+            $filter .= " (" . htmlspecialchars($this->timezone, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ")";
         }
         $this->filters[] = $filter;
 

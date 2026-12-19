@@ -189,4 +189,21 @@ class AdorationSearchPageTest extends TestCase {
         $lap->render();
         self::assertStringContainsString('ebben az időszakban nincs mise', $lap->html);
     }
+
+    /**
+     * A `timezone` paraméter az időszak szűrő-címkéjébe kerül, a címke `|raw`-val jut ki.
+     * Escape nélkül ez reflected XSS volt, az átfedéses ágon is.
+     */
+    public function testTheTimezoneParameterIsEscapedOnThePage(): void {
+        $lap = $this->lap([
+            'categories' => 'ADORATION',
+            'timezone' => '<b onmouseover=alert(1)>tz</b>',
+            // Találat nélküli időszak: érvénytelen időzónával a találatok átszámítása kivételt dob.
+            'start_date' => '1990-01-01', 'start_time' => '00:00', 'end_date' => '1990-01-02', 'end_time' => '23:59',
+        ]);
+        $lap->render();
+
+        self::assertStringNotContainsString('<b onmouseover', $lap->html);
+        self::assertStringContainsString('&lt;b onmouseover', $lap->html);
+    }
 }
