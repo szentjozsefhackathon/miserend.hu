@@ -37,7 +37,8 @@ class ExternalCalendarImporter {
 
         foreach ($calendars as $calendar) {
             try {
-                echo "▶ Importing: Church #{$calendar->church_id} - {$calendar->name}...<br>\n";
+                // A név a feed X-WR-CALNAME-jéből jöhet: a böngészőben nyitott cron-kimenetbe csak escape-elve.
+                echo "▶ Importing: Church #{$calendar->church_id} - " . htmlspecialchars((string) $calendar->name) . "...<br>\n";
                 $import($calendar);
 
                 // #959: a sikeres import törli az előző hibát, így a kitöltött `last_error`
@@ -860,7 +861,7 @@ class ExternalCalendarImporter {
             $rrule = self::extractRRule($event);
             $rruleString = $rrule ? json_encode($rrule) : 'none';
             if($rrule and !isset($rrule['dtstart'])) {
-                echo "  ⚠ Warning: RRULE is missing DTSTART reference, skipping RRULE: " . json_encode($rrule) . "<br>\n";    
+                echo "  ⚠ Warning: RRULE is missing DTSTART reference, skipping RRULE: " . htmlspecialchars((string) json_encode($rrule)) . "<br>\n";
                 $rrule = null;
             }
         }
@@ -1084,7 +1085,8 @@ class ExternalCalendarImporter {
             }
             return $ruleArray;
         } catch (\Exception $e) {
-            echo "  ⚠ Failed to parse RRULE: " . $e->getMessage() . "<br>\n";
+            // Az üzenetben a feed nyers RRULE-ja áll.
+            echo "  ⚠ Failed to parse RRULE: " . htmlspecialchars($e->getMessage()) . "<br>\n";
             return null;
         }
     }

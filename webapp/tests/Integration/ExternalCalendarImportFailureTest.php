@@ -187,6 +187,27 @@ final class ExternalCalendarImportFailureTest extends TestCase
     }
 
     /**
+     * A cron kimenete böngészőben is megnyílik (a /health futtató linkje): a feedből jövő
+     * szöveg, a naptár neve és a nyers RRULE, csak escape-elve kerülhet bele.
+     */
+    public function testACronKimenetebeAFeedSzovegeEscapeelveKerul(): void
+    {
+        $this->naptar('<img src=x onerror=alert(1)>', self::JO_URL);
+        $ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:959-xss@example.test\r\nSUMMARY:Szentmise\r\n"
+            . "DTSTART;TZID=Europe/Budapest:20261220T100000\r\nDURATION:PT1H\r\n"
+            . "RRULE:FREQ=WEEKLY;BYMONTHDAY=<svg onload=alert(2)>\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+        $kimenet = $this->futtat(static function (Eloquent\ExternalCalendar $naptar) use ($ics): void {
+            ExternalCalendarImporter::replaceFromIcs($ics, (int) $naptar->church_id, (int) $naptar->id);
+        });
+
+        $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $kimenet);
+        $this->assertStringContainsString('&lt;svg onload=alert(2)&gt;', $kimenet);
+        $this->assertStringNotContainsString('<img', $kimenet);
+        $this->assertStringNotContainsString('<svg', $kimenet);
+    }
+
+    /**
      * A feloldhatatlan hoszt DNS-hiba, nem URL-tiltás: a /health a valódi okot mutassa.
      * A feloldott címeket a teszt adja, tehát nincs hálózat és nincs DNS-kérés.
      */
