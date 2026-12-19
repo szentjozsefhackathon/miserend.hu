@@ -187,12 +187,13 @@ nem migráció.
 Ezekhez **nincs teendő**: a `reindexMissingMasses` és — a #826 óta — a
 `reindexChurchesWithoutLocation` cron magától pótolja a kimaradt dokumentumokat.
 
-Teljes újraépítés csak akkor kell, ha a **mapping** változik:
+Teljes újraépítés csak akkor kell, ha a **mapping** változik. Indítása a `/health`
+„Időzített feladatok” táblájából, a sor nevére kattintva:
 
-```
-/index.php?q=cron&cron_id=38   # templomok
-/index.php?q=cron&cron_id=39   # misék — 30+ perc, 500e+ esemény
-```
+- `\ExternalApi\ElasticsearchApi::updateChurches()` — templomok
+- `\ExternalApi\ElasticsearchApi::updateMasses()` — misék, 30+ perc, 500e+ esemény
+
+A `cron_id` környezetenként más: élesben a 39-es a szentségimádás-cron, nem a misék.
 
 Vigyázat: a „templomok `location` nélkül" szám **nem** feltétlenül újraindexelést kíván.
 Akinek nincs koordinátája az adatbázisban, azon az újraindexelés nem segít — a /health
