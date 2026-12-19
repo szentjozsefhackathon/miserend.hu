@@ -205,8 +205,10 @@
                     <tr class="mass-result-row{% if rowClasses|length %} {{ rowClasses|join(' ') }}{% endif %}" data-church-id="{{ church.id }}">
                         {% set massTime = "%02d:%02d"|format((result.start_minutes / 60)|round(0, 'floor'), (result.start_minutes % 60)) %}
                         {# #938: ha az alkalom hossza ismert, a vége is látszik. A szentségimádás órákig
-                           tart, és a már folyó alkalmat csak a vége alapján lehet értelmezni. #}
-                        {% if result.duration_minutes|default(0) > 0 %}
+                           tart, és a már folyó alkalmat csak a vége alapján lehet értelmezni. A vég a
+                           falióra szerinti, nap nélkül, ezért csak a napnál rövidebbnél írjuk ki: az
+                           egész napos import „00:00–00:00”, a 40 órás „08:00–00:00” lenne. #}
+                        {% if result.duration_minutes|default(0) > 0 and result.duration_minutes < 1440 %}
                             {% set endMinutes = (result.start_minutes + result.duration_minutes) % 1440 %}
                             {% set massTime = massTime ~ '–' ~ "%02d:%02d"|format((endMinutes / 60)|round(0, 'floor'), (endMinutes % 60)) %}
                         {% endif %}
