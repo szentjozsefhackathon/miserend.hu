@@ -180,6 +180,110 @@ final class NotificationDigestTest extends TestCase {
         self::assertTrue(\DigestQueue::hetiEsedekes(\DigestQueue::HETI_NAP + 2, $regi));
     }
 
+    /**
+     * A túl hosszú összefoglaló is kimegy, és belefér az `emails.body`-ba (TEXT, 65 535 bájt).
+     *
+     * Eddig a sorba tétel „Data too long for column 'body'" hibával elszállt, a tételek
+     * nem kaptak `sent_at`-et, és másnap még nagyobb levéllel ugyanez történt.
+     */
+    public function testAnOverflowingDigestIsCappedAndFits(): void {
+        $email = DB::table('user')->where('uid', $this->uid)->value('email');
+        $osszes = 400;
+        $sorok = [];
+        for ($i = 0; $i < $osszes; $i++) {
+            $sorok[] = [
+                'uid' => $this->uid,
+                'email' => $email,
+                'type' => 'remark',
+                'church_id' => $this->churchId,
+                // 230 kétbájtos betű: a darabszám-korlát alatt is a bájtkorlát dönt.
+                'title' => sprintf('Tétel-%03d ', $i) . str_repeat('ő', 230),
+                'url' => '/templom/' . $this->churchId . '/eszrevetelek',
+                'created_at' => date('Y-m-d H:i:s', strtotime('-2 days') + $i),
+            ];
+        }
+        DB::table('notification_digest_items')->insert($sorok);
+        self::assertGreaterThan(65535, array_sum(array_map(fn($s) => strlen($s['title']), $sorok)),
+            'előfeltétel: mindent felsorolva nem férne el');
+
+        \DigestQueue::sendDue();
+
+        $level = DB::table('emails')->where('type', 'user_digest')->where('to', $email)
+            ->orderByDesc('id')->first();
+        self::assertNotNull($level, 'a tulcsordulo osszefoglalo is kimegy');
+        self::assertLessThanOrEqual(\DigestQueue::MAX_TORZS_BAJT, strlen($level->body));
+        self::assertStringContainsString($osszes . ' újdonság', $level->subject);
+
+        self::assertStringContainsString('Tétel-399', $level->body, 'a legujabb benne van');
+        self::assertStringNotContainsString('Tétel-000', $level->body, 'a legregebbi kimarad');
+        $felsorolt = preg_match_all('/Tétel-\d{3}/', $level->body);
+        self::assertSame(1, preg_match('/és még (\d+) korábbi tétel/', $level->body, $talalat));
+        self::assertSame($osszes, $felsorolt + (int) $talalat[1], 'felsorolt + kimaradt = mind');
+        self::assertStringContainsString('/user/maintainedchurches', $level->body);
+
+        self::assertSame(0, DB::table('notification_digest_items')
+            ->where('uid', $this->uid)->whereNull('sent_at')->count(),
+            'a kimaradt tetel is kiment, kulonben a sor a vegtelensegig no');
+    }
+
+    /** Egy címzett hibája nem állítja meg a sorban utána jövőket. */
+    public function testTheRecipientsAfterAFailingOneStillGetTheirs(): void {
+        // A hibás a kisebb uid: a sendDue() uid szerint halad, tehát ő jön előbb.
+        $hibasUid = $this->uid;
+        $masikEmail = 'digest' . bin2hex(random_bytes(3)) . '@example.invalid';
+        $masikUid = (int) DB::table('user')->insertGetId([
+            'login' => 'digest' . bin2hex(random_bytes(3)),
+            'nev' => 'Digest Masik',
+            'email' => $masikEmail,
+            'jelszo' => 'x',
+            'notifications' => 1,
+            'notification_frequency' => 'daily',
+        ]);
+        self::assertGreaterThan($hibasUid, $masikUid);
+
+        \DigestQueue::halaszt($this->cimzett('daily'), 'remark', $this->churchId, 'Hibás', '/a');
+        \DigestQueue::halaszt(DB::table('user')->where('uid', $masikUid)->first(),
+            'remark', $this->churchId, 'Ép', '/b');
+
+        $sor = new class extends \DigestQueue {
+            public static int $hibas = 0;
+
+            protected static function kuldEgynek(int $uid): bool {
+                if ($uid === self::$hibas) {
+                    throw new \RuntimeException('szándékos teszthiba');
+                }
+                return parent::kuldEgynek($uid);
+            }
+        };
+        $sor::$hibas = $hibasUid;
+
+        $logFajl = tempnam(sys_get_temp_dir(), 'digestlog');
+        $eredetiLog = (string) ini_get('error_log');
+        ini_set('error_log', $logFajl);
+        $kivetel = null;
+        try {
+            $sor::sendDue();
+        } catch (\RuntimeException $e) {
+            $kivetel = $e;
+        } finally {
+            ini_set('error_log', $eredetiLog);
+        }
+        $log = (string) file_get_contents($logFajl);
+        @unlink($logFajl);
+
+        self::assertNotNull($kivetel, 'a hibas cimzettet a futas vegen jelezni kell, hogy a cron bukottnak lassa');
+        self::assertMatchesRegularExpression('/uid: (\d+, )*' . $hibasUid . '\b/', $kivetel->getMessage());
+
+        self::assertSame(1, DB::table('emails')->where('type', 'user_digest')->where('to', $masikEmail)->count(),
+            'a hibas utan jovo cimzett megkapja a magaet');
+        self::assertSame(0, DB::table('notification_digest_items')
+            ->where('uid', $masikUid)->whereNull('sent_at')->count());
+        self::assertSame(1, DB::table('notification_digest_items')
+            ->where('uid', $hibasUid)->whereNull('sent_at')->count(), 'a hibas tetelei varnak a kovetkezo futasra');
+        self::assertStringContainsString('[miserend] Összefoglaló (uid ' . $hibasUid . ')', $log);
+        self::assertStringContainsString('szándékos teszthiba', $log);
+    }
+
     /** A cím levágva, HTML nélkül kerül a listára — a levélben egy sor lesz belőle. */
     public function testTheTitleIsStrippedAndTruncated(): void {
         \DigestQueue::halaszt($this->cimzett('daily'), 'remark', $this->churchId,
