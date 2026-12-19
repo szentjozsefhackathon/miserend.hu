@@ -1,10 +1,12 @@
 -- #946: a feltöltött képek jóváhagyása — ÉLES migráció.
 --
 --
--- !!! ELŐTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-946.sql
+-- !!! ELŐTTE MENTÉS, a checkouton kívülre (ami benne marad, az image-be kerül):
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" miserend photos' \
+--      | gzip > ~/backup-PRE-946-photos.sql.gz
 --
 -- Futtatás — a KÓD TELEPÍTÉSE ELŐTT (az új kód olvassa a `status` oszlopot):
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/946-kepek-jovahagyasa.sql
 --
 -- Csak hozzáad, újrafuttatható, az alkalmazás futhat közben (a régi kód az új oszlopokat
