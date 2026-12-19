@@ -12,9 +12,14 @@ require_once __DIR__ . '/../../classes/MockPhpInputStreamWrapper.php';
  * meghívnia. Ez a végpont a gondnok tokenjével kapcsol, és a kézi sor saját érvényességet
  * kap (`until`), mert a telefon nem jelez 10 percenként, mint az érzékelő.
  *
- * A végpontot közvetlenül hívjuk, nem HTTP-n: a HTTP-kérést a fő checkout kódja szolgálná
- * ki, és oda a tranzakció sem érne el. Így minden írás a tranzakcióba kerül, a tearDown
- * visszagörgeti.
+ * A végpontot közvetlenül hívjuk, nem HTTP-n: a HTTP-kérést másik folyamat szolgálná ki, a
+ * saját adatbázis-kapcsolatán, és oda a tranzakció nem érne el. Így minden írás a
+ * tranzakcióba kerül, a tearDown visszagörgeti.
+ *
+ * A végpont a valódi órát olvassa. A tárolt időpontot ezért nem olvassuk vissza
+ * strtotime()-mal: helyi időként áll a táblában, és az őszi, kétszer előforduló órában
+ * kétértelmű, a teszt abban az órában elbukna. Helyette a tárolt szöveget vetjük össze a
+ * várt pillanat helyi idejével; a válasz `until`-ja időzónás, az pontosan visszaolvasható.
  */
 final class ConfessionApiTest extends TestCase {
 
@@ -108,6 +113,11 @@ final class ConfessionApiTest extends TestCase {
         return DB::table('confessions')->where('church_id', $churchId ?? $this->churchId)->orderBy('id')->get();
     }
 
+    /** A két pillanat közötti másodpercek helyi ideje, ahogy a tábla tárolja őket. */
+    private function helyiIdok(int $tol, int $ig): array {
+        return array_map(fn(int $t) => date('Y-m-d H:i:s', $t), range($tol, $ig));
+    }
+
     private function statusz(?int $churchId = null) {
         return \Eloquent\Church::find($churchId ?? $this->churchId)->confessionStatus;
     }
@@ -199,7 +209,9 @@ final class ConfessionApiTest extends TestCase {
     public function testAHolderSwitchesOn(): void {
         $this->gondnok($this->churchId, $this->userId);
 
+        $elotte = time();
         $valasz = $this->kapcsol($this->keres());
+        $utana = time();
 
         self::assertSame('ON', $valasz['status']);
         self::assertSame('ON', $this->statusz());
@@ -210,7 +222,7 @@ final class ConfessionApiTest extends TestCase {
         self::assertSame('ON', $sor->status);
         self::assertSame(0, (int) $sor->local_id, 'minden telefon egy eszköz: local_id = 0');
         self::assertSame($this->userId, (int) $sor->user_id, 'a kézi sor tudja, ki kapcsolta');
-        self::assertEqualsWithDelta(time(), strtotime($sor->timestamp), 5, 'a szerver órája');
+        self::assertContains($sor->timestamp, $this->helyiIdok($elotte, $utana), 'a szerver órája');
         self::assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $sor->deduplicationId);
     }
 
@@ -263,11 +275,14 @@ final class ConfessionApiTest extends TestCase {
     public function testWithoutUntilItLastsSixtyMinutes(): void {
         $this->gondnok($this->churchId, $this->userId);
 
+        $elotte = time();
         $valasz = $this->kapcsol($this->keres());
+        $utana = time();
 
-        $until = strtotime($this->sorok()[0]->until);
-        self::assertEqualsWithDelta(time() + 60 * 60, $until, 5);
-        self::assertSame($until, strtotime($valasz['until']), 'a válasz a tárolt véget mondja');
+        $until = strtotime($valasz['until']);
+        self::assertGreaterThanOrEqual($elotte + 60 * 60, $until);
+        self::assertLessThanOrEqual($utana + 60 * 60, $until);
+        self::assertSame(date('Y-m-d H:i:s', $until), $this->sorok()[0]->until, 'a válasz a tárolt véget mondja');
     }
 
     /** A kért vég megmarad — bármilyen zónában jön, ugyanazt a pillanatot tároljuk. */
@@ -275,30 +290,35 @@ final class ConfessionApiTest extends TestCase {
         $this->gondnok($this->churchId, $this->userId);
 
         $kert = time() + 90 * 60;
-        $this->kapcsol($this->keres(['until' => gmdate('Y-m-d\TH:i:s\Z', $kert)]));
+        $valasz = $this->kapcsol($this->keres(['until' => gmdate('Y-m-d\TH:i:s\Z', $kert)]));
 
-        self::assertSame($kert, strtotime($this->sorok()[0]->until));
+        self::assertSame($kert, strtotime($valasz['until']));
+        self::assertSame(date('Y-m-d H:i:s', $kert), $this->sorok()[0]->until);
     }
 
     public function testAnOffsetUntilIsAccepted(): void {
         $this->gondnok($this->churchId, $this->userId);
 
         $kert = time() + 30 * 60;
-        $this->kapcsol($this->keres(['until' => (new \DateTime('@' . $kert))
+        $valasz = $this->kapcsol($this->keres(['until' => (new \DateTime('@' . $kert))
             ->setTimezone(new \DateTimeZone('America/New_York'))->format('Y-m-d\TH:i:sP')]));
 
-        self::assertSame($kert, strtotime($this->sorok()[0]->until));
+        self::assertSame($kert, strtotime($valasz['until']));
+        self::assertSame(date('Y-m-d H:i:s', $kert), $this->sorok()[0]->until);
     }
 
     /** A túl távoli véget visszavágjuk, és a válasz megmondja, mi lett belőle. */
     public function testATooLateUntilIsCappedAtSixHours(): void {
         $this->gondnok($this->churchId, $this->userId);
 
-        $valasz = $this->kapcsol($this->keres(['until' => date('c', time() + 10 * 3600)]));
+        $elotte = time();
+        $valasz = $this->kapcsol($this->keres(['until' => date('c', $elotte + 10 * 3600)]));
+        $utana = time();
 
-        $until = strtotime($this->sorok()[0]->until);
-        self::assertEqualsWithDelta(time() + 6 * 3600, $until, 5);
-        self::assertSame($until, strtotime($valasz['until']));
+        $until = strtotime($valasz['until']);
+        self::assertGreaterThanOrEqual($elotte + 6 * 3600, $until);
+        self::assertLessThanOrEqual($utana + 6 * 3600, $until);
+        self::assertSame(date('Y-m-d H:i:s', $until), $this->sorok()[0]->until);
     }
 
     public function testAPastUntilIsRejected(): void {
