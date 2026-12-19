@@ -48,13 +48,24 @@ class AdorationSearchPageTest extends TestCase {
         return DB::table('messages')->where('id', '>', $this->uzenetekElott)->pluck('text')->all();
     }
 
-    /** Hány alkalom van a körben és az időszakban, a megadott kategóriákra szűrve? */
-    private function darab(float $lat, float $lon, float $km, string $tol, string $ig, array $kategoriak = []): int {
+    /**
+     * Hány alkalom van a körben és az időszakban, a megadott kategóriákra és további
+     * klauzulákra szűrve? Átfedéssel úgy számol, mint a lap mise nélküli kategóriánál.
+     */
+    private function darab(float $lat, float $lon, float $km, string $tol, string $ig, array $kategoriak = [],
+                           bool $atfedo = false, array $tovabbi = []): int {
         $search = new \Search('masses');
-        $search->timeRange($tol, $ig);
+        if ($atfedo) {
+            $search->timeRangeOverlapping($tol, $ig);
+        } else {
+            $search->timeRange($tol, $ig);
+        }
         $search->nearby($lat, $lon, $km);
         if ($kategoriak) {
             $search->addMust((new \MassDefinitions())->categoryQueryClause($kategoriak));
+        }
+        foreach ($tovabbi as $klauzula) {
+            $search->addMust($klauzula);
         }
         $search->getResults(0, 1);
         return (int) $search->total;
@@ -99,22 +110,37 @@ class AdorationSearchPageTest extends TestCase {
      * kategória marad, tehát szentségimádások jönnek, nem misék.
      */
     public function testTheRelaxedSearchKeepsTheCategory(): void {
+        $ma = date('Y-m-d');
+        $hetMulva = date('Y-m-d', strtotime('+7 days'));
+
+        // Az előfeltételt a laptól függetlenül nézzük: ha a lap üzenetéből döntenénk, az
+        // elmaradt tágítás kihagyott tesztnek látszana, nem hibának.
+        $szentsegimadas = fn(array $tovabbi = []): int => $this->darab(47.4979, 19.0402, 15.0,
+            $ma . 'T00:00:00', $hetMulva . 'T23:59:00', ['ADORATION'], atfedo: true, tovabbi: $tovabbi);
+        if ($szentsegimadas() === 0) {
+            self::markTestSkipped('a következő héten nincs szentségimádás a körben');
+        }
+        $gitaros = ['bool' => ['must' => [
+            ['term' => ['rite.keyword' => 'ROMAN_CATHOLIC']],
+            ['term' => ['types.keyword' => 'GUITAR']],
+        ]]];
+        if ($szentsegimadas([$gitaros]) > 0) {
+            self::markTestSkipped('van gitáros szentségimádás a körben, nem kell tágítani');
+        }
+
         $lap = $this->lap([
             'categories' => 'ADORATION',
             // Gitáros szentségimádás nincs az adatban: ezzel a szűrővel az első menet üres.
             'rites' => ['should' => 'ROMAN_CATHOLIC'],
             'types' => ['ROMAN_CATHOLIC' => ['should' => 'GUITAR']],
-            'start_date' => date('Y-m-d'), 'start_time' => '00:00',
-            'end_date' => date('Y-m-d', strtotime('+7 days')), 'end_time' => '23:59',
+            'start_date' => $ma, 'start_time' => '00:00',
+            'end_date' => $hetMulva, 'end_time' => '23:59',
             'nearby_lat' => '47.4979', 'nearby_lon' => '19.0402', 'nearby_radius' => '15',
         ]);
 
-        $tagitva = array_filter($this->ujUzenetek(), fn($u) => str_contains($u, 'kiiktattuk'));
-        if (!$tagitva) {
-            self::markTestSkipped('nem kellett tágítani: vagy van gitáros szentségimádás, vagy semmilyen sincs');
-        }
-
-        self::assertStringContainsString('(kategória, hely, nyelv, időpont)', reset($tagitva));
+        $tagitva = array_values(array_filter($this->ujUzenetek(), fn($u) => str_contains($u, 'kiiktattuk')));
+        self::assertNotEmpty($tagitva, 'a tágítás elmaradt');
+        self::assertStringContainsString('(kategória, hely, nyelv, időpont)', $tagitva[0]);
         self::assertNotEmpty($lap->results);
         $md = new \MassDefinitions();
         foreach ($lap->results as $talalat) {
