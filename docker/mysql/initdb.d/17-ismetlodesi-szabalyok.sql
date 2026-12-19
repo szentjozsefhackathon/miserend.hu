@@ -25,6 +25,9 @@ UPDATE `cal_masses`
    AND JSON_TYPE(JSON_EXTRACT(`rrule`, '$.bymonthday')) = 'ARRAY'
    AND JSON_CONTAINS_PATH(`rrule`, 'one', '$.until');
 
+-- A 3a és a 3b egy tranzakció, mint a migrációban.
+START TRANSACTION;
+
 -- 3a) A hónap n. napjára szóló szabály második, harmadik… hét-napja külön misébe kerül,
 --     minden más mezője az eredetié.
 INSERT INTO `cal_masses`
@@ -56,3 +59,5 @@ UPDATE `cal_masses`
    AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.freq'))) = 'monthly'
    AND JSON_TYPE(JSON_EXTRACT(`rrule`, '$.bysetpos')) IN ('INTEGER', 'DOUBLE', 'STRING')
    AND JSON_LENGTH(JSON_EXTRACT(`rrule`, '$.byweekday')) > 1;
+
+COMMIT;
