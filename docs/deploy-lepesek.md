@@ -139,12 +139,35 @@ későbbre (#958). Ezek a régi `misek` táblából jöttek; a #958 előtti kód
 futtatható. Az `updated_at` mai lesz, így a következő `updateMasses` teljes
 újraindexelést indít.
 
+A végén két listát ír ki, mindkettőnek üresnek kell lennie. Az első a 24 órás maradék,
+amit a migráció nem tudott egyértelműen átírni. A második a szenteste 00 órás mise
+(karácsonyi szabály, 24-e, 00:xx): ez ugyanúgy a 23-áról 24-ére virradó éjjel jelenik
+meg, de nem 24:00, ezért a migráció nem nyúl hozzá. Így írta ki a régi szerkesztő a
+24:00-ás sort, ha a listájából megnyitva újramentették. **Az üres első lista tehát nem
+bizonyítja, hogy az éjféli misék rendben vannak.** A fájl újrafuttatható; dec. 24. előtt
+érdemes még egyszer lefuttatni.
+
+A második lista sorát a helyes éjféli mise alakjára kell javítani (00:00,
+`bymonthday [25]`), a szerkesztőben (nap „Karácsony”, időpont 00:00) vagy így:
+
+```sql
+UPDATE cal_masses
+   SET rrule = JSON_SET(rrule, '$.bymonthday', JSON_ARRAY(25)),
+       updated_at = CURDATE()
+ WHERE id IN (...);
+```
+
+Ha a sor `mar_van_ejfeli` oszlopa nem üres, a templomnak már van 25-ei éjféli miséje:
+javítás után kettő látszik, a fölöslegeset kézzel kell törölni. Utána a /health
+„Időzített feladatok” alól `updateMasses`, majd `\Api\Sqlite::cron()`.
+
 **Kell-e még?**
 ```sql
 SELECT COUNT(*) FROM cal_masses
  WHERE start_date REGEXP '[T ]24:'
     OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
 -- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
+-- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
 ```
 
 ---

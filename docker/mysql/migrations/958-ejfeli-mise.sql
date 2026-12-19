@@ -18,6 +18,9 @@
 -- Az `updated_at` frissül, így az ES-újraindexelés a következő futáskor átveszi.
 -- Többször futtatható: második futásra nincs mit átírnia.
 --
+-- A végén két ellenőrző lista jön (3. és 4.), mindkettőnek üresnek kell lennie. A 4. a
+-- szenteste 00 órás misék listája: azokat a migráció nem írja át, l. ott.
+--
 -- FUTTATÁS (a kódtól független, akár a deploy előtt is). Jelszókérés nélkül, mert
 -- csővel a jelszókérés a fájl első sorát olvasná be:
 --   docker exec -i <mysql-konténer> sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
@@ -66,3 +69,19 @@ FROM `cal_masses`
 WHERE `start_date` REGEXP '[T ]24:'
    OR JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.dtstart')) REGEXP '[T ]24:'
    OR JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.until')) REGEXP '[T ]24:';
+
+-- 4) Ellenőrzés: szenteste 00 órás mise (karácsonyi szabály, 24-e, 00:xx). Ugyanúgy a
+--    23-áról 24-ére virradó éjjel jelenik meg, mint a 24:00-ás sor, de a 3. lista nem
+--    látja, és a migráció sem írja át. Így mentette ki a régi szerkesztő a 24:00-ás sort,
+--    ha a listájából megnyitva újramentették, és ez lesz abból is, amit „Szenteste
+--    00:00”-ra visznek fel. Üres listát várunk. A `mar_van_ejfeli` a templom ugyanabban
+--    az időszakban már meglévő 25-ei 00 órás miséi. Javítás: docs/deploy-lepesek.md.
+SELECT h.`id`, h.`church_id`, h.`period_id`, h.`title`, h.`comment`, h.`start_date`, h.`rrule`, h.`updated_at`,
+       (SELECT GROUP_CONCAT(m.`id`) FROM `cal_masses` m
+         WHERE m.`church_id` = h.`church_id` AND m.`period_id` = h.`period_id` AND m.`id` <> h.`id`
+           AND JSON_CONTAINS(JSON_EXTRACT(m.`rrule`, '$.bymonthday'), '25')
+           AND JSON_UNQUOTE(JSON_EXTRACT(m.`rrule`, '$.dtstart')) REGEXP '[T ]00:') AS `mar_van_ejfeli`
+FROM `cal_masses` h
+WHERE JSON_UNQUOTE(JSON_EXTRACT(h.`rrule`, '$.bymonth')) IN ('12', '[12]')
+  AND JSON_CONTAINS(JSON_EXTRACT(h.`rrule`, '$.bymonthday'), '24')
+  AND JSON_UNQUOTE(JSON_EXTRACT(h.`rrule`, '$.dtstart')) REGEXP '[T ]00:';

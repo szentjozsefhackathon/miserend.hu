@@ -142,22 +142,24 @@ final class MassMidnight24GenerationTest extends TestCase {
         return array_values(array_filter(array_map('trim', explode(';', implode("\n", $sorok)))));
     }
 
-    private function migralj(): int {
+    /** @return array{0: int, 1: array[]} az átírt sorok száma és az ellenőrző listák, sorrendben */
+    private function migralj(): array {
         $atirt = 0;
+        $listak = [];
         foreach ($this->migracioUtasitasai() as $utasitas) {
             if (stripos($utasitas, 'UPDATE') === 0) {
                 $atirt += DB::update($utasitas);
             } else {
-                DB::select($utasitas);
+                $listak[] = DB::select($utasitas);
             }
         }
 
-        return $atirt;
+        return [$atirt, $listak];
     }
 
-    private function sor(?int $periodId, string $kezdes, ?array $rrule): int {
+    private function sor(?int $periodId, string $kezdes, ?array $rrule, int $churchId = 1): int {
         return DB::table('cal_masses')->insertGetId([
-            'church_id' => 1,
+            'church_id' => $churchId,
             'period_id' => $periodId,
             'title' => 'TESZT #958',
             'types' => '[]',
@@ -194,7 +196,7 @@ final class MassMidnight24GenerationTest extends TestCase {
             $idk[$nev] = $this->sor($periodId, $kezdes, $rrule);
         }
 
-        $this->migralj();
+        [, $listak] = $this->migralj();
 
         foreach ($esetek as $nev => [$periodId, $kezdes, $rrule]) {
             $utana = DB::table('cal_masses')->where('id', $idk[$nev])->first();
@@ -216,7 +218,41 @@ final class MassMidnight24GenerationTest extends TestCase {
 
         self::assertSame('2026-12-25T00:00:00', DB::table('cal_masses')->where('id', $idk['dec. 24. 24:00'])->value('start_date'));
 
+        // A 3. lista a 24 órás maradék: pontosan az, amit a kód sem ír át.
+        $maradt = array_keys(array_filter($idk, fn($id) => in_array($id, array_column($listak[0], 'id'))));
+        $kodSemIrjaAt = array_keys(array_filter($esetek, fn($eset) => str_contains($eset[1], 'T24')
+            && \Eloquent\CalMass::midnight24ToNextDay(['period_id' => $eset[0], 'start_date' => $eset[1], 'rrule' => $eset[2]]) === null));
+        self::assertEqualsCanonicalizing($kodSemIrjaAt, $maradt);
+
         // Második futásra nincs mit átírnia.
-        self::assertSame(0, $this->migralj());
+        self::assertSame(0, $this->migralj()[0]);
+    }
+
+    /**
+     * A 4. lista a szenteste 00 órás misét mutatja: a régi szerkesztő így mentette ki a
+     * 24:00-ás sort, ha újramentették. Ez is a 23-áról 24-ére virradó éjjel jelenik meg,
+     * de nem 24:00, ezért a migráció nem írja át, és a 3. lista sem látja.
+     */
+    public function testANegyedikListaASzenteste00OrasMisetMutatja(): void {
+        $szabaly = fn(string $kezdes, int $nap) => $this->karacsonyiSzabaly($kezdes, $nap);
+
+        // Az 1-es templomnál már van 25-ei éjféli mise (mint a 4522-nél a 107959), a 2-esnél nincs.
+        $ujramentett = $this->sor($this->karacsony, '2026-12-24T00:00:00', $szabaly('2026-12-24T00:00:00', 24));
+        $meglevoEjfeli = $this->sor($this->karacsony, '2026-12-24T00:01:00', $szabaly('2026-12-24T00:01:00', 25));
+        $parNelkul = $this->sor($this->karacsony, '2026-12-24T00:00:00', $szabaly('2026-12-24T00:00:00', 24), 2);
+        // Ezek rendben vannak: a helyes éjféli mise és a szentesti esti mise.
+        $helyes = $this->sor($this->karacsony, '2026-12-24T00:00:00', $szabaly('2026-12-24T00:00:00', 25), 3);
+        $este = $this->sor($this->karacsony, '2026-12-24T22:00:00', $szabaly('2026-12-24T22:00:00', 24), 3);
+
+        [, $listak] = $this->migralj();
+
+        self::assertCount(2, $listak, 'A 3. és a 4. lista.');
+        $sajat = array_filter(end($listak), fn($sor) => in_array($sor->id, [$ujramentett, $meglevoEjfeli, $parNelkul, $helyes, $este]));
+        $mutatott = array_column($sajat, 'mar_van_ejfeli', 'id');
+        ksort($mutatott);
+
+        self::assertSame([$ujramentett => (string) $meglevoEjfeli, $parNelkul => null], $mutatott);
+        self::assertSame('2026-12-24T00:00:00', DB::table('cal_masses')->where('id', $ujramentett)->value('start_date'),
+            'A migráció ehhez nem nyúl, kézzel kell javítani.');
     }
 }
