@@ -654,7 +654,11 @@ export class MassUtil {
       return null;
     }
 
-    const day = mass.rrule.bymonthday[0];
+    // #958: a régi miserendből átvett éjféli mise kezdése 24:00, a napja a megadott nap.
+    // A 24:00 a következő nap 00:00-ja: a dialógus ideje is az lesz (a Date átfordítja),
+    // így a napnak is a következőnek kell lennie. Enélkül a dec. 24. 24:00-ból „Szenteste
+    // 00:00" lett, és újramentéskor a 23-áról 24-ére virradó éjjel íródott ki.
+    const day = mass.rrule.bymonthday[0] + (DateTimeUtil.isHour24(mass.rrule.dtstart) ? 1 : 0);
 
     switch (day) {
       case 24: return ChristmasDay.DEC_24;

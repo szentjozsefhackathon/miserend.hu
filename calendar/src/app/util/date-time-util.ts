@@ -28,14 +28,16 @@ export class DateTimeUtil {
   }
 
   /**
-   * #958: 24 órás időpontot gépeltek-e be (`24:00`, `24.00`, `24:30`)?
+   * #958: 24 órás-e az időpont — beírva (`24:00`, `24.00`, `24:30`) vagy tárolt alakban
+   * (`2026-12-24T24:00:00`)?
    *
    * A régi miserendben az éjféli mise `24:00` volt; ma az éjfél a következő nap 00:00.
    * A timepicker a 24-es órát nem érti, Invalid Date lesz belőle — ezt csak a beírt
-   * szövegből lehet felismerni.
+   * szövegből lehet felismerni. A régi miserendből átvett sorok kezdése még így áll.
    */
   public static isHour24(text: unknown): boolean {
-    return typeof text === 'string' && /^\s*24\s*[:.]\s*\d{1,2}(\s*[:.]\s*\d{1,2})?\s*$/.test(text);
+    return typeof text === 'string'
+      && /^\s*(\d{4}-\d{2}-\d{2}[T ])?24\s*[:.]\s*\d{1,2}(\s*[:.]\s*\d{1,2})?\s*$/.test(text);
   }
 
   /**

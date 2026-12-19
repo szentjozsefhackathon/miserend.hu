@@ -12,6 +12,8 @@ import {Renum} from '../enum/recurrence';
 import {Day} from '../enum/day';
 import {Mass} from '../model/mass';
 import {GeneratedPeriod} from '../model/generated-period';
+import {ChristmasDay} from '../enum/christmas-day';
+import {SpecialType} from '../model/period';
 
 describe('MassUtil - Category Classification', () => {
   let translate: TranslateService;
@@ -553,5 +555,49 @@ describe('MassUtil nyelvlista (#334)', () => {
   it('oda-vissza alakítás megőrzi a nyelveket', () => {
     const codes = MassUtil.languageCodes('sk,va');
     expect(MassUtil.languageCodes(MassUtil.languageCodesToLang(codes))).toEqual(codes);
+  });
+});
+
+/**
+ * #958: a régi miserendből átvett éjféli mise kezdése `…T24:00:00`, a napja a megadott
+ * nap (`bymonthday [24]`). A szerkesztő listájából megnyitva eddig „Szenteste 00:00”
+ * lett belőle, és újramentéskor a 23-áról 24-ére virradó éjjel íródott ki.
+ */
+describe('MassUtil.getChristmasDayByMass (#958 24:00)', () => {
+  const karacsonyiMise = (dtstart: string, nap: number): Mass => ({
+    id: 100580, churchId: 826, periodId: 22, title: 'Szentmise', rite: Rite.ROMAN_CATHOLIC,
+    startDate: dtstart, lang: 'hu',
+    rrule: {dtstart, until: '2026-12-26T23:59:59', freq: 'monthly', bymonth: 12, bymonthday: [nap]},
+  });
+
+  it('a 24:00-ás dec. 24. a következő nap: Karácsony', () => {
+    expect(MassUtil.getChristmasDayByMass(karacsonyiMise('2026-12-24T24:00:00', 24))).toBe(ChristmasDay.DEC_25);
+  });
+
+  it('a 24:00-ás dec. 25. Karácsony másnapja', () => {
+    expect(MassUtil.getChristmasDayByMass(karacsonyiMise('2026-12-24T24:00:00', 25))).toBe(ChristmasDay.DEC_26);
+  });
+
+  it('a 24:00-ás dec. 26. kilógna a Karácsony időszakból: nincs napja, választani kell', () => {
+    expect(MassUtil.getChristmasDayByMass(karacsonyiMise('2026-12-24T24:00:00', 26))).toBeNull();
+  });
+
+  it('a helyesen rögzített éjféli mise (115349) és a többi mise napja nem változik', () => {
+    expect(MassUtil.getChristmasDayByMass(karacsonyiMise('2026-12-24T00:00:00', 25))).toBe(ChristmasDay.DEC_25);
+    expect(MassUtil.getChristmasDayByMass(karacsonyiMise('2026-12-24T18:00:00', 24))).toBe(ChristmasDay.DEC_24);
+  });
+
+  it('a régi sor újramentve a helyesen rögzített alakot adja', () => {
+    const regi = karacsonyiMise('2026-12-24T24:00:00', 24);
+    const esemeny = MassUtil.massToDialogEvent(regi);
+    esemeny.period = {id: 764, periodId: 22, name: 'Karácsony', weight: 13,
+                      startDate: '2026-12-24', endDate: '2026-12-26T23:59', color: '#FFE650'};
+    esemeny.selectedChristmasDay = MassUtil.getChristmasDayByMass(regi);
+
+    const ujra = MassUtil.createEventByType(esemeny, regi.id!, SpecialType.CHRISTMAS);
+
+    expect(esemeny.start.getHours()).toBe(0);
+    expect(ujra.rrule!.dtstart).toBe('2026-12-24T00:00:00');
+    expect(ujra.rrule!.bymonthday).toEqual([25]);
   });
 });

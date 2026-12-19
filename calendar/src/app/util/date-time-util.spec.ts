@@ -102,8 +102,15 @@ describe('DateTimeUtil 24 órás időpont', () => {
     }
   });
 
+  it('felismeri a régi miserendből átvett tárolt alakot', () => {
+    for (const ertek of ['2026-12-24T24:00:00', '2026-12-24T24:00', '2026-12-24 24:00:00']) {
+      expect(DateTimeUtil.isHour24(ertek)).withContext(ertek).toBeTrue();
+    }
+  });
+
   it('a valódi időpontokat és az üres mezőt nem jelzi', () => {
-    for (const szoveg of ['00:00', '0:00', '23:59', '12:24', '2:40', '', '24', 'kacsa']) {
+    for (const szoveg of ['00:00', '0:00', '23:59', '12:24', '2:40', '', '24', 'kacsa',
+                          '2026-12-24T00:00:00', '2026-12-24T10:24:00']) {
       expect(DateTimeUtil.isHour24(szoveg)).withContext(szoveg).toBeFalse();
     }
     expect(DateTimeUtil.isHour24(null)).toBeFalse();
