@@ -6,8 +6,17 @@ use Illuminate\Database\Capsule\Manager as DB;
 
 class UploadImage extends Html {
 
+    public $tid;
+    public $church;
+    public $pageDescription;
+    public $uploadLimits;
+    public $photo;
+
     /** #946: a feltöltött kép jóváhagyásra fog-e várni (a látogató jogai szerint). */
     public bool $fuggoLesz = false;
+
+    /** @var class-string<\Eloquent\Photo> a tesztek ideiglenes képkönyvtárához cserélik */
+    protected string $photoOsztaly = \Eloquent\Photo::class;
 
     public function __construct($path) {
         $this->tid = $path[0];
@@ -82,52 +91,15 @@ class UploadImage extends Html {
 
     function ajax() {
         try {
-            $tid = \Request::IntegerRequired('tid');
-            if ($tid != $this->tid) {
-                throw new \Exception("The church.id of the page and the form are not the same.");
-            }
-
-            /*
-             * #946: a feltöltés a jóváhagyási szabállyal együtt (Photo::feltolt()). Írási
-             * jog nélkül a kép jóváhagyásra vár: a válaszban sincs róla kép, mert a
-             * feltöltő a függő kép előnézetét nem nyithatja meg. Az értesítés is a
-             * modellbe került, hogy az API-s feltöltés se maradjon néma.
-             */
             global $user;
-            $photo = \Eloquent\Photo::feltolt(
-                $_FILES["FileInput"],
-                $this->church,
-                $user,
-                htmlspecialchars((string) \Request::Text('description'))
-            );
-            $this->photo = $photo;
+            // Fájl nélküli kérésre is értelmes hiba („No file was uploaded."), ne TypeError.
+            $fajl = $_FILES["FileInput"] ?? ['error' => UPLOAD_ERR_NO_FILE];
+            $response = $this->feltoltes($fajl, $user, (string) \Request::Text('description'));
 
             header('Content-Type: application/json');
+            echo json_encode($response);
+            exit;
 
-            if ($photo->isPending()) {
-                $uzenet = 'Köszönjük! A kép jóváhagyás után jelenik meg a templom oldalán.';
-                $response = [
-                    'success' => true,
-                    'status' => $photo->status,
-                    'message' => $uzenet,
-                    'photo_id' => $photo->id,
-                    'html' => $uzenet,
-                ];
-            } else {
-                $response = [
-                    'success' => true,
-                    'status' => $photo->status,
-                    'message' => 'Siker! Feltöltöttük. Jöhet a következő!',
-                    'image_url' => $photo->smallUrl,
-                    'photo_id' => $photo->id,
-                    'html' => "Siker! Feltöltöttük. Jöhet a következő!<br/><img src='" . $photo->smallUrl . "' class='img-thumbnail' style='max-width: 200px;'>"
-                ];
-            }
-
-        // Send JSON response
-        echo json_encode($response);
-        exit;
-        
         } catch (\Exception $e) {
             // Set JSON response header for errors too
             header('Content-Type: application/json');
@@ -152,6 +124,44 @@ class UploadImage extends Html {
             echo json_encode($errorResponse);
             exit;
         }
+    }
+
+    /**
+     * #946: a feltöltés és a válasz — az ajax()-tól külön, mert az kiír és kilép.
+     *
+     * A feltöltő a munkamenet felhasználója: a webes űrlap a saját oldalunkról jön, CSRF-
+     * tokennel (az API-nál ez nem így van, ott csak a token azonosít). Írási jog nélkül a
+     * kép jóváhagyásra vár (Photo::feltolt()): a válaszban sincs róla kép, mert a feltöltő a
+     * függő kép előnézetét nem nyithatja meg. Az értesítés is a modellben van, hogy az API-s
+     * feltöltés se maradjon néma.
+     */
+    public function feltoltes(array $fajl, \User $feltolto, string $leiras): array {
+        $tid = \Request::IntegerRequired('tid');
+        if ($tid != $this->tid) {
+            throw new \Exception("The church.id of the page and the form are not the same.");
+        }
+
+        $photo = $this->photoOsztaly::feltolt($fajl, $this->church, $feltolto, htmlspecialchars($leiras));
+        $this->photo = $photo;
+
+        if ($photo->isPending()) {
+            $uzenet = 'Köszönjük! A kép jóváhagyás után jelenik meg a templom oldalán.';
+            return [
+                'success' => true,
+                'status' => $photo->status,
+                'message' => $uzenet,
+                'photo_id' => $photo->id,
+                'html' => $uzenet,
+            ];
+        }
+        return [
+            'success' => true,
+            'status' => $photo->status,
+            'message' => 'Siker! Feltöltöttük. Jöhet a következő!',
+            'image_url' => $photo->smallUrl,
+            'photo_id' => $photo->id,
+            'html' => "Siker! Feltöltöttük. Jöhet a következő!<br/><img src='" . $photo->smallUrl . "' class='img-thumbnail' style='max-width: 200px;'>"
+        ];
     }
 
 }

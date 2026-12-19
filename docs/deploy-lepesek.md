@@ -153,6 +153,15 @@ után csak `approved` állhat benne.
   mutatja; a régi címén viszont addig letölthető, amíg jóvá nem hagyják vagy nem törlik.
 - **Visszaállás a régi kódra:** az a függő képeket is kiteszi, a fájljuk viszont
   `.fuggo` néven áll, tehát törött kép lesz belőlük. Előtte hagyd jóvá vagy töröld őket.
+  Az oszlop alapértéke `pending`, a régi kód pedig nem tölti ki: amit a visszaállás alatt
+  töltenek fel, az az új kód visszatérésekor eltűnne a nyilvános oldalról. Ezért a
+  visszaállással együtt:
+  ```sql
+  ALTER TABLE `photos` ALTER COLUMN `status` SET DEFAULT 'approved';
+  ```
+  Az új kód újratelepítése előtt a migrációt futtasd újra: újrafuttatható, és visszaállítja
+  a `pending` alapértéket. A visszaállás alatti feltöltések jóváhagyottak maradnak, ahogy a
+  #946 előtt minden kép.
 - Az `/api/vN/upload` token nélkül küldött képe jóváhagyásra vár (a válasz `status`
   mezője `pending`). A KAPP fejlesztőit érdemes előre szólni.
 

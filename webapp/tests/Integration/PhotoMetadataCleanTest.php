@@ -309,6 +309,31 @@ final class PhotoMetadataCleanTest extends TestCase {
         self::assertSame(3, $j['arva_torolve']);
     }
 
+    /**
+     * #946: a jóváhagyott sor `.fuggo` fájlja sem árva. A sor és a fájl állapota elválhat —
+     * a visszaálláskor eldobott, majd a migrációval újra felvett oszlop minden sort
+     * jóváhagyottá tesz, a függő kép fájlja viszont `.fuggo` néven marad —, és akkor ez a
+     * kép egyetlen példánya.
+     */
+    public function testAnApprovedRowsPendingNamedFileIsNotAnOrphan(): void {
+        foreach (['', '/kicsi'] as $al) {
+            $ut = $this->konyvtar . $al . '/elvalt.jpg.fuggo';
+            file_put_contents($ut, JpegFixture::negyszinu(40, 20));
+            touch($ut, time() - 7200);
+        }
+        DB::table('photos')->insert([
+            'church_id' => $this->churchId, 'filename' => 'elvalt.jpg', 'title' => 'elvált', 'status' => 'approved',
+            'flag' => 'n', 'weight' => 0, 'width' => 40, 'height' => 20,
+        ]);
+
+        $j = \PhotoMetadata::tisztit($this->gyoker, ['arvak_torlese' => true]);
+
+        self::assertFileExists($this->konyvtar . '/elvalt.jpg.fuggo');
+        self::assertFileExists($this->konyvtar . '/kicsi/elvalt.jpg.fuggo');
+        self::assertFileDoesNotExist($this->konyvtar . '/arva.jpg', 'a valódi árvát közben törli');
+        self::assertSame([], $j['hibak']);
+    }
+
     private function kep(string $nev, string $tartalom, array $meret): void {
         file_put_contents($this->konyvtar . '/' . $nev, $tartalom);
         // A bélyegkép mindig GD-ből jött: metaadat nincs rajta, de a nyers irányt viszi.

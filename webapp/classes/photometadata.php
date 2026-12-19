@@ -172,13 +172,14 @@ class PhotoMetadata {
             $tid = (int) $templom;
             // #946: a jóváhagyásra váró kép fájlja `.fuggo` toldalékkal áll — az sem árva.
             // A toldalék nélküli nevet is elfogadjuk: a migráció és a kódtelepítés között
-            // feltöltött függő kép még a régi módon, nyilvános néven került ki.
+            // feltöltött függő kép még a régi módon, nyilvános néven került ki. A `.fuggo`
+            // nevet a jóváhagyott sorhoz is elfogadjuk: ha a sor és a fájl állapota elválik
+            // (visszaálláskor eldobott, majd a migrációval újra felvett oszlop minden sort
+            // jóváhagyottá tesz; vagy kézi javítás), a fájl a kép egyetlen példánya.
             $nevek = [];
-            foreach (DB::table('photos')->where('church_id', $tid)->get(['filename', 'status']) as $sor) {
-                $nevek[$sor->filename] = true;
-                if ($sor->status !== \Eloquent\Photo::JOVAHAGYOTT) {
-                    $nevek[$sor->filename . \Eloquent\Photo::FUGGO_UTOTAG] = true;
-                }
+            foreach (DB::table('photos')->where('church_id', $tid)->pluck('filename') as $fajlnev) {
+                $nevek[$fajlnev] = true;
+                $nevek[$fajlnev . \Eloquent\Photo::FUGGO_UTOTAG] = true;
             }
 
             foreach (['', '/kicsi'] as $al) {
