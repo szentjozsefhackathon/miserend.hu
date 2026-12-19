@@ -449,8 +449,14 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             
             // Ha rendesen ON, akkor elindítjuk vagy folytatjuk.
             if($conf->status == 'ON') {
-                //Ha nincs, akkor elindítjuk
-                if(!isset($currentIds[$conf->local_id])) {
+                /*
+                 * Ha nincs folyamatban szakasz, akkor elindítjuk.
+                 *
+                 * #285: a szakaszt nézzük, nem az eszközt. Eddig a futó szakaszba belépő
+                 * újabb eszköz újraindította a kezdetet: ha az érzékelő 17:00-kor, a telefon
+                 * 17:30-kor kapcsolt be, a szakasz 17:30-kor kezdődött.
+                 */
+                if(!isset($current['start'])) {
                     $current['start'] = strtotime($conf->timestamp);
                 }
                 //Ha már folyamatban van, akkor a korábbi start idővel folytatjuk, csak a lejárat tolódik.

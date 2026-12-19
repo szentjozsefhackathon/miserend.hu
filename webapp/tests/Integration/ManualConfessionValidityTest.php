@@ -296,6 +296,42 @@ final class ManualConfessionValidityTest extends TestCase {
         self::assertSame('OFF', $this->statusz());
     }
 
+    /* ---- több eszköz ---- */
+
+    /**
+     * A futó szakaszba lépő második eszköz nem tolja el a kezdetet: az érzékelő kapcsolt be
+     * előbb, a telefon később.
+     *
+     * @dataProvider orak
+     */
+    public function testASecondDeviceDoesNotMoveTheStart(string $most): void {
+        $this->ora($most);
+        $this->erzekelo('ON', -60 * self::PERC);
+        $this->kezi('ON', -30 * self::PERC, +30 * self::PERC);
+
+        $szakaszok = $this->szakaszok();
+
+        self::assertCount(1, $szakaszok);
+        self::assertSame($this->ido(-60 * self::PERC), $szakaszok[0]['start']);
+        self::assertArrayNotHasKey('end', $szakaszok[0], 'még tart');
+    }
+
+    /**
+     * Fordítva is: a telefon kapcsolt be előbb, az érzékelő később.
+     *
+     * @dataProvider orak
+     */
+    public function testASensorJoiningAManualSessionDoesNotMoveTheStart(string $most): void {
+        $this->ora($most);
+        $this->kezi('ON', -50 * self::PERC, +10 * self::PERC);
+        $this->erzekelo('ON', -30 * self::PERC);
+
+        $szakaszok = $this->szakaszok();
+
+        self::assertCount(1, $szakaszok);
+        self::assertSame($this->ido(-50 * self::PERC), $szakaszok[0]['start']);
+    }
+
     /* ---- a migráció előtt ---- */
 
     /**
