@@ -1,7 +1,7 @@
 -- #285: gyóntatás kézi kapcsolása a mobilappból — ÉLES migráció.
 --
 -- Futtatás, legkésőbb a mobilapp bekötése előtt:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/285-gyontatas-kezi-kapcsolas.sql
 --
 -- Csak hozzáad, mindhárom oszlop NULL-ozható. A meglévő (érzékelős) sorok NULL-t kapnak,
