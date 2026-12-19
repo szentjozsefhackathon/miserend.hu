@@ -173,7 +173,7 @@ export class MassUtil {
   }
 
   /**
-   * #ISSUE: a tárolt szabály másolata a naptárnak, hétfői hétkezdettel (WKST=MO).
+   * #979: a tárolt szabály másolata a naptárnak, hétfői hétkezdettel (WKST=MO).
    *
    * Ha a szabály nem mondja meg, a FullCalendar rrule-pluginja a naptár `firstDay`-éből
    * számolja a hét kezdetét. Nálunk ez vasárnap (`firstDay: 7`), így a naptár a hetet

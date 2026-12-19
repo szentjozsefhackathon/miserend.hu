@@ -11,13 +11,13 @@ import {LanguageCode} from '../enum/language-code';
 import {DateTimeUtil} from './date-time-util';
 
 /**
- * #ISSUE: a naptár ugyanarra a szabályra ugyanazt a napot mutassa, mint a szerver
+ * #979: a naptár ugyanarra a szabályra ugyanazt a napot mutassa, mint a szerver
  * (`SimpleRRule`: misék indexe, keresés, API).
  *
  * Valódi FullCalendar fut, az alkalmazás saját beállításaival (`firstDay: 7`), mert az
  * eltérés épp a pluginban keletkezett: a szabályt nem a nyers rrule.js bontja ki.
  */
-describe('#ISSUE a naptár a szerverrel egyező napokat mutat', () => {
+describe('#979 a naptár a szerverrel egyező napokat mutat', () => {
   let host: HTMLElement;
   let calendar: Calendar | undefined;
 

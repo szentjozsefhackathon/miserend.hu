@@ -131,7 +131,7 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 1 -> még nem futott le
 ```
 
-### `ISSUE-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
+### `979-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
 
 A 2026. januári átállásból maradt három szabály-alakot javítja a `cal_masses`-ban, amit a
 weboldal naptára és az iCal/sqlite-ot olvasó kliensek másképp bontanak ki, mint a
@@ -141,7 +141,7 @@ templom naptárából. A részletek a fájl fejlécében.
 
 ```bash
 docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
-  < docker/mysql/migrations/ISSUE-ismetlodesi-szabalyok.sql
+  < docker/mysql/migrations/979-ismetlodesi-szabalyok.sql
 ```
 
 Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API ugyanazokat a

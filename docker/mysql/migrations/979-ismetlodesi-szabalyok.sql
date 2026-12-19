@@ -1,4 +1,4 @@
--- #ISSUE: a weboldal naptára és a szerver ugyanarra a szabályra más napot ad.
+-- #979: a weboldal naptára és a szerver ugyanarra a szabályra más napot ad.
 --
 -- A 2026. januári átállás (az azóta törölt `Html\Calendar\Migrate`) három szabály-alakot
 -- hagyott hátra, amit a naptár (rrule.js, RFC 5545) másképp bont ki, mint a szerver
@@ -38,7 +38,7 @@
 -- FUTTATÁS (egyszer, deploy után). A jelszó a konténer környezetéből jön: a puszta `-p`
 -- a csőre kötött fájl első sorát olvasná be jelszónak.
 --   docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
---     < docker/mysql/migrations/ISSUE-ismetlodesi-szabalyok.sql
+--     < docker/mysql/migrations/979-ismetlodesi-szabalyok.sql
 -- A kimenet elején a 0. lépés listája áll (mentsd el), a végén az ellenőrzés.
 
 -- 0) Lista a kimenetbe: éves szabály, amelyen a hét-nap nem a dátum napja. Ezek valódi

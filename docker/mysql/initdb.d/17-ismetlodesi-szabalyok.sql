@@ -1,6 +1,6 @@
--- #ISSUE: a weboldal naptára és a szerver ugyanarra a szabályra más napot ad.
+-- #979: a weboldal naptára és a szerver ugyanarra a szabályra más napot ad.
 --
--- A `docker/mysql/migrations/ISSUE-ismetlodesi-szabalyok.sql` másolata a friss fejlesztői
+-- A `docker/mysql/migrations/979-ismetlodesi-szabalyok.sql` másolata a friss fejlesztői
 -- adatbázisnak: a seed (`05-data.sh`) az élesből jön, abban még benne vannak a hibás
 -- szabályok. Ez a fájl a seed UTÁN fut (névsorrend). A magyarázat a migráció fejlécében.
 
