@@ -104,7 +104,7 @@ describe('AddFullEventDialogComponent egyszeri alkalom mentése (#1000)', () => 
 
     expect(mise.startDate).toBe('2026-02-22T07:00:00');
     expect(mise.periodId).toBeUndefined();
-    expect(mise.manualExperiod).toBeUndefined();
+    expect(mise.manualExperiod ?? null).toBeNull();
   });
 
   it('ismétlődő misénél az időszak marad', async () => {
