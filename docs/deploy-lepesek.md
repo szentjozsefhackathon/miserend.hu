@@ -139,10 +139,22 @@ keresés és az API (éves szabály hét-nappal, időszak nélküli éves szabá
 több hét-nap a hónap n. napján). Nélküle az újévi misék egy része jan. 1-jén hiányzik a
 templom naptárából. A részletek a fájl fejlécében.
 
-Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API eredménye nem
-változik. A „hónap n. napja" szabályokat naponként külön misére bontja, ezek új
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/ISSUE-ismetlodesi-szabalyok.sql
+```
+
+Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API ugyanazokat a
+napokat adja. Szándékosan változik az iCal és az sqlite v5 szabálya, a horariosdemisa-export
+(`service_times`) pedig az éves szabályú misénél a dátum napját írja ki, nem a régi
+hét-napot. A „hónap n. napja" szabályokat naponként külön misére bontja, ezek új
 azonosítót kapnak. A módosított sorok `updated_at`-ja miatt a misék indexét a következő
 cron-futás teljesen újraépíti, ehhez nincs teendő.
+
+A kimenet elején lista áll azokról az éves misékről, amelyeken a hét-nap nem a dátum
+napja. Az átállás ezeket jan. 1-jére tette, a valódi dátumuk a régi `misek` mentéséből
+vagy a templomtól tudható. A futtatás után a hét-nap sem marad meg: a listát mentsd el,
+és a misét kézzel javítsd.
 
 **Kell-e még?**
 ```sql

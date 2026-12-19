@@ -11,6 +11,13 @@
 --    ["TH"]}` (2026. jan. 1. csütörtök volt). A szerver éves szabálynál nem nézi a
 --    BYDAY-t, jan. 1-jét adja. Az rrule.js szűrőnek veszi, 2027. jan. 1. pedig péntek:
 --    a naptárban aznap nincs alkalom. A szerkesztő éves szabályt BYDAY nélkül ment.
+--    Ugyanígy járt néhány egynapos régi sor (dec. 31., „szilveszter körül"), amit az
+--    átállás az „Egész évben" időszakba tett: jan. 1-jei éves szabály lett belőle, a régi
+--    sor hét-napjával. A keresés ezeket is jan. 1-jén mutatja, a hét-nap levétele után a
+--    naptár is. A valódi dátumuk az átálláskor elveszett. A 0. lépés kilistázza azokat,
+--    ahol a hét-nap nem a dátum napja: ezeket kézzel kell javítani, a régi `misek`
+--    mentéséből vagy a templommal egyeztetve. Fejlesztői adaton 33 sor: 23 az Újév
+--    időszakban, 3 időszak nélkül, 7 az „Egész évben" időszakban (ebből 5 a listán).
 --
 -- 2. Időszak nélküli éves szabály záródátummal. A dátumos ünnepek (`bymonth` +
 --    `bymonthday`) UNTIL-ja 2026-ra szól. A szerver minden évre legenerálja őket, az
@@ -28,9 +35,23 @@
 -- A módosított sorok `updated_at`-ja a mai nap, így a misék indexét a következő
 -- `updateMasses` újraépíti.
 --
--- FUTTATÁS (egyszer, deploy után):
---   docker exec -i <mysql-konténer> mariadb -u root -p miserend \
+-- FUTTATÁS (egyszer, deploy után). A jelszó a konténer környezetéből jön: a puszta `-p`
+-- a csőre kötött fájl első sorát olvasná be jelszónak.
+--   docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --     < docker/mysql/migrations/ISSUE-ismetlodesi-szabalyok.sql
+-- A kimenet elején a 0. lépés listája áll (mentsd el), a végén az ellenőrzés.
+
+-- 0) Lista a kimenetbe: éves szabály, amelyen a hét-nap nem a dátum napja. Ezek valódi
+--    dátuma más volt; az 1. lépés után a hét-nap sem marad meg.
+SELECT `id`, `church_id`, `period_id`, `start_date`, `rrule`, `comment`
+  FROM `cal_masses`
+ WHERE `external_calendar_id` IS NULL
+   AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.freq'))) = 'yearly'
+   AND JSON_CONTAINS_PATH(`rrule`, 'one', '$.byweekday')
+   AND NOT JSON_CONTAINS(JSON_EXTRACT(`rrule`, '$.byweekday'),
+         JSON_QUOTE(ELT(WEEKDAY(JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.dtstart'))) + 1,
+                        'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU')))
+ ORDER BY `church_id`, `id`;
 
 -- 1) Éves szabály: a hét-nap le.
 UPDATE `cal_masses`
