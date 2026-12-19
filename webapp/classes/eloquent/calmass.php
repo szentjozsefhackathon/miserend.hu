@@ -650,7 +650,10 @@ class CalMass extends CalModel
                     'location_lon' => $mass->location_lon,
                     'location_name' => $mass->location_name,
                     'lang' => $mass->langs, // #334: lista, mert egy mise több nyelvű is lehet
-                    'comment' => "extra ".$mass->comment,
+                    // #928: itt a megjegyzés „extra ” előtagot kapott, leírás nélkül is. Semmi
+                    // nem olvasta, de kiment az API-ba (`megjegyzes`, a v4 `informacio`-ban
+                    // „(extra )”), a kereső tooltipjébe és az SQLite-exportba.
+                    'comment' => $mass->comment,
                     'rrule' => $mass->rrule, 
                     
                 ];
