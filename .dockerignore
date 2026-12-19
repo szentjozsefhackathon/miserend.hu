@@ -27,3 +27,13 @@ webapp/kepek/templomok/
 # opt-in docker/compose.adminer.yml profillal megy (csak 127.0.0.1 + SSH-tunnel).
 webapp/adminer.php
 webapp/adminer*.php
+
+# A .env-fájlokban titok lehet (SMTP-jelszó, tokenek). Futásidőben egyiket sem olvassa
+# semmi: a konténer a compose environment-blokkjából kapja a beállítást. A sima `.env`
+# minta csak a gyökérre illik, a docker/.env-re nem, ezért kell a `**/`.
+**/.env*
+
+# Futásidejű cache (Overpass, Nominatim). A szerveren a checkoutban maradt régi fájlok
+# eddig az image-be kerültek, és egy újonnan létrejövő tmp kötet ezekből töltődött fel.
+# A könyvtárat a Dockerfile üresen hozza létre.
+webapp/fajlok/tmp/
