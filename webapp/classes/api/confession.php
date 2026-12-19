@@ -82,7 +82,7 @@ class Confession extends Api {
         <h4>Azonosítás és jogosultság</h4>
         <p>A <a href="#login">login</a> végponttól kapott token kell hozzá. A token tulajdonosának szerkesztési joga kell legyen a templomhoz: elfogadott gondnokság a templomra vagy egy fölötte álló plébániára, illetve egyházmegyei felelős vagy adminisztrátor. A közvetlenül gondnokolt templomok listáját a <a href="#user">user</a> végpont adja; a plébánia alá tartozó templomok nincsenek benne, de azokat is lehet kapcsolni.</p>
         <h4>Érvényesség</h4>
-        <p>A bekapcsolás nem tart örökké. <code>until</code> nélkül {$alap} percig él, és legfeljebb {$max} órára kérhető. Ha tovább tart a gyóntatás, küldj újra <code>ON</code>-t: az új <code>until</code> felülírja a régit. Az <code>OFF</code> azonnal lezárja.</p>
+        <p>A bekapcsolás nem tart örökké. <code>until</code> nélkül {$alap} percig él, és legfeljebb {$max} órára kérhető. Ha tovább tart a gyóntatás, küldj újra <code>ON</code>-t. Minden <code>ON</code> felülírja az előző véget, akkor is, ha korábbira állítja (<code>until</code> nélkül most + {$alap} percre). Az <code>OFF</code> azonnal lezárja.</p>
         <p>Minden telefon egyetlen eszköznek számít a templomban: a pap telefonja és a sekrestye tabletje ugyanazt a kapcsolót állítja.</p>
         <p>A <code>confessor</code> mezőt (a gyóntató pap neve) eltároljuk, de nem tesszük közzé.</p>
         HTML;
@@ -132,8 +132,8 @@ class Confession extends Api {
         /*
          * #285: ugyanaz a jog, mint a templom szerkesztéséhez — elfogadott gondnokság a
          * templomra vagy (#819) bármely ős-templomára, egyházmegyei felelős, admin.
-         * borazslo a jegyben: „Én egyelőre megadnám minden gondnoknak a jogot, hogy
-         * indítson gyóntatást és lezárjon azt."
+         * Ez tágabb annál, amit borazslo a jegyben írt: „Én egyelőre megadnám minden
+         * gondnoknak a jogot, hogy indítson gyóntatást és lezárjon azt."
          */
         if (!$church->checkWriteAccess($user)) {
             throw new \Exception("No permission to switch confession at this church.");
