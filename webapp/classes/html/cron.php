@@ -170,7 +170,22 @@ class Cron extends Html {
             throw new \Exception("Class '$className' does not exists.");
         }
         if (method_exists($object, $functionName)) {
-            $object->$functionName();
+            // A `$logger`-t váró munkák (updateMasses és a pótindexelők) eddig nem kaptak
+            // semmit, így a néma alapértelmezés minden sorukat elnyelte.
+            if (\CronLog::acceptsLogger($object, $functionName)) {
+                // A napló menet közben ír a kimenetre. Ha közben bezárják a böngészőt, a
+                // PHP a következő kiírásnál leállítaná a munkát, egy félbehagyott
+                // mise-újraindexelés pedig lyukat hagy az indexben. Fusson végig.
+                ignore_user_abort(true);
+                $log = \CronLog::forJob($className . '->' . $functionName . '()');
+                try {
+                    $object->$functionName(logger: $log);
+                } finally {
+                    $log->finish();
+                }
+            } else {
+                $object->$functionName();
+            }
         } else {
             throw new \Exception("Function " . $className . "->" . $functionName . "() does not exists.");
         }
