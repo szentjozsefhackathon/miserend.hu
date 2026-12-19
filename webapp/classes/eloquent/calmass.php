@@ -199,6 +199,51 @@ class CalMass extends CalModel
             ->all();
     }
 
+    /**
+     * #1000: egyszeri alkalom-e a szabály?
+     *
+     * Ilyen a szerkesztő „Egyszeri alkalom"-ja (`daily`, `count: 1`), és a szabály
+     * nélküli mise is: a generátor azt ugyanígy, egyetlen napra teszi. Az évente
+     * egyszeri (`yearly`, `count: 1`) nem ilyen, az az időszak-példányokhoz igazodik.
+     */
+    public static function isOneOffRule($rrule): bool
+    {
+        if (is_string($rrule)) {
+            $rrule = json_decode($rrule, true);
+        }
+        if (is_object($rrule)) {
+            $rrule = (array) $rrule;
+        }
+        if (!is_array($rrule) || $rrule === []) {
+            return true;
+        }
+
+        return ($rrule['freq'] ?? null) === 'daily' && isset($rrule['count']) && $rrule['count'] == 1;
+    }
+
+    /**
+     * #1000: az egyszeri alkalomnak nincs időszaka, és kizárása sem.
+     *
+     * A mentés és a javaslat elfogadása csak a beküldött mezőket írja felül, a
+     * szerkesztő pedig egyszeri alkalomra se időszakot, se kizárást nem küld. Az
+     * ismétlődőből egyszerire átírt mise így megtartotta a régieket, és a generátor
+     * az időszak-példányok első napjára tette: a saját napján sehol nem jelent meg.
+     *
+     * @param  array     $data   a mentendő mezők (camelCase vagy snake_case)
+     * @param  self|null $stored a tárolt mise: ha a szabály nem jön, az övé dönt
+     * @return array snake_case kulcsokkal
+     */
+    public static function withoutPeriodIfOneOff(array $data, ?self $stored = null): array
+    {
+        $data = self::arrayKeysToSnakeCase($data);
+        $rrule = array_key_exists('rrule', $data) ? $data['rrule'] : $stored?->rrule;
+        if (!self::isOneOffRule($rrule)) {
+            return $data;
+        }
+
+        return array_merge($data, ['period_id' => null, 'experiod' => null, 'manual_experiod' => null]);
+    }
+
     public function period()
     {
         return $this->belongsTo(CalPeriod::class, 'period_id');
