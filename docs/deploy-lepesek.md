@@ -136,8 +136,8 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 A 24:00-ra mentett éjféli misét a következő nap 00:00-jára írja át, a napját eggyel
 későbbre (#958). Ezek a régi `misek` táblából jöttek; a #958 előtti kód a megadott nap
 00:00-jára, egy nappal korábbra tette őket. A kódtól független, a deploy előtt is
-futtatható. Az `updated_at` mai lesz, így a következő `updateMasses` teljes
-újraindexelést indít.
+futtatható. Az `updated_at` a mai budapesti nap lesz, így a következő `updateMasses`
+teljes újraindexelést indít.
 
 A végén két listát ír ki, mindkettőnek üresnek kell lennie. Az első a 24 órás maradék,
 amit a migráció nem tudott egyértelműen átírni. A második a szenteste 00 órás mise
@@ -153,7 +153,7 @@ A második lista sorát a helyes éjféli mise alakjára kell javítani (00:00,
 ```sql
 UPDATE cal_masses
    SET rrule = JSON_SET(rrule, '$.bymonthday', JSON_ARRAY(25)),
-       updated_at = CURDATE()
+       updated_at = COALESCE(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Budapest')), CURDATE())
  WHERE id IN (...);
 ```
 

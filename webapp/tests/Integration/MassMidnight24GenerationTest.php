@@ -157,6 +157,18 @@ final class MassMidnight24GenerationTest extends TestCase {
         return [$atirt, $listak];
     }
 
+    /**
+     * A migráció a mai budapesti napot írja az `updated_at`-be (a PHP is ezt látja, az
+     * index vízjele is ebből van); ha az adatbázis nem ismeri a zónát, a saját napját.
+     * A teszt munkamenete +05:00-s (`dbconnect()`), ezért a puszta CURDATE() este 20 után
+     * már a holnapot adná.
+     */
+    private static function maiNap(): string {
+        $budapest = DB::selectOne("SELECT CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Budapest') AS bp")->bp;
+
+        return $budapest !== null ? date('Y-m-d') : DB::selectOne('SELECT CURDATE() AS d')->d;
+    }
+
     private function sor(?int $periodId, string $kezdes, ?array $rrule, int $churchId = 1): int {
         return DB::table('cal_masses')->insertGetId([
             'church_id' => $churchId,
@@ -213,7 +225,7 @@ final class MassMidnight24GenerationTest extends TestCase {
 
             self::assertSame($vart['start_date'], $utana->start_date, $nev);
             self::assertEquals($vart['rrule'], $utana->rrule === null ? null : json_decode($utana->rrule, true), $nev);
-            self::assertSame(date('Y-m-d'), (string) $utana->updated_at, "$nev: az ES-újraindexelés ebből tudja");
+            self::assertSame(self::maiNap(), (string) $utana->updated_at, "$nev: az ES-újraindexelés ebből tudja");
         }
 
         self::assertSame('2026-12-25T00:00:00', DB::table('cal_masses')->where('id', $idk['dec. 24. 24:00'])->value('start_date'));
@@ -226,6 +238,27 @@ final class MassMidnight24GenerationTest extends TestCase {
 
         // Második futásra nincs mit átírnia.
         self::assertSame(0, $this->migralj()[0]);
+    }
+
+    /**
+     * Az `updated_at` este is a budapesti nap. A teszt munkamenete +05:00-s, ott dec. 19.
+     * 20:30-kor (budapesti idő) már dec. 20. van: a CURDATE() ezt írná. A mariadb
+     * parancssor UTC-s, ott éjfél és 01:00 között a tegnapot, és az újraindexelés elmaradna.
+     */
+    public function testAzUpdatedAtEsteIsABudapestiNap(): void {
+        if (DB::selectOne("SELECT CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Budapest') AS bp")->bp === null) {
+            self::markTestSkipped('az adatbázis nem ismeri az Europe/Budapest zónát');
+        }
+        $id = $this->sor($this->karacsony, '2026-12-24T24:00:00', $this->karacsonyiSzabaly('2026-12-24T24:00:00', 24));
+
+        DB::statement('SET timestamp = 1797708600'); // 2026-12-19 19:30 UTC
+        try {
+            $this->migralj();
+        } finally {
+            DB::statement('SET timestamp = DEFAULT');
+        }
+
+        self::assertSame('2026-12-19', (string) DB::table('cal_masses')->where('id', $id)->value('updated_at'));
     }
 
     /**

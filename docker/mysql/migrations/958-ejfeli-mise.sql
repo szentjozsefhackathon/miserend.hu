@@ -15,7 +15,12 @@
 -- A heti, a „hónap n. napja" és a páros-páratlan heti 24:00-ás sort NEM írja át (az
 -- eltolás ott nem ugyanazt a napot adja); ha ilyen van, a lenti ellenőrzés kilistázza.
 --
--- Az `updated_at` frissül, így az ES-újraindexelés a következő futáskor átveszi.
+-- Az `updated_at` a mai budapesti nap lesz, így a következő `updateMasses` teljes
+-- újraindexelést indít. Nem a CURDATE(): az a munkamenet zónájában számol (a mariadb
+-- parancssorban UTC), éjfél és 01:00 között a tegnapot adná, az index vízjele (PHP,
+-- budapesti idő) pedig ezt régebbinek látná, és az újraindexelés elmaradna. Ha az
+-- adatbázis nem ismeri a zónát (üres időzóna-táblák), marad a CURDATE(); ilyenkor ne
+-- éjfél és 01:00 között fusson.
 -- Többször futtatható: második futásra nincs mit átírnia.
 --
 -- A végén két ellenőrző lista jön (3. és 4.), mindkettőnek üresnek kell lennie. A 4. a
@@ -32,7 +37,7 @@ SET `start_date` = CONCAT(DATE_FORMAT(DATE_ADD(LEFT(`start_date`, 10), INTERVAL 
     `rrule` = JSON_SET(`rrule`,
         '$.dtstart', CONCAT(DATE_FORMAT(DATE_ADD(LEFT(JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.dtstart')), 10), INTERVAL 1 DAY), '%Y-%m-%d'), 'T00:00:00'),
         '$.bymonthday', JSON_ARRAY(CAST(JSON_EXTRACT(`rrule`, '$.bymonthday[0]') AS UNSIGNED) + 1)),
-    `updated_at` = CURDATE()
+    `updated_at` = COALESCE(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Budapest')), CURDATE())
 WHERE `period_id` IS NOT NULL
   AND `start_date` REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]24:00(:00)?$'
   AND JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.dtstart')) REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]24:00(:00)?$'
@@ -51,7 +56,7 @@ UPDATE `cal_masses`
 SET `start_date` = CONCAT(DATE_FORMAT(DATE_ADD(LEFT(`start_date`, 10), INTERVAL 1 DAY), '%Y-%m-%d'), 'T00:00:00'),
     `rrule` = IF(`rrule` IS NULL, NULL, JSON_SET(`rrule`,
         '$.dtstart', CONCAT(DATE_FORMAT(DATE_ADD(LEFT(JSON_UNQUOTE(JSON_EXTRACT(`rrule`, '$.dtstart')), 10), INTERVAL 1 DAY), '%Y-%m-%d'), 'T00:00:00'))),
-    `updated_at` = CURDATE()
+    `updated_at` = COALESCE(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'Europe/Budapest')), CURDATE())
 WHERE `period_id` IS NULL
   AND `start_date` REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]24:00(:00)?$'
   AND (`rrule` IS NULL OR (
