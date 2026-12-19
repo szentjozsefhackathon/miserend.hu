@@ -172,6 +172,21 @@ class Ical extends \Html\Html {
     }
 
     /**
+     * Az évhatáron átnyúló időszak-példány januári részének UID-toldaléka.
+     *
+     * A szerver a példányokat évenként vágja, így egy októbertől márciusig tartó példány
+     * két eseményként megy ki. Eddig mindkettő a `mise-példány` UID-et kapta, a
+     * naptárprogram a kettőt egy eseménynek vette, és az egyik felét eldobta: a
+     * feliratkozónál eltűnt a téli vagy a tanévi miserend egyik fele. A január 1-jén
+     * kezdődő rész `-ÉÉÉÉ` toldalékot kap. Az első rész UID-je nem változik, a januárié
+     * pedig az évfordulón át is ugyanaz marad.
+     */
+    public static function uidPartSuffix(array $mass): string {
+        $kezdet = (string) ($mass['rrule']['dtstart'] ?? '');
+        return preg_match('/^(\d{4})-01-01/', $kezdet, $m) ? '-' . $m[1] : '';
+    }
+
+    /**
      * Az iCal-esemény UID-jének hoszt-része.
      *
      * A UID az esemény GLOBÁLIS AZONOSSÁGA a feliratkozó naptáralkalmazásában. Eddig
@@ -243,7 +258,7 @@ class Ical extends \Html\Html {
         if (empty($mass['start_date'])) return [];
         $start = date('Y-m-d\TH:i:s\Z',strtotime($mass['start_date']));
         $lines[] = 'BEGIN:VEVENT';
-        $uid = $mass['mass_id']."-".$mass['generated_period_id']."@".$this->uidHost();
+        $uid = $mass['mass_id']."-".$mass['generated_period_id'].self::uidPartSuffix($mass)."@".$this->uidHost();
         $lines[] = 'UID:' . $uid;
         $lines[] = 'DTSTAMP:' . gmdate('Ymd\\THis\\Z');         
         $lines[] = 'DTSTART;TZID=Europe/Budapest:' . $this->formatIcsDate($start);
