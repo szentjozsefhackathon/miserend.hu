@@ -1,6 +1,7 @@
 {
   "SELECTED_DAY": "Ezen a napon",
   "SELECTED_DAYS": "Ezeken a napokon",
+  "SELECTED_DAY_STORED": "A mentett szabályban több nap van ({{days}}). Ha a napot és az ismétlődést nem módosítod, mind megmarad; ha igen, csak a kiválasztott.",
   "DAYS": {
     "MO": "Hétfő",
     "TU": "Kedd",
