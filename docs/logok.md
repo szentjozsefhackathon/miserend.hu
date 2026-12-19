@@ -35,8 +35,8 @@ docker logs miserend-prod-miserend-1 2>&1 | grep '" 500 '
 # Cron-futások
 docker logs miserend-prod-miserend-1 2>&1 | grep '\[cron\]'
 
-# A /health-ről, böngészőből indított cron-munka előrehaladása
-docker logs -f --tail 0 miserend-prod-miserend-1 2>&1 | grep '\[miserend\] cron'
+# A /health-ről, böngészőből indított cron-munka előrehaladása és hibája
+docker logs -f --tail 0 miserend-prod-miserend-1 2>&1 | grep -i '\[miserend\] cron'
 ```
 
 Helyben ugyanez, csak `miserend-miserend-1` néven.
@@ -61,7 +61,9 @@ Az előtag utáni szó a hiba helyét jelzi:
 
 A `[miserend] cron …:` sor nem hiba: a böngészőből indított, naplót váró cron-munka
 (`updateMasses`, a két pótindexelő) előrehaladása, legfeljebb percenként egy sor. A
-cron-loopban ugyanez `[cron]` előtaggal jelenik meg.
+cron-loopban ugyanez `[cron]` előtaggal jelenik meg. Ha a munka elbukik, a hibája
+`[miserend] Cron <munka>():` sorként jön, nagy C-vel, a trace külön sorban. Ezért áll a
+fenti követő parancsban `grep -i`: nélküle a munka saját hibasora kimaradna.
 
 ## Amit tudni érdemes (#725)
 
