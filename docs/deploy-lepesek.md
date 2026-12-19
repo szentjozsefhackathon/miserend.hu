@@ -24,8 +24,11 @@ docker exec -i mysql mysql -u root -p miserend < docker/mysql/migrations/<fájl>
 A cronok viszont **maguktól** szinkronizálódnak: a `\Eloquent\Cron::init()` minden
 cron-futásnál felveszi a `webapp/fajlok/crons.php`-ból hiányzó sorokat, és a
 `pruneRemoved()` kitakarítja a onnan kivetteket (#638). Új cronhoz tehát nincs teendő —
-legfeljebb megvárni a következő futást, vagy meglökni (a deploy is így hívja):
-`docker compose -f docker/compose.yml exec miserend php index.php q=cron cron_init=1`.
+legfeljebb megvárni a következő futást, vagy meglökni parancssorból, a szerveren a repó
+gyökeréből:
+`docker compose --env-file .env -f docker/compose.yml exec miserend php index.php q=cron cron_init=1`.
+A deploy ugyanezt hívja, a `.env` betöltése után. A `--env-file .env` ezért kell: abból
+jön a projektnév (`PROJECT`), nélküle a compose a `miserend` projektet keresi.
 Böngészőből (`/index.php?q=cron&cron_init=1`, és ugyanígy a /health cron-linkjei) csak
 `miserend` jogú belépéssel megy, másnak 403.
 
