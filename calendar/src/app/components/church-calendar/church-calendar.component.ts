@@ -865,7 +865,7 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       this.setSpecialPeriodDays(clonedMass);
     }
     
-    // #ISSUE: a másolat új mise. A mentés a kijelölt mise azonosítójával írna: ha előtte
+    // #1032: a másolat új mise. A mentés a kijelölt mise azonosítójával írna: ha előtte
     // egy másik misét nyitott meg a felhasználó, azt írná felül a másolattal.
     this.selectedMassId = undefined;
     this.selectedEventStart = undefined;

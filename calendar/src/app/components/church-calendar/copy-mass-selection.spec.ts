@@ -21,7 +21,7 @@ import {Day} from '../../enum/day';
 import {DialogResponse} from '../../enum/dialog-response';
 
 /**
- * #ISSUE: a mise-lista „Másolás" gombja új misét hoz létre, akkor is, ha a felhasználó
+ * #1032: a mise-lista „Másolás" gombja új misét hoz létre, akkor is, ha a felhasználó
  * előtte egy másik misét nyitott meg.
  *
  * A szerkesztő mentése a `selectedMassId`-ből dönti el, melyik misét írja. A naptárbeli
@@ -77,7 +77,7 @@ const elozmenyek: Elozmeny[] = [
     nezo: DialogResponse.EVENT_VIEWER_EDIT_ALL, mentve: true},
 ];
 
-describe('#ISSUE: a „Másolás" új misét hoz létre, a korábban megnyitott mise érintetlen', () => {
+describe('#1032: a „Másolás" új misét hoz létre, a korábban megnyitott mise érintetlen', () => {
 
   let fixture: ComponentFixture<ChurchCalendarComponent>;
   let component: ChurchCalendarComponent;
