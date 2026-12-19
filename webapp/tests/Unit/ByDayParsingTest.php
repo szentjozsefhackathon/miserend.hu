@@ -20,49 +20,58 @@ class ByDayParsingTest extends TestCase
     public function testPlainWeekdayList(): void
     {
         self::assertSame(
-            ['byweekday' => ['SU', 'MO'], 'bysetpos' => null],
+            [['nap' => 'SU', 'sorszam' => null], ['nap' => 'MO', 'sorszam' => null]],
             self::parse('SU,MO')
         );
     }
 
     public function testSingleWeekday(): void
     {
-        self::assertSame(['byweekday' => ['FR'], 'bysetpos' => null], self::parse('FR'));
+        self::assertSame([['nap' => 'FR', 'sorszam' => null]], self::parse('FR'));
     }
 
     /** A jegyben szereplő eset: minden hónap 2. vasárnapja. */
-    public function testOrdinalWeekdayYieldsAnArray(): void
+    public function testOrdinalWeekday(): void
     {
-        $eredmeny = self::parse('2SU');
-
-        self::assertIsArray($eredmeny['byweekday'], 'a byweekday MINDIG tömb — ezen hasalt el az import');
-        self::assertSame(['SU'], $eredmeny['byweekday']);
-        self::assertSame(2, $eredmeny['bysetpos']);
+        self::assertSame([['nap' => 'SU', 'sorszam' => 2]], self::parse('2SU'));
     }
 
     public function testNegativeOrdinal(): void
     {
-        self::assertSame(['byweekday' => ['FR'], 'bysetpos' => -1], self::parse('-1FR'));
+        self::assertSame([['nap' => 'FR', 'sorszam' => -1]], self::parse('-1FR'));
     }
 
     public function testExplicitPlusSign(): void
     {
-        self::assertSame(['byweekday' => ['WE'], 'bysetpos' => 3], self::parse('+3WE'));
+        self::assertSame([['nap' => 'WE', 'sorszam' => 3]], self::parse('+3WE'));
     }
 
     /** Több nap AZONOS sorszámmal: a napok egyike sem veszhet el. */
     public function testSameOrdinalOnSeveralWeekdaysKeepsEveryDay(): void
     {
-        $eredmeny = self::parse('2SU,2MO');
-
-        self::assertSame(['SU', 'MO'], $eredmeny['byweekday'], 'a régi minta a vasárnapot elnyelte');
-        self::assertSame(2, $eredmeny['bysetpos']);
+        self::assertSame(
+            [['nap' => 'SU', 'sorszam' => 2], ['nap' => 'MO', 'sorszam' => 2]],
+            self::parse('2SU,2MO'),
+            'a régi minta a vasárnapot elnyelte'
+        );
     }
 
-    /** Különböző sorszámokat nem tudunk egyetlen bysetpos-ra leképezni — inkább kihagyjuk. */
-    public function testDifferentOrdinalsAreRejected(): void
+    /**
+     * #ISSUE: a különböző sorszám (1. és 3. vasárnap) is megmarad, elemenként. Eddig
+     * elutasítottuk, mert egyetlen bysetpos-ra nem fér rá; a normalizeRRule() most
+     * sorszámonként külön szabályra bontja.
+     */
+    public function testDifferentOrdinalsAreKeptPerItem(): void
     {
-        self::assertNull(self::parse('1SU,3SU'));
+        self::assertSame(
+            [['nap' => 'SU', 'sorszam' => 1], ['nap' => 'SU', 'sorszam' => 3]],
+            self::parse('1SU,3SU')
+        );
+    }
+
+    public function testRepeatedItemIsKeptOnce(): void
+    {
+        self::assertSame([['nap' => 'FR', 'sorszam' => 1]], self::parse('1FR,1FR'));
     }
 
     public function testGarbageIsRejected(): void
@@ -76,7 +85,7 @@ class ByDayParsingTest extends TestCase
 
     public function testLowercaseIsAccepted(): void
     {
-        self::assertSame(['byweekday' => ['SU'], 'bysetpos' => 2], self::parse('2su'));
+        self::assertSame([['nap' => 'SU', 'sorszam' => 2]], self::parse('2su'));
     }
 
     /* ---------- a SimpleRRule oldala ---------- */
