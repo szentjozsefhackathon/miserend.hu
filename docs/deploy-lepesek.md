@@ -131,6 +131,19 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 1 -> még nem futott le
 ```
 
+### `285-gyontatas-kezi-kapcsolas.sql`
+
+Három NULL-ozható oszlop a `confessions`-re (`until`, `user_id`, `confessor`): a mobilapp
+kézi gyóntatás-kapcsolása (#285). Csak hozzáad. **A kód előtt fusson** — a templomoldal
+gyóntatás-szakaszai az `until`-t is lekérdezik, nélküle elszállnak.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='confessions' AND COLUMN_NAME='until';
+-- 0 -> még kell
+```
+
 ---
 
 ## Nem SQL, de deploy után kell
