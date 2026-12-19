@@ -76,6 +76,10 @@ class CronWindowScheduleTest extends TestCase {
         DB::table('crons')->update(['deadline_at' => '2027-06-01 00:00:00']);
         $job = $this->job('tesztSzentsegimadas', '1 day', '2am', '5am', '2026-12-19 04:52:00');
 
+        // Nyitott ablak, de még nincs itt a határidő. A valódi óra már túl van rajta,
+        // tehát ez bukik el, ha a nextDue() a megadott idő helyett a valódit nézi.
+        $this->assertNull(\Eloquent\Cron::nextDue(strtotime('2026-12-19 04:50:00')), 'a határidő előtt nem esedékes');
+
         foreach (['2026-12-19 05:00:00', '2026-12-19 14:00:00', '2026-12-20 01:55:00'] as $mikor) {
             $this->assertNull(\Eloquent\Cron::nextDue(strtotime($mikor)), "zárt ablak: $mikor");
         }
