@@ -126,6 +126,14 @@ export class MassUtil {
         if (mass.rrule!.until) {
           calEvent.rrule!.until = period.endDate;
         }
+        // #979: az éves szabály napja az időszak kezdőnapja, a hét napját és a bysetpos-t a
+        // szerver (SimpleRRule) nem nézi. A januári átállás az újévi misékre a 2026-os napot is
+        // elmentette (`byweekday: ['TH']`), az rrule.js pedig ezt szűrőnek veszi: a mise csak
+        // abban az évben látszott, amikor jan. 1. csütörtök.
+        if (calEvent.rrule!.freq === 'yearly') {
+          delete calEvent.rrule!.byweekday;
+          delete calEvent.rrule!.bysetpos;
+        }
           calEvents.push(calEvent);
       });
     
