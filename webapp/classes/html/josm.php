@@ -17,6 +17,18 @@ class Josm extends Html {
     public function __construct($path) {
 
         if (\Request::Boolean('update')) {
+            // A frissítés a cron OSM-szinkronját futtatja: eldobja a cache-t, globális
+            // Overpass-lekérdezést indít, és ötezer templom OSM-adatát írja át, időablak és
+            // zár nélkül. Eddig a /josm?update=1 ezt bárkinek elindította. Ugyanaz az őr,
+            // mint a cron-oldalon, és még a lekérdezés előtt áll.
+            global $user;
+            if (!\Html\Cron::mayRun(static::sapi(), $user)) {
+                if (!headers_sent()) {
+                    http_response_code(403);
+                }
+                throw new \Exception('Az OSM-szinkron webes indításához miserend jogú bejelentkezés kell.');
+            }
+
             set_time_limit('300');
 
             // Szeretnénk, ha may a syncUrlMiserendFromOSM() a legfrissebb változatot töltené le
@@ -205,6 +217,11 @@ class Josm extends Html {
        
    } 
    
+    /** A futtató környezet. Külön metódus, hogy a teszt webes kérést is mérhessen. */
+    protected static function sapi(): string {
+        return PHP_SAPI;
+    }
+
                      
 }
 

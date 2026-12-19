@@ -4,7 +4,7 @@
 {% set pageTitle = "OSM | Miserend" %}
                  
 {% block content %}{{ content|raw }}
-<span class="small">Ekkor futott utoljára a <a href="?update=true">{{ cron.class }}::{{ cron.function }}</a>: {{ cron.lastsuccess_at }}.</span><br/><br/>
+<span class="small">Ekkor futott utoljára a {% if user.isadmin %}<a href="?update=true">{{ cron.class }}::{{ cron.function }}</a>{% else %}{{ cron.class }}::{{ cron.function }}{% endif %}: {{ cron.lastsuccess_at }}.</span><br/><br/>
 
 <span class"alap">Az Open Street Map térkép-adatbázisban {{ countOsmData }} elemet találtunk, aminek van 
       <i>url:miserend</i> címkéje.
