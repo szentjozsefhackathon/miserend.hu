@@ -29,7 +29,25 @@ class MassApiAttributesFromIndexTest extends TestCase {
             'tipusok' => ['SILENT'],
             'megjegyzes' => 'Mária-kápolnában',
             'hossz_perc' => 0,
+            'kategoria' => 'MASS',
         ], \Eloquent\CalMass::apiAttributesFromIndex($doc));
+    }
+
+    /**
+     * #938: a kategória elsősorban az indexelt mező, hogy a válasz azt mondja, amire a
+     * kategóriaszűrő illeszkedett. Ha a dokumentumban nincs, a címből jön.
+     */
+    public function testTheCategoryComesFromTheIndexFirstThenFromTheTitle(): void {
+        $kategoria = static fn(array $doc): ?string
+            => \Eloquent\CalMass::apiAttributesFromIndex((object) $doc)['kategoria'];
+
+        self::assertSame('ADORATION', $kategoria(['title' => 'Szentségimádás']));
+        self::assertSame('ADORATION', $kategoria(['title' => 'Csendes szentségimádás a kápolnában']));
+        self::assertSame('CONFESSION', $kategoria(['title' => 'MASS_TITLE.CONFESSION']));
+        self::assertSame('ADORATION', $kategoria(['title' => 'Esti alkalom', 'category' => 'ADORATION']));
+        self::assertSame('MASS', $kategoria(['title' => 'Szentmise', 'category' => '']));
+        // Felismeretlen cím: nincs kategória, nem 'OTHER' (#157).
+        self::assertNull($kategoria(['title' => 'Képviselőtestületi ülés']));
     }
 
     /**
@@ -53,6 +71,7 @@ class MassApiAttributesFromIndexTest extends TestCase {
             'tipusok' => [],
             'megjegyzes' => '',
             'hossz_perc' => 0,
+            'kategoria' => null,
         ], \Eloquent\CalMass::apiAttributesFromIndex((object) []));
 
         self::assertSame([
@@ -61,8 +80,10 @@ class MassApiAttributesFromIndexTest extends TestCase {
             'tipusok' => [],
             'megjegyzes' => '',
             'hossz_perc' => 0,
+            'kategoria' => null,
         ], \Eloquent\CalMass::apiAttributesFromIndex((object) [
             'rite' => null, 'lang' => null, 'types' => null, 'comment' => null, 'duration_minutes' => null,
+            'title' => null, 'category' => null,
         ]));
     }
 

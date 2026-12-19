@@ -91,4 +91,64 @@ class SearchCategoriesFilterTest extends TestCase {
             self::assertContains($hit->_source->title, $expected);
         }
     }
+
+    /* ---------- #938: a már folyó alkalom ---------- */
+
+    /** Egy szentségimádás az indexből, a hosszára tett feltétellel. Null, ha nincs ilyen. */
+    private function egySzentsegimadas(array $hossz): ?object {
+        $elastic = new \ExternalApi\ElasticsearchApi();
+        $elastic->buildQuery('mass_index/_search', json_encode([
+            'size' => 1,
+            '_source' => ['includes' => ['mass_id', 'start_date', 'duration_minutes']],
+            'query' => ['bool' => ['must' => [
+                (new \MassDefinitions())->categoryQueryClause(['ADORATION']),
+                ['range' => ['duration_minutes' => $hossz]],
+            ]]],
+            'sort' => [['start_date' => ['order' => 'desc']]],
+        ]));
+        $elastic->run();
+
+        return $elastic->jsonData->hits->hits[0]->_source ?? null;
+    }
+
+    /** Hányszor találja meg ezt a misét az egyperces ablak, ami a kezdése után egy perccel nyílik? */
+    private function egyPerccelUtana(object $alkalom, bool $atfedo): int {
+        $kezdes = \Carbon\Carbon::parse($alkalom->start_date)->setTimezone('UTC');
+
+        $search = new \Search('masses');
+        $search->timezone = 'UTC';
+        $search->addMust(['term' => ['mass_id' => (int) $alkalom->mass_id]]);
+        $tol = $kezdes->copy()->addMinute()->format('Y-m-d\TH:i:s');
+        $ig = $kezdes->copy()->addMinutes(2)->format('Y-m-d\TH:i:s');
+        if ($atfedo) {
+            $search->timeRangeOverlapping($tol, $ig);
+        } else {
+            $search->timeRange($tol, $ig);
+        }
+        $search->getResults(0, 5);
+
+        self::assertFalse($search->searchFailed, 'az Elasticsearch elutasította a lekérdezést');
+        return (int) $search->total;
+    }
+
+    /** A 19 és 22 óra közötti szentségimádás 20 órakor: a kezdés szerint nem, átfedéssel igen. */
+    public function testAnOngoingAdorationIsFoundOnlyWithTheOverlap(): void {
+        $alkalom = $this->egySzentsegimadas(['gte' => 10]);
+        if ($alkalom === null) {
+            $this->markTestSkipped('Ebben az adatbázisban nincs megadott hosszú szentségimádás.');
+        }
+
+        self::assertSame(0, $this->egyPerccelUtana($alkalom, false));
+        self::assertSame(1, $this->egyPerccelUtana($alkalom, true));
+    }
+
+    /** Megadott hossz nélkül nem tudjuk, mikor ér véget: ott a kezdés dönt, átfedéssel is. */
+    public function testWithoutADurationTheStartStillDecides(): void {
+        $alkalom = $this->egySzentsegimadas(['lte' => 0]);
+        if ($alkalom === null) {
+            $this->markTestSkipped('Ebben az adatbázisban nincs hossz nélküli szentségimádás.');
+        }
+
+        self::assertSame(0, $this->egyPerccelUtana($alkalom, true));
+    }
 }

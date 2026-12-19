@@ -203,11 +203,18 @@
                     {% if rowCounter % 2 == 1 %}{% set rowClasses = rowClasses|merge(['table-light']) %}{% endif %}
                     {% if daysAgo is not null and daysAgo >= 1825 %}{% set rowClasses = rowClasses|merge(['mass-row--stale']) %}{% endif %}
                     <tr class="mass-result-row{% if rowClasses|length %} {{ rowClasses|join(' ') }}{% endif %}" data-church-id="{{ church.id }}">
+                        {% set massTime = "%02d:%02d"|format((result.start_minutes / 60)|round(0, 'floor'), (result.start_minutes % 60)) %}
+                        {# #938: ha az alkalom hossza ismert, a vége is látszik. A szentségimádás órákig
+                           tart, és a már folyó alkalmat csak a vége alapján lehet értelmezni. #}
+                        {% if result.duration_minutes|default(0) > 0 %}
+                            {% set endMinutes = (result.start_minutes + result.duration_minutes) % 1440 %}
+                            {% set massTime = massTime ~ '–' ~ "%02d:%02d"|format((endMinutes / 60)|round(0, 'floor'), (endMinutes % 60)) %}
+                        {% endif %}
                         <td class="align-middle">
                             {% if nearbyOrigin %}
-                                <span class="nearby-list-time">{{ "%02d:%02d"|format((result.start_minutes / 60)|round(0, 'floor'), (result.start_minutes % 60)) }}</span>
+                                <span class="nearby-list-time">{{ massTime }}</span>
                             {% else %}
-                                <span class="badge badge-primary">{{ "%02d:%02d"|format((result.start_minutes / 60)|round(0, 'floor'), (result.start_minutes % 60)) }}</span>
+                                <span class="badge badge-primary">{{ massTime }}</span>
                             {% endif %}
                         </td>
 
@@ -271,12 +278,20 @@
             </table>
         {% else %}
             {# #608: a szűk időablak (pl. „következő két óra") gyakran üres — ne néma üres oldal fogadjon. #}
+            {# #938: a szöveg a keresett eseményfajtát nevezi meg; kategória nélkül és misére a régi marad. #}
+            {% set eventNouns = {
+                'ADORATION': ['szentségimádás', 'szentségimádásai'],
+                'CONFESSION': ['gyóntatás', 'gyóntatásai'],
+                'OTHER': ['imaalkalom', 'imaalkalmai'],
+                'EVENT': ['esemény', 'eseményei']
+            } %}
+            {% set eventNoun = eventNouns[searchedCategory] ?? ['mise', 'miséi'] %}
             <div class="mass-empty-state">
                 {% if nearbyOrigin %}
-                    <p class="mass-empty-state-title">A megadott {{ nearbyRadius }} km-es körben ebben az időszakban nincs mise.</p>
+                    <p class="mass-empty-state-title">A megadott {{ nearbyRadius }} km-es körben ebben az időszakban nincs {{ eventNoun[0] }}.</p>
                     {% if nearbyNextMass %}
                         <p>
-                            A legközelebbi mise a közelben:
+                            A legközelebbi {{ eventNoun[0] }} a közelben:
                             <a href="/templom/{{ nearbyNextMass.church_id }}"><strong>{{ nearbyNextMass.church_name }}</strong></a>
                             {% if nearbyNextMass.church_city %}({{ nearbyNextMass.church_city }}){% endif %}
                             — <strong>{{ nearbyNextMass.start_date|miserend_date }}</strong>
@@ -285,10 +300,10 @@
                             {%- endif -%}
                         </p>
                         <a class="btn btn-sm btn-primary" href="{{ nearbyLookaheadUrl }}">
-                            A következő {{ nearbyLookaheadDays }} nap miséi itt ({{ nearbyNextMass.total }} találat)
+                            A következő {{ nearbyLookaheadDays }} nap {{ eventNoun[1] }} itt ({{ nearbyNextMass.total }} találat)
                         </a>
                     {% else %}
-                        <p>A következő {{ nearbyLookaheadDays }} napban sincs mise ebben a körben. Próbáld nagyobb sugárral:</p>
+                        <p>A következő {{ nearbyLookaheadDays }} napban sincs {{ eventNoun[0] }} ebben a körben. Próbáld nagyobb sugárral:</p>
                         <p class="mass-empty-state-actions">
                             {% for radius, url in nearbyWiderRadiusUrls %}
                                 <a class="btn btn-sm btn-outline-primary" href="{{ url }}">{{ radius }} km</a>

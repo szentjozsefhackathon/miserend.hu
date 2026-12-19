@@ -147,10 +147,10 @@ class CalMass extends CalModel
      * `church` adta ki ezeket, a `nearbymasses` eldobta őket, pedig a keresés már
      * betöltötte. Egy helyen áll elő, hogy a két végpont ugyanazt a mezőt ugyanúgy adja.
      *
-     * Tiszta függvény: se adatbázis, se Elasticsearch, a dokumentum már a hívónál van.
+     * Se adatbázis, se Elasticsearch: a dokumentum már a hívónál van.
      *
      * @param  object $doc a Search::getResults() egy eleme (a dokumentum `_source`-a)
-     * @return array{ritus: string, nyelvek: string[], tipusok: string[], megjegyzes: string, hossz_perc: int}
+     * @return array{ritus: string, nyelvek: string[], tipusok: string[], megjegyzes: string, hossz_perc: int, kategoria: ?string}
      */
     public static function apiAttributesFromIndex(object $doc): array {
         // #334 előtt sztringként indexeltünk ("sk,la"), azóta listaként: mindkettő előfordul.
@@ -163,7 +163,29 @@ class CalMass extends CalModel
             'tipusok'    => array_values((array) ($doc->types ?? [])),
             'megjegyzes' => (string) ($doc->comment ?? ''),
             'hossz_perc' => (int) ($doc->duration_minutes ?? 0),
+            // #938: az alkalom fajtája, hogy a kliensnek ne kelljen a címfelismerőt újraírnia.
+            'kategoria'  => self::categoryFromIndex($doc),
         ];
+    }
+
+    /**
+     * #938: MASS, ADORATION, CONFESSION vagy OTHER; null, ha a címből nem ismerhető fel.
+     *
+     * Elsősorban az indexelt `category` (#157), hogy a válasz azt mondja, amire a
+     * kategóriaszűrő illeszkedett. Ha a dokumentumban nincs (a #157 előtt épült index),
+     * a címből számoljuk, ugyanazzal a felismerővel, amelyik az indexeléskor is fut.
+     */
+    private static function categoryFromIndex(object $doc): ?string {
+        $indexelt = $doc->category ?? null;
+        if (is_string($indexelt) && $indexelt !== '') {
+            return $indexelt;
+        }
+
+        // A MassDefinitions fájlból olvas: kérésenként egyszer elég.
+        static $definitions = null;
+        $definitions ??= new \MassDefinitions();
+
+        return $definitions->categoryForTitle((string) ($doc->title ?? ''));
     }
 
     /*
