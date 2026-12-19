@@ -47,11 +47,20 @@ jobs:
     # Az egész job felső korlátja; a sikeres futás ma ~5 perc.
     timeout-minutes: 30
     # Only run if workflow_run was successful or if triggered by other events
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    #
+    # `workflow_run`-ra csak a saját image-build után: tag-push vagy kézi indítás. Ezeket
+    # csak írásjoggal lehet kiváltani. Forkból nyitott PR átírhatja az app-release.yaml
+    # triggerét (pl. `pull_request`-re), és ha az a futás sikeres, ez a job a master
+    # kontextusában indulna, a PR ágnevével.
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event)) }}
 
     steps:
       - name: Determine ref and tag
         id: tag
+        # Az ágnevet a kiváltó futás indítója adja: környezeti változóból olvasom, nem
+        # illesztem a szkriptbe, ahol az ágnévbe írt parancs lefutna.
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "REF=${{ github.ref }}" >> "$GITHUB_OUTPUT"
@@ -59,7 +68,11 @@ jobs:
           elif [ "${{ github.event_name }}" = "workflow_run" ]; then
             # Use the exact commit and tag from the workflow_run event
             echo "REF=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
-            echo "TAG=${{ github.event.workflow_run.head_branch }}" >> "$GITHUB_OUTPUT"
+            # A Docker-tagben tiltott jelek (pl. perjel) helyén kötőjel, legfeljebb 128 jel.
+            # Egyeznie kell az app-release.yaml tagjával, különben a teszt nem találja az
+            # image-et.
+            TAG="${HEAD_BRANCH//[^A-Za-z0-9_.-]/-}"
+            echo "TAG=${TAG:0:128}" >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = "pull_request" ]; then
             # A refs/pull/<id>/merge ref eltűnik, amint a PR-t merge-ölik vagy lezárják.
             # A head commit továbbra is elérhető, ezért a már sorban álló futás is
