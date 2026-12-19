@@ -215,29 +215,7 @@ class ExternalCalendarImporterTest extends TestCase
         $this->assertSame('2026-12-24T00:59:00', $mass->rrule['until']);
     }
 
-    public function testCronReportsFailedCalendarInsteadOfMarkingTheRunSuccessful(): void
-    {
-        $calendar = Eloquent\ExternalCalendar::create([
-            'church_id' => 1,
-            'name' => 'Hibás tesztnaptár',
-            'url' => 'https://calendar.example.test/masses.ics',
-            'active' => 1,
-        ]);
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Church #1');
-
-        try {
-            ExternalCalendarImporter::importAllExternalCalendars(
-                static function (): void {
-                    throw new RuntimeException('A külső naptár nem érhető el.');
-                }
-            );
-        } finally {
-            $calendar->refresh();
-            $this->assertNull($calendar->last_import_at);
-        }
-    }
+    // #959: a cron hibakezelésének tesztjei az ExternalCalendarImportFailureTest-ben vannak.
 
     /**
      * #157: az azonos URL-t visszakapcsoljuk, nem hozunk létre másodpéldányt.
