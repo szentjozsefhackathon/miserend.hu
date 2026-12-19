@@ -16,7 +16,12 @@
 	<i class='{{ ICONS_CHURCH_OSM }}' style='font-size:medium'  	title='OSM adatok szerkesztése'></i></a>
 <a href='/templom/{{ church.id }}/editschedule' >
 	<i class='{{ ICONS_MASSSCHEDULE }} ' style='font-size:medium' 	title='Miserend szerkesztése'></i></a>
+{# #946: jóváhagyásra váró képnél kiemelve. #}
 <a href='/templom/{{ church.id }}/editphotos'>
+	{% if church.hasPendingPhotos %}
+	<i class='{{ ICONS_CHURCH_PHOTOS }} text-warning' style='font-size:medium' 	title='Fényképek szerkesztése — jóváhagyásra váró kép van'></i></a>	
+	{% else %}
 	<i class='{{ ICONS_CHURCH_PHOTOS }}' style='font-size:medium' 	title='Fényképek szerkesztése'></i></a>	
+	{% endif %}
 <a href="/templom/{{ church.id }}">
 	<i class="{{ ICONS_CHURCH_SEE }}" style='font-size:medium' 		title="Ugrás a templom oldalára"></i></a>	
