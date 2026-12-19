@@ -10,10 +10,10 @@ use Illuminate\Database\Capsule\Manager as DB;
  * A `generateMassPeriodInstancesForYears()` az évhatáron átnyúló példányt (Téli
  * időszámítás: 10-25 – 03-28) két darabban adja ki, és a jan. 1-jei darab elölről
  * kezdte a számolást. A fejlesztői adatban a 98098-as egyszeri mise (40-es templom,
- * `{"freq": "daily", "count": 1}`) így 2026. jan. 1-jén és 2027. jan. 1-jén is
- * megjelent a keresésben, az API-ban, az sqlite-exportban és az iCal-ban. A naptárban
- * nem: a `MassUtil.createCalendarEvent()` a példány első napjától számol, és az
- * évhatáron nem vág.
+ * `{"freq": "daily", "count": 1}`) így 2026. és 2027. jan. 1-jére is alkalmat kapott a
+ * keresésben, az API-ban, az sqlite-exportban, az iCal-ban és a nyomtatható
+ * miserendben. A naptárban nem: a `MassUtil.createCalendarEvent()` a példány első
+ * napjától számol, és az évhatáron nem vág.
  *
  * A várt alkalmak tehát a naptáréi: a darabszám a példány első napjától fogy.
  *
@@ -165,6 +165,43 @@ final class CountRuleYearSplitTest extends TestCase {
             ['2026-12-31']);
 
         self::assertSame(['2026-12-30 18:00', '2027-01-01 18:00'], $this->alkalmak($mise));
+    }
+
+    /**
+     * Az éjféli alkalom pont a jan. 1-jei darab kezdetére esik, tehát az évhatár előtt
+     * még nem fogyott el: karácsonyi időben péntek éjfél, két alkalom, dec. 25. és jan. 1.
+     */
+    public function testAJanuar1EjfeliAlkalomAJanuariDarabbaTartozik(): void {
+        $periodId = $this->idoszak('TESZT karácsony', [['2026-12-24', '2027-01-06']]);
+        $mise = $this->mise($periodId,
+            ['freq' => 'weekly', 'count' => 2, 'byweekday' => ['FR'], 'dtstart' => '2026-12-25T00:00:00']);
+
+        self::assertSame(['2026-12-25 00:00', '2027-01-01 00:00'], $this->alkalmak($mise));
+    }
+
+    /**
+     * Amit a SimpleRRule nem tud kibontani, az a tárolt darabszámmal megy tovább, mint a
+     * javítás előtt. A generálás nem állhat meg miatta: az sqlite-export egy kivételtől
+     * egészében leállna, minden templommal együtt.
+     */
+    public function testAKiNemBonthatoSzabalyNemAllitjaMegAGeneralast(): void {
+        $mise = $this->mise($this->telPeriodId,
+            ['freq' => 'hourly', 'count' => 2, 'dtstart' => '2026-10-25T08:00:00']);
+
+        // A szándékos hibasor ne a teszt kimenetébe menjen.
+        $fajl = tempnam(sys_get_temp_dir(), 'naplo');
+        $naplo = ini_set('error_log', $fajl);
+        try {
+            $peldanyok = $this->peldanyok($mise);
+            $sorok = (string) file_get_contents($fajl);
+        } finally {
+            ini_set('error_log', (string) $naplo);
+            unlink($fajl);
+        }
+
+        self::assertSame(['2026-01-01', '2026-10-25', '2027-01-01'], array_column($peldanyok, 'start_date'));
+        self::assertSame([2, 2, 2], array_map(fn($p) => $p['rrule']['count'], $peldanyok));
+        self::assertStringContainsString('[miserend] A(z) 1. mise darabszámát', $sorok);
     }
 
     /** A darabszám nélküli szabály jan. 1-jei darabja változatlanul megmarad. */

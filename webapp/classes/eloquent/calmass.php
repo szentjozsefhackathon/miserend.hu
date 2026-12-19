@@ -555,7 +555,8 @@ class CalMass extends CalModel
                      * Itt az évhatáron átnyúló példány (Téli időszámítás: 10-25 – 03-28) két
                      * darabban készül, és a jan. 1-jei darab elölről kezdte a számolást. Az
                      * egyszeri (`count: 1`) mise így jan. 1-jén is megjelent a keresésben, az
-                     * API-ban, az sqlite-exportban és az iCal-ban, a naptárban nem.
+                     * API-ban, az sqlite-exportban, az iCal-ban és a nyomtatható miserendben,
+                     * a naptárban nem.
                      *
                      * A későbbi darab csak azt kapja, ami a korábbiakból megmaradt. Ha semmi,
                      * ki sem kerül.
@@ -564,7 +565,7 @@ class CalMass extends CalModel
                         $rrule['count'] = $count;
                         if ($start->gt($periodStart)) {
                             $megmaradt = self::countLeftAfter(
-                                $rrule, $periodStart->copy()->setTime($hh, $mm, $ss), $start
+                                $rrule, $periodStart->copy()->setTime($hh, $mm, $ss), $start, $mass->id
                             );
                             if ($megmaradt < 1) {
                                 continue;
@@ -983,21 +984,34 @@ class CalMass extends CalModel
     /**
      * #981: a darabszámos szabályból mennyi jut az időszak-példány egy későbbi darabjára?
      *
-     * A szabályt a példány első napjától a darab kezdetéig bontom ki, a kivett napok
-     * nélkül: az RFC 5545 szerint a kivett alkalom is fogy a COUNT-ból, és a `SimpleRRule`
-     * meg a naptár rrule.js-e is így számol.
+     * A szabályt a példány első napjától a darab kezdete előttig bontom ki: a darab
+     * kezdetére eső (éjféli) alkalom már a darabé. A kivett napokat is beszámolom (az
+     * `exdate`-et elhagyom), mert az RFC 5545 szerint a kivett alkalom is fogy a
+     * COUNT-ból, és a `SimpleRRule` meg a naptár rrule.js-e is így számol.
      *
-     * @param array  $rrule         a darab szabálya, a tárolt `count`-tal
-     * @param Carbon $periodDtStart a példány első napja, a mise idejével
-     * @param Carbon $chunkStart    a darab kezdete
+     * Amit a `SimpleRRule` nem tud kibontani (pl. `FREQ=HOURLY`, `BYSETPOS=-2`), annál a
+     * darab a tárolt darabszámot kapja, mint a #981 előtt. Ezen a keresőindex, az iCal és a
+     * nyomtatható miserend eddig is elhasalt (maguk bontják ki a szabályt), az
+     * sqlite-export viszont egy kivételtől egészében leállna.
+     *
+     * @param array      $rrule         a darab szabálya, a tárolt `count`-tal
+     * @param Carbon     $periodDtStart a példány első napja, a mise idejével
+     * @param Carbon     $chunkStart    a darab kezdete
+     * @param int|string $massId        csak a naplóhoz
      */
-    private static function countLeftAfter(array $rrule, Carbon $periodDtStart, Carbon $chunkStart): int
+    private static function countLeftAfter(array $rrule, Carbon $periodDtStart, Carbon $chunkStart, $massId): int
     {
         unset($rrule['exdate']);
         $rrule['dtstart'] = $periodDtStart->toIso8601String();
         $rrule['until'] = $chunkStart->copy()->subSecond()->toIso8601String();
 
-        $elfogyott = count((new \SimpleRRule($rrule))->getOccurrences());
+        try {
+            $elfogyott = count((new \SimpleRRule($rrule))->getOccurrences());
+        } catch (\Throwable $e) {
+            error_log("[miserend] A(z) {$massId}. mise darabszámát nem tudom az évhatárhoz igazítani, "
+                . "a teljes darabszámmal megy tovább: " . $e->getMessage());
+            return (int) $rrule['count'];
+        }
 
         return max(0, (int) $rrule['count'] - $elfogyott);
     }
