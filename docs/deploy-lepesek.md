@@ -29,8 +29,9 @@ gyökeréből:
 `docker compose --env-file .env -f docker/compose.yml exec miserend php index.php q=cron cron_init=1`.
 A deploy ugyanezt hívja, a `.env` betöltése után. A `--env-file .env` ezért kell: abból
 jön a projektnév (`PROJECT`), nélküle a compose a `miserend` projektet keresi.
-Böngészőből (`/index.php?q=cron&cron_init=1`, és ugyanígy a /health cron-linkjei) csak
-`miserend` jogú belépéssel megy, másnak 403.
+Böngészőből a /health „Időzített feladatok” gombjai indítanak futást (a szinkront is
+lefuttatják), csak `miserend` jogú belépéssel. A gomb CSRF-tokenes POST-ot küld; a cron-cím
+közvetlen megnyitása (GET, például `/index.php?q=cron&cron_init=1`) 403-at ad.
 
 ---
 
@@ -193,12 +194,13 @@ nem migráció.
 Ezekhez **nincs teendő**: a `reindexMissingMasses` és — a #826 óta — a
 `reindexChurchesWithoutLocation` cron magától pótolja a kimaradt dokumentumokat.
 
-Teljes újraépítés csak akkor kell, ha a **mapping** változik:
+Teljes újraépítés csak akkor kell, ha a **mapping** változik. Indítása a `/health`
+„Időzített feladatok” táblájából, a sor nevére kattintva:
 
-```
-/index.php?q=cron&cron_id=38   # templomok
-/index.php?q=cron&cron_id=39   # misék — 30+ perc, 500e+ esemény
-```
+- `\ExternalApi\ElasticsearchApi::updateChurches()` — templomok
+- `\ExternalApi\ElasticsearchApi::updateMasses()` — misék, 30+ perc, 500e+ esemény
+
+A `cron_id` környezetenként más: élesben a 39-es a szentségimádás-cron, nem a misék.
 
 Vigyázat: a „templomok `location` nélkül" szám **nem** feltétlenül újraindexelést kíván.
 Akinek nincs koordinátája az adatbázisban, azon az újraindexelés nem segít — a /health
