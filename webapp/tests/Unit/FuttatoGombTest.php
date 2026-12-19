@@ -73,6 +73,8 @@ final class FuttatoGombTest extends TestCase {
         $token = \Csrf::token();
         $this->assertStringContainsString('value="' . $token . '"', $lap);
         $this->assertSame(3, substr_count($lap, 'form="cron-futtato"'), 'Az „egyben itt”, a sáv és a táblázat gombja.');
+        // Horgony a sorhoz: a lap más részei ide linkelhetnek (#cron-<id>), GET-tel futtatni nem lehet.
+        $this->assertStringContainsString('<tr id="cron-7">', $lap);
         $this->assertStringNotContainsString($token, $level);
         $this->assertStringNotContainsString('<form', $level);
         $this->assertStringContainsString('OSM::checkBoundaries()', $level);

@@ -72,7 +72,9 @@
 			<th>lastsuccess_at</th>
 		</tr>
 		{% for cron in cronjobs %}
-			<tr>
+			{# Horgony: a lap más részei (pl. a határ-sor) ide, a futtató gomb mellé linkelhetnek.
+			   GET-linkkel futtatni nem lehet. #}
+			<tr id="cron-{{ cron.id }}">
 				<td>{{ cron.id }}</td>
 				<td>{% if cronFuttathat %}{{ futtatas.cronGomb(cron.class ~ '::' ~ cron.function ~ '()', cron.id, 'cron-futtato') }}{% else %}{{ cron.class }}::{{ cron.function }}(){% endif %}</td>
 				<td>{{ cron.frequency }} {% if cron.from %}({{ cron.from }} - {{ cron.until }}){% endif %}</td>
