@@ -4,7 +4,7 @@
 --     'celebrant'"), amint egy szerkesztő kitölti az új mezőt.
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/921-mise-celebrans.sql
 --
 -- Csak hozzáad: egy új, NULL-ozható oszlop. Meglévő sorhoz nem nyúl, újrafuttatható.
