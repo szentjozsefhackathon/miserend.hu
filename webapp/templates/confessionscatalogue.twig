@@ -35,7 +35,7 @@
 			<td>
 				{% if confession.fulldata is defined and confession.fulldata is iterable %}
 					<button type="button" class="btn btn-link btn-sm toggle-json" data-key="{{ key }}">Részletek</button>
-					<pre id="json-{{ key }}" style="display:none; max-width:600px; white-space:pre-wrap; word-break:break-all;">{{ confession.fulldata|json_encode(constant('JSON_PRETTY_PRINT'))|raw }}</pre>
+					<pre id="json-{{ key }}" style="display:none; max-width:600px; white-space:pre-wrap; word-break:break-all;">{{ confession.fulldata|json_encode(constant('JSON_PRETTY_PRINT')) }}</pre>
 				{% else %}
 					{{ confession.fulldata }}
 				{% endif %}
