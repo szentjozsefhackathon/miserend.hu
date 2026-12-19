@@ -82,23 +82,28 @@ class ExternalCalendarImporter {
      * A naplóba `[miserend]` előtaggal megy (docs/logok.md), az URL-ből csak a hoszt.
      * Az adatbázisba a hiba szövege és ideje: ebből listázza a /health a hibás naptárakat.
      *
+     * A naptár URL-jét itt, a közös kijáratnál cseréljük hosztra, nem csak ott, ahol az
+     * üzenet készül: a Google privát iCal-címe titkos tokent hordoz, ez a szöveg pedig a
+     * naplóba, a cron kimenetébe és a /health-re is kimegy.
+     *
      * Célzott UPDATE, nem `$calendar->save()`: a modellen ottmaradhat egy félbemaradt
-     * módosítás (pl. a feedből vett név, amelynek a mentése épp elhasalt), azt nem
-     * írhatjuk vissza a hibával együtt. A rögzítés hibája pedig nem állíthatja meg a
-     * többi naptárat.
+     * módosítás (pl. egy név, amelynek a mentése épp elhasalt), azt nem írhatjuk vissza
+     * a hibával együtt. A rögzítés hibája pedig nem állíthatja meg a többi naptárat.
      *
      * @return string egysoros leírás: naptár, templom, hoszt, hiba
      */
     private static function recordFailure(\Eloquent\ExternalCalendar $calendar, \Throwable $e): string {
-        $leiras = sprintf('naptár #%d (templom #%d, %s): %s',
-            $calendar->id, $calendar->church_id, self::urlHost((string) $calendar->url), $e->getMessage());
+        $url = (string) $calendar->url;
+        $host = self::urlHost($url);
+        $uzenet = $url !== '' ? str_replace($url, $host, $e->getMessage()) : $e->getMessage();
+        $leiras = sprintf('naptár #%d (templom #%d, %s): %s', $calendar->id, $calendar->church_id, $host, $uzenet);
 
         echo '✗ Import failed: ' . htmlspecialchars($leiras) . "<br>\n";
         error_log('[miserend] Naptár-import hiba, ' . $leiras . ' (' . get_class($e) . ')');
 
         try {
             \Eloquent\ExternalCalendar::whereKey($calendar->id)->update([
-                'last_error' => mb_substr($e->getMessage(), 0, self::LAST_ERROR_MAX),
+                'last_error' => mb_substr($uzenet, 0, self::LAST_ERROR_MAX),
                 'last_error_at' => \Carbon\Carbon::now(),
             ]);
         } catch (\Throwable $mentes) {
@@ -226,7 +231,8 @@ class ExternalCalendarImporter {
         $icsContent = self::downloadIcsFromUrl($url);
         
         if (empty($icsContent)) {
-            throw new \Exception("Failed to download iCalendar from URL: " . substr($url, 0, 50) . "...");
+            // #959: az URL eleje is hordozhat tokent; a hoszt elég.
+            throw new \Exception("Failed to download iCalendar from " . self::urlHost((string) $url));
         }
         
         /*

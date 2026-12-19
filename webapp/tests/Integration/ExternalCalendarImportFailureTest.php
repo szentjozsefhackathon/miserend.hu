@@ -14,7 +14,9 @@ use PHPUnit\Framework\TestCase;
 final class ExternalCalendarImportFailureTest extends TestCase
 {
     private const JO_URL = 'https://naptar.example.test/jo.ics';
-    private const ROSSZ_URL = 'https://rossz.example.test/nincs-ilyen.ics';
+    /** A Google privát iCal-címének alakja: az útvonalban titkos token. */
+    private const TOKEN = 'private-TITOK959';
+    private const ROSSZ_URL = 'https://rossz.example.test/calendar/ical/x/' . self::TOKEN . '/basic.ics';
 
     private string $feedFajl;
     private string $naploFajl;
@@ -67,13 +69,18 @@ final class ExternalCalendarImportFailureTest extends TestCase
 
         $this->assertStringContainsString('1 / 2 naptár importja elhasalt', $kimenet);
 
-        // A napló a naptárat, a templomot és a hosztot is megnevezi, az URL többi részét nem.
+        // A napló a naptárat, a templomot és a hosztot is megnevezi. Az importáló a teljes
+        // URL-t teszi az üzenetbe (ahogy a letöltő a #959 előtt): a recordFailure() akkor
+        // is csak a hosztot engedi tovább, a naplóba, a /health-re és a cron kimenetébe.
         $naplo = (string) @file_get_contents($this->naploFajl);
         $this->assertStringContainsString(
-            '[miserend] Naptár-import hiba, naptár #' . $rossz->id . ' (templom #1, rossz.example.test): Download failed: HTTP 404',
+            '[miserend] Naptár-import hiba, naptár #' . $rossz->id . ' (templom #1, rossz.example.test): '
+                . 'Download failed: HTTP 404: Failed to download from rossz.example.test',
             $naplo
         );
-        $this->assertStringNotContainsString('nincs-ilyen.ics', $naplo);
+        $this->assertStringNotContainsString(self::TOKEN, $naplo);
+        $this->assertStringNotContainsString(self::TOKEN, (string) $rossz->last_error);
+        $this->assertStringNotContainsString(self::TOKEN, $kimenet);
     }
 
     public function testHaMindenNaptarElhasalAFutasHibas(): void
@@ -81,18 +88,23 @@ final class ExternalCalendarImportFailureTest extends TestCase
         $a = $this->naptar('A naptár', self::ROSSZ_URL);
         $b = $this->naptar('B naptár', 'https://masik.example.test/b.ics');
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Mind a(z) 2 aktív külső naptár importja elhasalt');
-
+        $hiba = null;
         try {
             $this->futtat($this->importalo([]));
-        } finally {
-            // A bukott futás is rögzíti a hibát, sikeres importot viszont nem jelöl.
-            foreach ([$a, $b] as $naptar) {
-                $naptar->refresh();
-                $this->assertNull($naptar->last_import_at);
-                $this->assertStringContainsString('HTTP 404', (string) $naptar->last_error);
-            }
+        } catch (RuntimeException $e) {
+            $hiba = $e;
+        }
+
+        $this->assertInstanceOf(RuntimeException::class, $hiba, 'a teljes bukás kivételt dob');
+        $this->assertStringContainsString('Mind a(z) 2 aktív külső naptár importja elhasalt', $hiba->getMessage());
+        // A cron ezt az üzenetet a kimenetre és a naplóba is kiírja: token ebben sem lehet.
+        $this->assertStringNotContainsString(self::TOKEN, $hiba->getMessage());
+
+        // A bukott futás is rögzíti a hibát, sikeres importot viszont nem jelöl.
+        foreach ([$a, $b] as $naptar) {
+            $naptar->refresh();
+            $this->assertNull($naptar->last_import_at);
+            $this->assertStringContainsString('HTTP 404', (string) $naptar->last_error);
         }
     }
 
@@ -243,7 +255,9 @@ final class ExternalCalendarImportFailureTest extends TestCase
 
     /**
      * A cron importálója hálózat nélkül: az elérhető URL-ek a helyi feedet kapják, a
-     * többi úgy hasal el, ahogy a letöltő egy 404-re.
+     * többi 404-es letöltési hibával hasal el. Az üzenetben szándékosan a TELJES URL áll
+     * (ahogy a letöltő a #959 előtt írta): így a teszt a recordFailure() szűrését
+     * ellenőrzi, nem a letöltőét.
      */
     private function importalo(array $elerheto): callable
     {
@@ -251,8 +265,7 @@ final class ExternalCalendarImportFailureTest extends TestCase
 
         return static function (Eloquent\ExternalCalendar $naptar) use ($elerheto, $fajl): void {
             if (!in_array($naptar->url, $elerheto, true)) {
-                throw new RuntimeException('Download failed: HTTP 404: Failed to download from '
-                    . parse_url($naptar->url, PHP_URL_HOST));
+                throw new RuntimeException('Download failed: HTTP 404: Failed to download from ' . $naptar->url);
             }
             ExternalCalendarImporter::replaceFromIcs(
                 (string) file_get_contents($fajl),
