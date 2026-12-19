@@ -550,13 +550,13 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         $massRRules = $this->hasMany('\Eloquent\CalMass', 'church_id')->with('period')->get()->groupBy('period_id')->toArray();
         
         $RRulesByPeriods = [];
-        $kovetkezoAlkalmak = null; // #ISSUE: csak ha kell, l. lent
+        $kovetkezoAlkalmak = null; // #1039: csak ha kell, l. lent
         foreach($massRRules as $periodId => $massRules) {
             $RRulesByPeriods[$periodId] = $massRules[0]['period'];
             $RRulesByPeriods[$periodId]['massrules'] = [];
             foreach($massRules as $k => $massRule) {
                 if(!empty($massRule['rrule'])) {
-                    // #ISSUE: értelmezhetetlen kezdetű misét (pl. `TNaN:NaN:NaN`, #1010)
+                    // #1039: értelmezhetetlen kezdetű misét (pl. `TNaN:NaN:NaN`, #1010)
                     // kihagyok, ahogy a generátor is. Eddig a kivétel az egész
                     // service_times exportot vitte: minden templom helyett hibaüzenet ment ki.
                     try {
@@ -584,7 +584,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
                      */
                     $kezdet = $rrule->representativeStart();
                     /*
-                     * #ISSUE: a dátumhoz kötött szabálynál (éves, vagy hét-nap nélküli) a
+                     * #1039: a dátumhoz kötött szabálynál (éves, vagy hét-nap nélküli) a
                      * szabályból számolt nap rossz: évről évre más napra esik, időszakban
                      * a szerver az időszak napjára teszi, az éves `bymonth`/`bymonthday`-t
                      * a `representativeStart()` nem nézi, az éves hét-napot a szerver nem
@@ -623,7 +623,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
     }
 
     /**
-     * #ISSUE: a szabály napja dátumból jön, nem hét-napból. Éves szabálynál a
+     * #1039: a szabály napja dátumból jön, nem hét-napból. Éves szabálynál a
      * `SimpleRRule` a hét-napot nem nézi; hét-nap nélkül a havi napra szóló és az
      * egyszeri alkalom napja is a dátumtól függ.
      */
@@ -633,7 +633,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
     }
 
     /**
-     * #ISSUE: misénként a legkorábbi mai vagy későbbi alkalom, a szerver kibontásából
+     * #1039: misénként a legkorábbi mai vagy későbbi alkalom, a szerver kibontásából
      * (`CalMass::generateMassPeriodInstancesForYears` + `SimpleRRule`). Hibánál üres,
      * hogy egy templom ne vigye el az egész exportot.
      *

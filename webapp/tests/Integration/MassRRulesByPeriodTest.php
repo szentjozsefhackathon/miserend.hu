@@ -5,7 +5,7 @@ use Illuminate\Database\Capsule\Manager as DB;
 use Carbon\Carbon;
 
 /**
- * #ISSUE: a `service_times` export (Horarios de Misa) a `Church::MassRRulesByPeriod`
+ * #1039: a `service_times` export (Horarios de Misa) a `Church::MassRRulesByPeriod`
  * `start_date`-jéből írja ki a misét: `date('l H:i')`, időszak nélkül a dátummal együtt.
  * A `kiirva()` pontosan ezt a formát állítja elő.
  *
