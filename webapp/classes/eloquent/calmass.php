@@ -528,6 +528,14 @@ class CalMass extends CalModel
                         unset($rrule['exdate']);
                     }
                     
+                    // #979: az éves szabály napja a dtstart dátuma, a hét napját és a
+                    // bysetpos-t a SimpleRRule nem nézi. A januári átállás az újévi misékre a
+                    // 2026-os napot is elmentette (`byweekday: ['TH']`): ebből az sqlite v5 és
+                    // az iCal RFC szerint kibontója csak akkor kap alkalmat, ha jan. 1. csütörtök.
+                    if (strtolower((string) ($rrule['freq'] ?? '')) === 'yearly') {
+                        unset($rrule['byweekday'], $rrule['bysetpos']);
+                    }
+
                     // RRULE dstart & until
                     $tz = $start->getTimezone()->getName();
                     $origDtStart = $rrule['dtstart'] instanceof \DateTimeInterface
