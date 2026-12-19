@@ -393,20 +393,22 @@ describe('MassUtil.createMass (#428 manual experiod plumb-through)', () => {
     expect(mass.experiod).toBeUndefined();
   });
 
-  it('does not set manualExperiod on the Mass when dialogEvent has none', () => {
+  // Meglévő misénél (pozitív azonosító) a kiürített választás kifejezett null: ez törli a
+  // tárolt kizárást (l. cleared-fields-save.spec).
+  it('sends an explicit null manualExperiod when dialogEvent has none', () => {
     const dialogEvent = makeDialogEvent({manualExperiod: null});
 
     const mass = MassUtil.createMass(makeCalendarEvent(), dialogEvent, makeChurch(), 1);
 
-    expect(mass.manualExperiod).toBeUndefined();
+    expect(mass.manualExperiod).toBeNull();
   });
 
-  it('does not set manualExperiod when dialogEvent.manualExperiod is an empty array', () => {
+  it('sends an explicit null manualExperiod when dialogEvent.manualExperiod is an empty array', () => {
     const dialogEvent = makeDialogEvent({manualExperiod: []});
 
     const mass = MassUtil.createMass(makeCalendarEvent(), dialogEvent, makeChurch(), 1);
 
-    expect(mass.manualExperiod).toBeUndefined();
+    expect(mass.manualExperiod).toBeNull();
   });
 
   it('clones the manualExperiod array so later mutations on the dialog do not leak into the Mass', () => {
