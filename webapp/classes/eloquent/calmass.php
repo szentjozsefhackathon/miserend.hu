@@ -610,8 +610,18 @@ class CalMass extends CalModel
                  * évekre futó indexelésbe csak a tavalyi alkalmak kerültek. A szabály
                  * ráadásul minden évben az eredeti kezdettől indult, így a záródátumos
                  * sorozat annyiszor került az indexbe, ahány kért évet átfogott.
+                 *
+                 * #1009: a feed kizárt napjai (`EXDATE`) nem a szabályban vannak, hanem
+                 * a mise `exdate` oszlopában. Ez az ág eddig nem vette át őket, így a
+                 * plébánia naptárában lemondott alkalom a keresőbe, az API-ba, az
+                 * sqlite-exportba és a nyomtatott miserendre is kikerült.
                  */
-                $resz = self::importedPartForYear($mass->rrule, $globalStart, $globalEnd, $mass->id);
+                $kizartak = $mass->exdate ?? [];
+                if (is_string($kizartak)) {
+                    $kizartak = json_decode($kizartak, true);
+                }
+                $resz = self::importedPartForYear($mass->rrule, $globalStart, $globalEnd, $mass->id,
+                    is_array($kizartak) ? $kizartak : []);
                 if ($resz === null) {
                     continue;
                 }
@@ -674,13 +684,25 @@ class CalMass extends CalModel
      * megy tovább: az eredeti kezdettel, az év végéig. A kereső és az iCal ezen ugyanúgy
      * elhasal, mint eddig, az sqlite-export viszont nem állhat meg miatta.
      *
-     * @param array      $rrule  a mise tárolt szabálya
-     * @param int|string $massId csak a naplóhoz
+     * #1009: a rész `exdate`-je az év kizárt alkalmainak napja (`Y-m-d`, helyi idő,
+     * rendezve). Ezt a formát olvassa a SimpleRRule (kereső, nyomtatás), az
+     * sqlite-export és az iCal is. Ha az év minden alkalma kimarad, az évre nincs rész:
+     * alkalom nélküli részből az iCal nem tud kezdetet venni (`reset([])` → false), és
+     * a templom teljes naptára elhasalna. A ki nem bontható szabálynál a kizárt napok
+     * közül az év napjai mennek tovább.
+     *
+     * @param array      $rrule   a mise tárolt szabálya
+     * @param int|string $massId  csak a naplóhoz
+     * @param array      $exdates a mise `exdate` oszlopa, ahogy az import menti
      * @return array{rrule: array, start_date: string, end_date: string}|null
-     *         null, ha az évre nem esik alkalom
+     *         null, ha az évre nem esik (megmaradó) alkalom
      */
-    private static function importedPartForYear(array $rrule, Carbon $yearStart, Carbon $yearEnd, $massId): ?array
+    private static function importedPartForYear(array $rrule, Carbon $yearStart, Carbon $yearEnd, $massId, array $exdates = []): ?array
     {
+        // A szabályba írt kivétel (az import ilyet nem ment) ugyanúgy számít.
+        $exdates = array_merge((array) ($rrule['exdate'] ?? []), $exdates);
+        unset($rrule['exdate']);
+
         $until = $yearEnd;
         if (isset($rrule['until']) && Carbon::parse($rrule['until'])->lt($yearEnd)) {
             $until = Carbon::parse($rrule['until']);
@@ -692,6 +714,14 @@ class CalMass extends CalModel
             $kibontott = (new \SimpleRRule($sorozat))->getOccurrences();
         } catch (\Throwable $e) {
             error_log("[miserend] A(z) {$massId}. importált mise szabálya nem bontható ki: " . $e->getMessage());
+            $ido = isset($rrule['dtstart']) ? Carbon::parse($rrule['dtstart'])->format('H:i:s') : '';
+            $napok = array_keys(self::importedExdays($exdates, $ido));
+            $napok = array_values(array_filter($napok, static fn($nap) =>
+                $nap >= $yearStart->toDateString() && $nap <= $until->toDateString()));
+            if ($napok !== []) {
+                sort($napok);
+                $sorozat['exdate'] = $napok;
+            }
             return [
                 'rrule' => $sorozat,
                 'start_date' => $yearStart->toDateString(),
@@ -711,6 +741,19 @@ class CalMass extends CalModel
         usort($alkalmak, static fn($a, $b) => $a <=> $b);
         $elso = $alkalmak[0];
 
+        // #1009: az év kizárt alkalmai. A SimpleRRule minden alkalmat ugyanarra a
+        // falióra szerinti időre tesz, ezért az első alkalom ideje a sorozaté.
+        $kizartNapok = self::importedExdays($exdates, $elso->format('H:i:s'));
+        $kimaradok = [];
+        foreach ($alkalmak as $alkalom) {
+            if (isset($kizartNapok[$alkalom->toDateString()])) {
+                $kimaradok[] = $alkalom->toDateString();
+            }
+        }
+        if (count($kimaradok) === count($alkalmak)) {
+            return null;
+        }
+
         $kezdet = $elso;
         if (strtolower((string) ($rrule['freq'] ?? '')) === 'monthly' && !empty($rrule['byweekday'])) {
             // Ha a sorozat ebben a hónapban indul, marad az eredeti kezdete.
@@ -724,12 +767,54 @@ class CalMass extends CalModel
             unset($resz['count']);
             $resz['until'] = end($alkalmak)->toIso8601String();
         }
+        if ($kimaradok !== []) {
+            $resz['exdate'] = array_values(array_unique($kimaradok));
+        }
 
         return [
             'rrule' => $resz,
             'start_date' => $elso->toDateString(),
             'end_date' => Carbon::parse($resz['until'])->toDateString(),
         ];
+    }
+
+    /**
+     * #1009: az importált mise kizárt napjai, helyi napként (`Y-m-d` => true).
+     *
+     * Az importáló egy `EXDATE;TZID=Europe/Budapest:20260111T003000` sorból hármat
+     * ment: `2026-01-10T23:30:00` (UTC-re számolva, de eltolás nélkül),
+     * `2026-01-11T00:30:00` (helyi idő) és `2026-01-11`. Az első télen egy, nyáron két
+     * órával a mise előtt van: helyi időnek olvasva az éjfél utáni misénél az előző
+     * napot is kizárná. Ezért a csak dátumos érték egész nap, az időpontos érték pedig
+     * csak akkor számít, ha a sorozat
+     * kezdési idejére esik. Az eltolást vagy `Z`-t hordozó érték előbb helyi időre vált.
+     *
+     * @param array  $exdates a mise `exdate` oszlopa
+     * @param string $ido     a sorozat helyi kezdési ideje, `H:i:s`
+     * @return array<string, true>
+     */
+    private static function importedExdays(array $exdates, string $ido): array
+    {
+        $napok = [];
+        foreach ($exdates as $ertek) {
+            if (!is_string($ertek) || trim($ertek) === '') {
+                continue;
+            }
+            $ertek = trim($ertek);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $ertek)) {
+                $napok[$ertek] = true;
+                continue;
+            }
+            try {
+                $idopont = Carbon::parse($ertek, 'Europe/Budapest')->setTimezone('Europe/Budapest');
+            } catch (\Throwable $e) {
+                continue;
+            }
+            if ($idopont->format('H:i:s') === $ido) {
+                $napok[$idopont->toDateString()] = true;
+            }
+        }
+        return $napok;
     }
 
     /**
