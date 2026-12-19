@@ -1,4 +1,9 @@
 <?php
+// Csak parancssorból: webről a lekérdezés-sztring is $argv-be kerülne (register_argc_argv).
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    exit;
+}
 /**
  * #947: a már feltöltött képek metaadat-tisztítása.
  *
