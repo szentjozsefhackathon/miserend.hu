@@ -95,6 +95,18 @@ describe('#ISSUE a naptár a szerverrel egyező napokat mutat', () => {
       .toEqual(['2027-01-17', '2027-01-31']);
   });
 
+  it('az időszak nélküli, kéthetente ismétlődő alkalom hete is hétfőn kezdődik', () => {
+    // Időszak nélküli szabályt a külső naptár importja ad (az INTERVAL-t változatlanul
+    // átveszi); ezt a MassUtil másik ága adja át a naptárnak. 2026. jan. 1. csütörtök: a
+    // szerver a hétfőn kezdődő hetétől lép kéthetente, így jan. 4. és 18. A vasárnapi
+    // hétkezdet jan. 11-ét és 25-ét adta.
+    const rrule = {
+      dtstart: '2026-01-01T10:00:00', until: '2026-12-31T23:59:59', freq: 'weekly', interval: 2, byweekday: [Day.SU],
+    } as Mass['rrule'];
+    expect(shownDays({...mass(10, rrule), periodId: null}, [], '2026-01-01'))
+      .toEqual(['2026-01-04', '2026-01-18']);
+  });
+
   it('a hétkezdet a mentett szabályba nem kerül bele', () => {
     const rrule = {dtstart: '2026-01-01T09:00:00', freq: 'weekly' as const, byweekday: [Day.SU]};
     const events = MassUtil.createCalendarEvent(mass(10, rrule), [period(10, '2027-01-01', '2028-01-01')]);
