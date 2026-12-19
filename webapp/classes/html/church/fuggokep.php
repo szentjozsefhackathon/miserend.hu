@@ -44,8 +44,10 @@ class FuggoKep extends \Html\Html {
      * Mit kell válaszolni? Külön a konstruktortól, hogy tesztelhető legyen.
      *
      * 404: nincs ilyen kép ennél a templomnál (a keresés a templomhoz kötött, mint a
-     * szerkesztőben, #870), vagy hiányzik a fájlja. 302: már jóváhagyták, a nyilvános
-     * címére küldjük. 403: nincs írási joga. 200: a kép fájlja és a típusa.
+     * szerkesztőben, #870), nincs írási joga, vagy hiányzik a fájlja. A jogosultság
+     * hiánya is 404, nem 403: a 403 elárulná, hogy az azonosító mögött függő kép áll, és
+     * az azonosítókat végigpróbálva bárki megtudhatná, hol vár kép jóváhagyásra.
+     * 302: már jóváhagyták, a nyilvános címére küldjük. 200: a kép fájlja és a típusa.
      *
      * @param class-string<\Eloquent\Photo> $osztaly  a tesztek ideiglenes képkönyvtárához
      * @return array{kod:int, ut?:string, tipus?:string, hely?:string}
@@ -60,7 +62,7 @@ class FuggoKep extends \Html\Html {
             return ['kod' => 302, 'hely' => $kicsi ? $photo->smallUrl : $photo->url];
         }
         if ((int) $user->uid <= 0 || !$templom->checkWriteAccess($user)) {
-            return ['kod' => 403];
+            return ['kod' => 404];
         }
 
         $ut = $photo->fajlUt($kicsi);

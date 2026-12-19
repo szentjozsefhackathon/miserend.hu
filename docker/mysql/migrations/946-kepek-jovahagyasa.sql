@@ -11,6 +11,10 @@
 --
 -- Csak hozzáad, újrafuttatható, az alkalmazás futhat közben (a régi kód az új oszlopokat
 -- nem olvassa). A meglévő képek jóváhagyottak lesznek.
+--
+-- Visszaállás a régi kódra: az új feltöltések ne legyenek függők (a régi kód nem tölti ki
+-- a `status`-t), és az új kód előtt ezt a fájlt újra kell futtatni — l. docs/deploy-lepesek.md:
+--    ALTER TABLE `photos` ALTER COLUMN `status` SET DEFAULT 'approved';
 
 USE `miserend`;
 

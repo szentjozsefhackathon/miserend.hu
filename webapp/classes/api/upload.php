@@ -30,6 +30,9 @@ class Upload extends Api {
 
     /** #946: a tokenből azonosított feltöltő; token nélkül vendég. */
     public $token = null;
+
+    /** @var class-string<\Eloquent\Photo> a tesztek ideiglenes képkönyvtárához cserélik */
+    protected string $photoOsztaly = \Eloquent\Photo::class;
         
      public function docs() {
 
@@ -89,7 +92,7 @@ class Upload extends Api {
 
             $_SERVER['HTTP_X_REQUESTED_WITH'] = true; //I do not know why I need it. See Eloquent/photo.php
             // #946: a jóváhagyási szabállyal és értesítéssel; 'n' = nem kiemelt, mint eddig.
-            $this->photo = \Eloquent\Photo::feltolt($image, $templom, $this->feltolto(), '', 'n');
+            $this->photo = $this->photoOsztaly::feltolt($image, $templom, $this->feltolto(), '', 'n');
 
             $this->return['text'] = $this->photo->isPending()
                 ? 'Köszönjük a képet. Jóváhagyás után jelenik meg.'

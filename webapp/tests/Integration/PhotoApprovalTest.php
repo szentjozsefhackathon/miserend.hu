@@ -22,8 +22,18 @@ final class PhotoApprovalTest extends TestCase {
     private int $szuloId;
     private int $churchId;
     private string $gyoker;
+    /** A bootstrap ide vendéget tesz, és a kérés-tömbökre is számít: vissza kell tenni. */
+    private array $elozo = [];
+    /** @var string[] a feltöltésre szánt ideiglenes fájlok, ha a feltöltés nem vitte el őket */
+    private array $ideiglenesek = [];
 
     protected function setUp(): void {
+        $this->elozo = [
+            'user' => $GLOBALS['user'] ?? null,
+            'request' => $_REQUEST,
+            'post' => $_POST,
+            'metodus' => $_SERVER['REQUEST_METHOD'] ?? null,
+        ];
         DB::beginTransaction();
 
         $this->ehmId = (int) DB::table('egyhazmegye')->insertGetId(['nev' => 'Teszt egyházmegye 946', 'felelos' => '']);
@@ -46,6 +56,18 @@ final class PhotoApprovalTest extends TestCase {
         DB::rollBack();
         $this->torol($this->gyoker);
         unset($_SERVER['HTTP_X_REQUESTED_WITH']);
+        foreach ($this->ideiglenesek as $fajl) {
+            if (is_file($fajl)) @unlink($fajl);
+        }
+        $GLOBALS['user'] = $this->elozo['user'];
+        $_REQUEST = $this->elozo['request'];
+        $_POST = $this->elozo['post'];
+        if ($this->elozo['metodus'] === null) {
+            unset($_SERVER['REQUEST_METHOD']);
+        } else {
+            $_SERVER['REQUEST_METHOD'] = $this->elozo['metodus'];
+        }
+        \Csrf::reset();
     }
 
     /** Ami az állapotot elfelejti megadni, rejtett képet hoz létre, nem nyilvánosat. */
@@ -222,11 +244,14 @@ final class PhotoApprovalTest extends TestCase {
     /** Az előnézet csak annak nyílik meg, aki jóvá is hagyhatja; utána a nyilvános címre küld. */
     public function testThePreviewIsOnlyForThoseWhoMayApprove(): void {
         $photo = $this->feltolt(new \User());
-        $valasz = fn(\User $u, bool $kicsi = false, ?int $tid = null) => \Html\Church\FuggoKep::valasz(
-            $tid ?? $this->churchId, (int) $photo->id, $kicsi, $u, TesztKepkonyvtarPhoto::class);
+        $valasz = fn(\User $u, bool $kicsi = false, ?int $tid = null, ?int $id = null) => \Html\Church\FuggoKep::valasz(
+            $tid ?? $this->churchId, $id ?? (int) $photo->id, $kicsi, $u, TesztKepkonyvtarPhoto::class);
 
-        self::assertSame(403, $valasz(new \User())['kod'], 'vendég');
-        self::assertSame(403, $valasz($this->felhasznalo())['kod'], 'jogosultság nélkül');
+        // 404, nem 403: a jogosulatlan ne tudja meg, hogy az azonosító mögött függő kép áll.
+        $nincsIlyen = $valasz(new \User(), false, null, 999999999)['kod'];
+        self::assertSame(404, $nincsIlyen);
+        self::assertSame($nincsIlyen, $valasz(new \User())['kod'], 'vendég');
+        self::assertSame($nincsIlyen, $valasz($this->felhasznalo())['kod'], 'jogosultság nélkül');
         self::assertSame(404, $valasz($this->felhasznalo('miserend'), false, $this->szuloId)['kod'],
             'más templom címén nem érhető el (#870)');
 
@@ -242,6 +267,113 @@ final class PhotoApprovalTest extends TestCase {
         $utana = $valasz(new \User());
         self::assertSame(302, $utana['kod']);
         self::assertSame('/kepek/templomok/' . $this->churchId . '/' . $photo->filename, $utana['hely']);
+    }
+
+    /**
+     * A NULL állapot is függő: az oszlop csak az additív migráció miatt NULL-ozható, és ami
+     * NULL-t ír, az se tegyen ki nyilvános képet. A szerkesztő ezt is elöl mutatja.
+     */
+    public function testARowWithNullStatusIsTreatedAsPending(): void {
+        $jo = $this->sor('approved');
+        $nullas = $this->sor(null, ['status' => null]);
+        $templom = \Eloquent\Church::find($this->churchId);
+
+        self::assertNull(DB::table('photos')->where('id', $nullas)->value('status'));
+        self::assertSame([$jo], self::idk($templom->photos), 'nyilvánosan rejtett');
+        self::assertSame([$nullas], self::idk($templom->pendingPhotos));
+        self::assertSame([$nullas, $jo], self::idk($templom->allPhotos), 'a szerkesztőben elöl');
+        self::assertTrue(TesztKepkonyvtarPhoto::find($nullas)->isPending());
+        self::assertTrue((new \Eloquent\Photo())->isPending(), 'az állapot nélküli új példány is függő');
+    }
+
+    /**
+     * A szerkesztő a `photos[ID][jovahagy]` jelzővel hagy jóvá — csak a megjelölt képet, csak
+     * a saját templomáét (#870), a NULL állapotút is —, és rögzíti, ki tette.
+     */
+    public function testTheEditorApprovesOnlyTheMarkedPhotosOfItsOwnChurch(): void {
+        $gondnok = $this->felhasznalo();
+        $this->gondnok($gondnok, $this->churchId);
+        $fuggo = $this->sor('pending');
+        $nullas = $this->sor(null, ['status' => null]);
+        $marad = $this->sor('pending');
+        $idegen = $this->sor('pending', ['church_id' => $this->szuloId]);
+
+        $GLOBALS['user'] = new \User($gondnok->uid);
+        $this->szerkeszt([
+            $fuggo => ['jovahagy' => '1'],
+            $nullas => ['jovahagy' => '1'],
+            $marad => [],
+            $idegen => ['jovahagy' => '1'],
+        ]);
+
+        $allapot = fn(int $id) => DB::table('photos')->where('id', $id)->value('status');
+        self::assertSame('approved', $allapot($fuggo));
+        self::assertSame('approved', $allapot($nullas), 'a NULL állapotú is');
+        self::assertSame('pending', $allapot($marad), 'jelölés nélkül vár tovább');
+        self::assertSame('pending', $allapot($idegen), 'más templom képe (#870)');
+        self::assertSame((int) $gondnok->uid, (int) DB::table('photos')->where('id', $fuggo)->value('reviewed_by_user_id'));
+    }
+
+    /** A szerkesztő oldalán a függő — a NULL állapotú — képnél is ott a jóváhagyó jelölő. */
+    public function testTheEditorOffersApprovalForEveryPendingPhoto(): void {
+        $gondnok = $this->felhasznalo();
+        $this->gondnok($gondnok, $this->churchId);
+        $jo = $this->sor('approved');
+        $fuggo = $this->sor('pending');
+        $nullas = $this->sor(null, ['status' => null]);
+
+        $GLOBALS['user'] = new \User($gondnok->uid);
+        $_REQUEST = $_POST = [];
+        $oldal = new \Html\Church\EditPhotos([$this->churchId]);
+        $oldal->render();
+
+        self::assertStringContainsString('name="photos[' . $fuggo . '][jovahagy]"', $oldal->html);
+        self::assertStringContainsString('name="photos[' . $nullas . '][jovahagy]"', $oldal->html);
+        self::assertStringNotContainsString('name="photos[' . $jo . '][jovahagy]"', $oldal->html);
+    }
+
+    /** A templomoldal fotó-ikonja csak annak jelez függő képet, aki jóvá is hagyhatja. */
+    public function testOnlyThoseWhoMayApproveAreToldAboutPendingPhotos(): void {
+        $gondnok = $this->felhasznalo();
+        $this->gondnok($gondnok, $this->churchId);
+        $templom = \Eloquent\Church::find($this->churchId);
+
+        self::assertFalse($templom->hasPendingPhotosFor(new \User($gondnok->uid)), 'nincs függő kép');
+
+        $this->sor('pending');
+        self::assertTrue($templom->hasPendingPhotosFor(new \User($gondnok->uid)));
+        self::assertFalse($templom->hasPendingPhotosFor(new \User()), 'vendég');
+        self::assertFalse($templom->hasPendingPhotosFor($this->felhasznalo()), 'jogosultság nélkül');
+    }
+
+    /**
+     * A webes űrlapon a munkamenet felhasználója dönt (CSRF-tokennel jön, a saját oldalunkról):
+     * a gondnok képe azonnal kint van, a vendégé vár, és a válaszban sincs róla kép.
+     */
+    public function testTheWebFormDecidesByTheSessionUser(): void {
+        $gondnok = $this->felhasznalo();
+        $this->gondnok($gondnok, $this->churchId);
+        $_REQUEST = ['tid' => (string) $this->churchId];
+
+        $GLOBALS['user'] = new \User();
+        $vendeg = new TesztUploadImage([$this->churchId]);
+        self::assertTrue($vendeg->fuggoLesz, 'az űrlap előre szól, hogy a kép várni fog');
+        $valasz = $vendeg->feltoltes($this->feltoltendo(), $GLOBALS['user'], 'vendég képe');
+        self::assertSame('pending', $valasz['status']);
+        self::assertArrayNotHasKey('image_url', $valasz, 'a függő képről nincs kép a válaszban');
+        self::assertStringNotContainsString('<img', $valasz['html']);
+        self::assertNull(DB::table('photos')->where('id', $valasz['photo_id'])->value('uploaded_by_user_id'));
+
+        $GLOBALS['user'] = new \User($gondnok->uid);
+        $oldal = new TesztUploadImage([$this->churchId]);
+        self::assertFalse($oldal->fuggoLesz);
+        $valasz = $oldal->feltoltes($this->feltoltendo(), $GLOBALS['user'], 'gondnok képe');
+        self::assertSame('approved', $valasz['status']);
+        $sor = DB::table('photos')->where('id', $valasz['photo_id'])->first();
+        self::assertSame('approved', $sor->status);
+        self::assertSame((int) $gondnok->uid, (int) $sor->uploaded_by_user_id);
+        self::assertSame('gondnok képe', $sor->title);
+        self::assertStringEndsWith('/kicsi/' . $sor->filename, $valasz['image_url']);
     }
 
     /** A jóváhagyók értesítést kapnak („Jóváhagyásra váró kép"), a feltöltő magáról nem. */
@@ -295,6 +427,35 @@ final class PhotoApprovalTest extends TestCase {
         } finally {
             if (is_file($forras)) @unlink($forras);
         }
+    }
+
+    /** Egy $_FILES-elem egy friss JPEG-gel; a feltöltés átnevezi, ami marad, azt a tearDown törli. */
+    private function feltoltendo(): array {
+        $forras = JpegFixture::fajlba(JpegFixture::negyszinu(300, 200));
+        $this->ideiglenesek[] = $forras;
+        return [
+            'name' => 'IMG_0001.jpg',
+            'type' => 'image/jpeg',
+            'size' => filesize($forras),
+            'error' => UPLOAD_ERR_OK,
+            'tmp_name' => $forras,
+        ];
+    }
+
+    /** A szerkesztő űrlapjának elküldése, CSRF-tokennel; minden kép mezőivel. */
+    private function szerkeszt(array $kepek): \Html\Church\EditPhotos {
+        $photos = [];
+        foreach ($kepek as $id => $mezok) {
+            $photos[$id] = $mezok + ['id' => (string) $id, 'flag' => 'n', 'weight' => '0', 'title' => 'teszt'];
+        }
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_POST = $_REQUEST = [
+            'submit' => 'Mentés',
+            'church' => ['id' => (string) $this->churchId],
+            'photos' => $photos,
+            \Csrf::FIELD => \Csrf::token(),
+        ];
+        return new \Html\Church\EditPhotos([$this->churchId]);
     }
 
     /** @return array{0:string,1:string} a nagy kép és a bélyegkép NYILVÁNOS útja */
@@ -378,4 +539,9 @@ final class PhotoApprovalTest extends TestCase {
         }
         @rmdir($ut);
     }
+}
+
+/** A webes feltöltő ideiglenes képkönyvtárral. */
+final class TesztUploadImage extends \Html\UploadImage {
+    protected string $photoOsztaly = TesztKepkonyvtarPhoto::class;
 }

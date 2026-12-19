@@ -66,7 +66,8 @@
 				<div  class="col-sm-8">
 					<input type="hidden" name="photos[{{ photo.id }}][id]" value="{{ photo.id }}">
 
-					{% if photo.status == 'pending' %}
+					{# #946: a NULL állapot is függő (l. Photo::isPending()) — azt is jóvá kell tudni hagyni. #}
+					{% if photo.isPending() %}
 					<div class="alert alert-warning">
 						<strong>Jóváhagyásra vár.</strong>
 						Beküldte: {% if photo.uploader %}{{ photo.uploader.nev }} ({{ photo.uploader.login }}){% else %}vendég{% endif %}{% if photo.created_at %}, {{ photo.created_at }}{% endif %}.
