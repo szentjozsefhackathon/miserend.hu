@@ -13,7 +13,7 @@ import {Renum} from '../../enum/recurrence';
 import {DialogResponse} from '../../enum/dialog-response';
 
 /**
- * #ISSUE: a hónap n. napjára szóló szabályban több hét-nap is állhat (első csütörtök és
+ * #1037: a hónap n. napjára szóló szabályban több hét-nap is állhat (első csütörtök és
  * első péntek, első péntek és első szombat): az átállás így vonta össze a régi sorokat. A
  * dialógus „Ezen a napon” mezője egy napot mutat, a #453 óta a mentett tömb elsőjét, és
  * mentéskor ebből lett a szabály. A változatlan mentés is eldobta a többi napot.
@@ -66,7 +66,7 @@ const ketszerPentek = () => szerverrol({
     byweekday: [Day.FR, Day.FR]} as any,
 });
 
-describe('a több napos „hónap n. napja” szabály a szerkesztőben (#ISSUE)', () => {
+describe('a több napos „hónap n. napja” szabály a szerkesztőben (#1037)', () => {
 
   let periodService: PeriodService;
   let fixture: ComponentFixture<AddFullEventDialogComponent>;

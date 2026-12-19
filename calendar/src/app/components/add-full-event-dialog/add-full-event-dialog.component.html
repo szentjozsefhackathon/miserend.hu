@@ -139,7 +139,7 @@
                 @if (dayError) {
                   <div><mat-error class="input-error">{{ 'ERRORS.REQUIRED_DAY' | translate }}</mat-error></div>
                 }
-                <!-- #ISSUE: a mentett szabály több napja, amiből a mező csak egyet tud mutatni. -->
+                <!-- #1037: a mentett szabály több napja, amiből a mező csak egyet tud mutatni. -->
                 @if (storedDaysLabel; as napok) {
                   <mat-hint class="mentett-napok">{{ 'SELECTED_DAY_STORED' | translate:{days: napok} }}</mat-hint>
                 }

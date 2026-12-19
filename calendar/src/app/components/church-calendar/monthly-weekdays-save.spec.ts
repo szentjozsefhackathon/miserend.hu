@@ -20,7 +20,7 @@ import {Day} from '../../enum/day';
 import {DialogResponse} from '../../enum/dialog-response';
 
 /**
- * #ISSUE: a több napos „hónap n. napja” mise változatlan mentése a naptárból, a valódi
+ * #1037: a több napos „hónap n. napja” mise változatlan mentése a naptárból, a valódi
  * szerkesztő dialógussal (MatDialog). Eddig a dialógus az első napot adta vissza, a naptár
  * ebből építette a szabályt: a 98231-es mise „első csütörtök és első péntek” szabályából
  * „első csütörtök” lett. A keresésben havonta egy alkalom tűnt el.
@@ -64,7 +64,7 @@ const MISEK: [string, () => Mass][] = [
   })],
 ];
 
-describe('a több napos „hónap n. napja” mise változatlan mentése (#ISSUE)', () => {
+describe('a több napos „hónap n. napja” mise változatlan mentése (#1037)', () => {
 
   let fixture: ComponentFixture<ChurchCalendarComponent>;
   let component: ChurchCalendarComponent;
