@@ -281,6 +281,14 @@ class CalMass extends CalModel
 */
 
 
+        // Egy lekérdezés az egész híváshoz: misénként és kizárt időszakonként kérdezve egyetlen
+        // nagyobb templomnál több száz ment volna ki.
+        $generatedPeriods = CalGeneratedPeriod::all()->groupBy('period_id');
+        // A nyers dátumokat nézzük, mert az attribútum minden olvasáskor Carbont épít.
+        $periodsBetween = static fn($periodId, string $from, string $to) => $generatedPeriods
+            ->get($periodId, collect())
+            ->filter(static fn($p) => $p->getRawOriginal('start_date') <= $to && $p->getRawOriginal('end_date') > $from);
+
         foreach ($years as $year) {
             self::resetComputedExperiods($masses);
             $masses = self::applyCollisionAvoidance($masses, (int) $year);
@@ -436,10 +444,7 @@ class CalMass extends CalModel
                 }
                 else {
                     // --- az adott miséhez való legeneráltperiódusok betöltése ---
-                    $periods = CalGeneratedPeriod::where('period_id', $mass->period_id)
-                        ->where('start_date', '<=', $globalEnd->toDateString())
-                        ->where('end_date', '>', $globalStart->toDateString())
-                        ->get();
+                    $periods = $periodsBetween($mass->period_id, $globalStart->toDateString(), $globalEnd->toDateString());
                 }
                 foreach ($periods as $generatedPeriod) {
                     $start = Carbon::parse($generatedPeriod->start_date)->startOfDay()->setTimezone($timezone);
@@ -493,10 +498,7 @@ class CalMass extends CalModel
                      * bezárólag tartott — nincs átfedés.
                      */
                     foreach($excludedPeriods as $exPeriodString) {
-                        $exGeneratedPeriods = CalGeneratedPeriod::where('period_id', $exPeriodString)
-                                            ->where('start_date', '<=', $end->toDateString())
-                                            ->where('end_date', '>', $start->toDateString())
-                                            ->get();
+                        $exGeneratedPeriods = $periodsBetween($exPeriodString, $start->toDateString(), $end->toDateString());
                         //Nagyon nagyon furcsa lenne, ha kettő is lenne belőle, de ugye....                                            
                         foreach($exGeneratedPeriods as $exGeneratedPeriod) {
                             
@@ -846,6 +848,8 @@ class CalMass extends CalModel
             $massesByChurch[$mass->church_id][] = $mass;
         }
 
+        // Időszakpáronként elég egyszer megnézni, nem misepáronként.
+        $covers = [];
         $results = [];
         foreach($massesByChurch as $masses) {
             $massesWithoutCollision = [];
@@ -886,7 +890,8 @@ class CalMass extends CalModel
                                 // a saját tartományában ő nyer: nem őt zárjuk ki, hanem
                                 // fordítva. A súly csak akkor dönt, ha egyik tartomány sem
                                 // tartalmazza a másikat.
-                                if ($year !== null && self::periodCoversInYear($calGeneratedPeriods, $higherMass->period_id, $lowerMass->period_id, $year)) {
+                                if ($year !== null && ($covers[$higherMass->period_id][$lowerMass->period_id]
+                                        ??= self::periodCoversInYear($calGeneratedPeriods, $higherMass->period_id, $lowerMass->period_id, $year))) {
                                     $experiod = $higherMass->experiod ?? [];
                                     if (!in_array($lowerMass->period_id, $experiod)) {
                                         $experiod[] = $lowerMass->period_id;
