@@ -1,0 +1,90 @@
+{# A templomoldal miserendje sima HTML-ben: JS nélkül is olvasható (WeekSchedule::churchPageList). #}
+<style>
+    .miserend-lista .nap { padding: 8px 0; border-top: 1px solid #eee; }
+    .miserend-lista .panel-body > .nap:first-child,
+    .miserend-lista .alkalmiak + .nap { padding-top: 0; border-top: 0; }
+    .miserend-lista h5 { font-weight: bold; margin: 0 0 4px; }
+    /* Margók a `gap` helyett: a régebbi Safari a flexnél nem ismeri, és összeérnének az időpontok. */
+    .miserend-lista ul { display: flex; flex-wrap: wrap; align-items: baseline; list-style: none; margin: 0 0 -4px; padding: 0; }
+    .miserend-lista li { display: flex; align-items: baseline; max-width: 100%; position: relative; margin: 0 18px 4px 0; }
+    .miserend-lista time { font-weight: bold; }
+    .miserend-lista .reszlet { margin-left: 6px; min-width: 0; overflow-wrap: anywhere; font-size: .85em; color: #666; }
+    .miserend-lista .reszlet > span { display: block; }
+    /* Nem látszik, de a képernyőolvasó felolvassa. */
+    .miserend-lista .csak-olvaso { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .miserend-lista .alkalmiak { font-size: 1.15em; margin: 12px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #ddd; }
+    .miserend-lista p { margin: 0; color: #666; }
+    @media (min-width: 768px) {
+        .miserend-lista .nap { display: grid; grid-template-columns: 15em 1fr; column-gap: 12px; align-items: baseline; }
+        .miserend-lista h5 { margin: 0; }
+    }
+</style>
+
+{% import _self as sorok %}
+
+{# Egy nap: a felirat, mellette folyó sorban az időpontok. A magyar szentmisénél csak az
+   időpont látszik, minden más a saját időpontja után, apró betűvel. #}
+{% macro nap(nap) %}
+    <div class="nap">
+        <h5>{{ nap.felirat }}</h5>
+        {% if nap.alkalmak %}
+            <ul>
+            {% for a in nap.alkalmak %}
+                {% set mise = a.cim == 'Szentmise' %}
+                <li>
+                    {% if a.ismeretlen %}<span>{{ a.ido }}</span>{% else %}<time datetime="{{ a.kezdet }}">{{ a.ido }}</time>{% endif %}
+                    {% if mise %}<span class="csak-olvaso">Szentmise</span>{% endif %}
+                    {% if not mise or a.nyelv or a.ritus or a.megjegyzes or a.hely %}
+                        <span class="reszlet">
+                            {% for reszlet in [mise ? '' : a.cim, a.nyelv, a.ritus, a.megjegyzes] %}
+                                {% if reszlet %}<span>{{ reszlet }}</span>{% endif %}
+                            {% endfor %}
+                            {% if a.hely %}
+                                {% if a.hely.terkep %}
+                                    <span>Helyszín: <a href="{{ a.hely.terkep }}" target="_blank" rel="noopener noreferrer">{{ a.hely.nev ?: 'a templomtól eltérő helyen' }}</a></span>
+                                {% else %}
+                                    <span>Helyszín: {{ a.hely.nev }}</span>
+                                {% endif %}
+                            {% endif %}
+                        </span>
+                    {% endif %}
+                </li>
+            {% endfor %}
+            </ul>
+        {% else %}
+            <p>Nincs szentmise</p>
+        {% endif %}
+    </div>
+{% endmacro %}
+
+<div class="panel-group miserend-lista" data-miserend-lista>
+    <div class="panel panel-default">
+        <div class="panel-heading">
+            <h4 class="panel-title">Miserend</h4>
+        </div>
+        <div class="panel-body">
+        {% if miserendLista.ures %}
+            <p>Ehhez a templomhoz nincs ismert miserend.</p>
+        {% else %}
+            {% set k = miserendLista.kovetkezo %}
+            {% if k %}
+                <p>A következő hét napban nincs ismert alkalom. Következő: {{ k.felirat }},
+                    {% if k.alkalom.ismeretlen %}{{ k.alkalom.ido }}{% else %}<time datetime="{{ k.alkalom.kezdet }}">{{ k.alkalom.ido }}</time>{% endif %}</p>
+            {% else %}
+                {% for nap in miserendLista.napok %}
+                    {{ sorok.nap(nap) }}
+                {% endfor %}
+            {% endif %}
+            {% if miserendLista.alkalmiak %}
+                <h4 class="alkalmiak">Ünnepek és alkalmi misék</h4>
+                {% for nap in miserendLista.alkalmiak %}
+                    {{ sorok.nap(nap) }}
+                {% endfor %}
+                {% if miserendLista.tobbAlkalom %}
+                    <p>További alkalmak a naptárban.</p>
+                {% endif %}
+            {% endif %}
+        {% endif %}
+        </div>
+    </div>
+</div>
