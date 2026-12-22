@@ -8,7 +8,7 @@ name: 🚀 Deploy to production
 #  - Deploy előtt MINDIG teljes mysqldump backup készül (gzip, timestamped).
 #  - A production compose: CSAK a compose.yml (nincs staging override).
 #  - A `.env` a szerveren él (gitignored) — SMTP, portok, stb.
-#  - Az image MINDEN deploynál újraépül (multi-stage Dockerfile: calendar + PHP).
+#  - Az image-et a GitHub építi (build-image.yml), a szerver csak letölti és elindítja.
 #
 # Előfeltételek (owner-teendő, egyszeri):
 #  1. A repó klónja a szerveren:  git clone <repo> /var/www/production.miserend.hu
@@ -24,9 +24,9 @@ on:
     branches: [production]
   workflow_dispatch: {}
 
-# #662: a staging és a production UGYANAZON a gépen fut, és mindkét deploy teljes
-# `docker build`-et csinál. Külön csoportban egyszerre indulhattak, és a párhuzamos
-# buildek megfojtották a gépet. Közös csoport: egyszerre csak EGY deploy fut.
+# #662: a staging és a production UGYANAZON a gépen fut, és akkor még mindkét deploy ott
+# építette az image-et. Külön csoportban egyszerre indulhattak, és a párhuzamos buildek
+# megfojtották a gépet. Közös csoport: egyszerre csak EGY deploy fut.
 # #903: a kiadásnak SAJÁT csoportja van, hogy egy staging futás ne üthesse ki.
 #
 # A közös `deploy-server` csoportban a GitHub a VÁRAKOZÓ futást törli, amint újabb
@@ -41,8 +41,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      branch: production
+      ng_config: production
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
+    permissions: {}
     # #903: felső korlát, mert enélkül egy beragadt futás a GitHub 6 órás
     # alaplimitjéig fogja a `deploy-server` csoportot — és vele mindent, ami
     # mögötte áll. 2026-08-27-én pontosan ez történt: a 07:26-os staging deploy
@@ -50,13 +61,13 @@ jobs:
     # `command_timeout`-ja ellenére), a mögötte várakozó KIADÁS deployja pedig
     # törlődött. A production így a régi kódot szolgálta ki, és semmi nem szólt.
     #
-    # 80 perc: a #903 óta a szkript ELŐBB a gépi zárra vár (legfeljebb 20 perc), és
-    # csak utána épít (a parancs-korlát 70 perc). A kettő együtt fér el alatta.
+    # 45 perc: a #903 óta a szkript ELŐBB a gépi zárra vár (legfeljebb 20 perc), és
+    # csak utána dolgozik (a parancs-korlát 40 perc). A kettő együtt fér el alatta.
     #
     # Hosszabb, mint a stagingé, és ez rendben van: a kiadásnak saját csoportja van,
     # tehát egy elhúzódó production deploy már nem tart fel semmi mást — csak a
     # következő kiadást, ami helyes.
-    timeout-minutes: 80
+    timeout-minutes: 45
     steps:
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.5
@@ -66,11 +77,11 @@ jobs:
           key: ${{ secrets.STAGING_SSH_KEY }}
           port: ${{ secrets.STAGING_SSH_PORT || 22 }}
           # #903: ebbe a korlátba a gépi zárra várás IS beleszámít (a szkript első
-          # lépése), nem csak a build. 70 perc = legfeljebb 20 perc várakozás + a
-          # build. A 40 perc kevés lett volna: a várakozás megette volna a build idejét.
-          command_timeout: 70m
+          # lépése). 40 perc = legfeljebb 20 perc várakozás + a letöltés, a mentés és
+          # az indítás.
+          command_timeout: 40m
           # Lásd a staging-workflow indoklását: a 30 másodperces alapértelmezés
-          # kevés, ha a gépen épp egy másik deploy buildje fut.
+          # kevés, ha a gép épp terhelt.
           timeout: 2m
           script: |
             set -euo pipefail
@@ -78,8 +89,8 @@ jobs:
             # #903: ugyanaz a zár, mint a stagingnél — de a KIADÁS VÁR rá, nem marad ki.
             #
             # 20 perc: ennyi alatt egy futó staging deploy befejeződik. Nem több, mert a
-            # várakozás az ssh parancs-korlátjából (70 perc) megy el, és utána még a
-            # kiadás buildjének is el kell férnie.
+            # várakozás az ssh parancs-korlátjából (40 perc) megy el, és utána még a
+            # kiadásnak is el kell férnie.
             echo "▶ Várakozás a deploy-zárra…"
             exec 9>/tmp/miserend-deploy.lock
             if ! flock -w 1200 9; then
@@ -101,23 +112,44 @@ jobs:
 
             COMPOSE="docker compose -f docker/compose.yml"
 
+            COMMIT="${{ needs.build.outputs.commit }}"
+            IMAGE="${{ needs.build.outputs.image }}"
+
+            # A futó image commitja. Üres, ha nem fut az oldal, vagy az image még a szerveren
+            # épült, címke nélkül.
+            running_commit() {
+              local id
+              id="$($COMPOSE ps -q --status running miserend)"
+              [ -z "$id" ] || docker inspect \
+                -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$id"
+            }
+
             # ── 0) Van-e egyáltalán mit deployolni? (#662) ───────────────────
-            # Több egymás utáni merge esetén a sorban álló futások mind ugyanazt a
-            # commitot deployolnák. Ez a rövidzár SZÁNDÉKOSAN a backup ELŐTT van: egy
-            # fölösleges futás így teljes mysqldumpot sem készít.
+            # Azt nézzük, mi FUT, nem azt, hol áll a checkout: egy félbemaradt kiadás után a
+            # checkout már az új commiton áll, az oldal viszont még a régi. 2026-12-22-én
+            # ezért lett zöld az újrafuttatás úgy, hogy nem csinált semmit.
+            #
+            # Akkor is kihagyjuk, ha a futó kód már ÚJABB: egy régi, elbukott futás
+            # újraindítása így nem teszi vissza a korábbi verziót.
+            # Ez a rövidzár SZÁNDÉKOSAN a backup ELŐTT van: egy fölösleges futás így
+            # teljes mysqldumpot sem készít.
             # Kézi indításnál (workflow_dispatch) mindig végigmegy.
             git fetch --prune origin
-            # Az upstream hiánya ne buktassa a deployt (set -e): ilyenkor egyszerűen
-            # kihagyjuk az optimalizálást és végigmegyünk.
-            UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-            if [ -n "$UPSTREAM" ] \
-               && [ "${{ github.event_name }}" != "workflow_dispatch" ] \
-               && [ "$(git rev-parse HEAD)" = "$(git rev-parse "$UPSTREAM")" ]; then
-              echo "✅ Már a legfrissebb commiton vagyunk ($(git rev-parse --short HEAD)) — deploy kihagyva."
+            RUNNING="$(running_commit)"
+            echo "▶ Fut: ${RUNNING:-ismeretlen}, kiadandó: $COMMIT"
+            if [ "${{ github.event_name }}" != "workflow_dispatch" ] \
+               && [ -n "$RUNNING" ] \
+               && git merge-base --is-ancestor "$COMMIT" "$RUNNING"; then
+              echo "✅ A(z) ${COMMIT:0:8} már kint van — deploy kihagyva."
               exit 0
             fi
 
-            # ── 1) MySQL full backup ─────────────────────────────────────────
+            # ── 1) Az új image letöltése ─────────────────────────────────────
+            # Legelöl: ha a letöltés nem sikerül, a szerveren még semmi nem változott.
+            echo "▶ Downloading image..."
+            docker pull --quiet "$IMAGE"
+
+            # ── 2) MySQL full backup ─────────────────────────────────────────
             echo "▶ Creating MySQL backup..."
             BACKUP_DIR="/home/github_action/backups"
             mkdir -p "$BACKUP_DIR"
@@ -141,7 +173,7 @@ jobs:
             BACKUP_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
             echo "✅ Backup created: $BACKUP_FILE ($BACKUP_SIZE)"
 
-            # ── 2) git pull (nem force, nem reset) ──────────────────────────
+            # ── 3) git pull (nem force, nem reset) ──────────────────────────
             echo "▶ Pulling latest changes..."
 
             if ! git pull; then
@@ -152,20 +184,13 @@ jobs:
             fi
             echo "✅ git pull succeeded"
 
-            # #652: a lábléc verzió-jelzéséhez kell. Eddig egy git post-checkout hookra
-            # bíztuk, de a hookok nem verziókövetettek, és a `git pull` amúgy sem indít
-            # post-checkoutot — ezért a fájl élesben soha nem jött létre, a lábléc üres volt.
-            bash scripts/write-git-hash.sh || echo "⚠ A git_hash kiírása nem sikerült — a lábléc verzió nélkül marad."
-
-            # ── 3) Docker image újraépítése ──────────────────────────────────
-            echo "▶ Building Docker image..."
-            docker build \
-              --build-arg NG_CONFIG=production \
-              -t "${MISEREND_IMAGE:-localhost/miserend:latest}" \
-              -f docker/miserend/Dockerfile .
-
             # ── 4) Konténerek újraindítása ───────────────────────────────────
+            # A letöltött image a megszokott helyi nevet kapja, így a compose és egy kézi
+            # `docker compose up -d` is ezt indítja. A ghcr-es név ezután nem kell: ha
+            # maradna, a régi image-eket a `docker image prune` sosem törölné.
             echo "▶ Starting containers..."
+            docker tag "$IMAGE" "${MISEREND_IMAGE:-localhost/miserend:latest}"
+            docker rmi "$IMAGE" || true
             $COMPOSE up -d
 
             # ── 5) Cron-registry szinkron (#638) ─────────────────────────────
@@ -180,4 +205,10 @@ jobs:
 
             echo "▶ Container status:"
             $COMPOSE ps
+
+            # A zöld futás azt jelentse, hogy tényleg az új image fut.
+            if [ "$(running_commit)" != "$COMMIT" ]; then
+              echo "❌ Az indítás után nem a(z) ${COMMIT:0:8} fut."
+              exit 1
+            fi
             echo "✅ Production deploy complete!"
