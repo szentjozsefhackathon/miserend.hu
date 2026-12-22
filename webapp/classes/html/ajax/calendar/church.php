@@ -128,6 +128,16 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
                     $response['family'] = $this->familyOf($this->church);
                 }
 
+                // A templomoldal naptára egy kéréssel kapja meg a miséket és az első hetek időpontjait.
+                if (\Request::Integer('dates')) {
+                    try {
+                        $response['occurrences'] = Occurrences::firstWeeks($this->church);
+                    } catch (\Throwable $e) {
+                        // Egy hibás szabály miatt ne vesszen el a naptár: ilyenkor a böngésző számol.
+                        error_log('[calendar] időpontok (templom ' . $this->tid . '): ' . $e->getMessage());
+                    }
+                }
+
                 $this->content = json_encode($response);
                 break;
             default:

@@ -1,3 +1,5 @@
+import {EventInput} from '@fullcalendar/core';
+import {DateTime} from 'luxon';
 import {Renum} from '../enum/recurrence';
 import {DateTimeUtil} from './date-time-util';
 import {Mass} from '../model/mass';
@@ -210,6 +212,27 @@ export class MassUtil {
       calEvents.push(...calendarEvents);
     });
     return calEvents;
+  }
+
+  /**
+   * Események a szerver időpontjaival. A cím, a szín és a hossz a szabályból készült eseményé,
+   * a napokat a szerver mondja meg.
+   */
+  public static createEventsFromStarts(ruleEvents: CalendarEvent[], starts: Record<string, string[]>): EventInput[] {
+    // Egy misének időszak-példányonként külön eseménye van, mintának az első elég.
+    const templates = new Map<number, CalendarEvent>();
+    for (const event of ruleEvents) {
+      const massId = event.extendedProps.massId!;
+      if (!templates.has(massId)) {
+        templates.set(massId, event);
+      }
+    }
+
+    return [...templates].flatMap(([massId, {title, color, duration, extendedProps}]) =>
+      (starts[massId] ?? []).map(start => ({
+        title, color, extendedProps, start,
+        ...(duration && {end: DateTime.fromISO(start).plus(duration).toFormat("yyyy-MM-dd'T'HH:mm")}),
+      })));
   }
 
   public static createEventByPeriods(event: CalendarEvent, periods: GeneratedPeriod[]): CalendarEvent[] {
