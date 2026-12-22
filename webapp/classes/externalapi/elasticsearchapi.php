@@ -444,8 +444,10 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 * jövőbeli alak-változás így ingyen kap kiváltót.
 	 *
 	 * 2: #157, a `category` mező.
+	 * 3: #950, nem az alak, hanem a tartalom változott: a havi szabály napjai. Az
+	 *    indexben a karácsonyi misék 24-én ülnek, és a kódjavítás után is ott maradnának.
 	 */
-	const MASS_INDEX_SCHEMA = 2;
+	const MASS_INDEX_SCHEMA = 3;
 
 	private static function massIndexState(): array {
 		$empty = ['empty' => true, 'created_at' => null, 'indexed_at' => null, 'max_start_date' => null, 'schema' => 0];

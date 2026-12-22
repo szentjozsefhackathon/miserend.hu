@@ -27,15 +27,9 @@ class Ical extends \Html\Html {
         $this->church = $church;
         $masses = CalMass::where('church_id', $tid)->get()->all();
 
-        $massPeriods = CalMass::generateMassPeriodInstancesForYears( $masses, [], [date('Y'),date('Y')+1]);
-        foreach($massPeriods as $k => $mass) {
-            $rrule = new SimpleRRule($mass['rrule']);
-            $occ = reset($rrule->getOccurrences());            
-            
-            $massPeriods[$k]['start_date'] = $occ->toString();
-            
-
-        }
+        $massPeriods = self::withFirstOccurrence(
+            CalMass::generateMassPeriodInstancesForYears($masses, [], [date('Y'), date('Y') + 1])
+        );
         $ical = $this->generateIcal($massPeriods, $church, $tid);
 
         // Output headers for .ics
@@ -46,6 +40,69 @@ class Ical extends \Html\Html {
   
         echo $ical;
         exit;
+    }
+
+    /**
+     * Minden időszak-példány az első alkalmával kezdődik; amelyikre nem esik alkalom,
+     * az kimarad a naptárból.
+     *
+     * Eddig az üres kibontás (`reset([])` → false) a templom TELJES iCal-ját vitte el
+     * („Call to a member function toString() on false"), és a feliratkozó naptár
+     * helyett HTML-hibaoldalt kapott. Üres például a március 28-ig tartó időszak
+     * „ötödik vasárnapja", ha arra az időszakra nem esik ötödik vasárnap.
+     */
+    public static function withFirstOccurrence(array $massPeriods): array {
+        foreach ($massPeriods as $k => $mass) {
+            $occurrences = (new SimpleRRule($mass['rrule']))->getOccurrences();
+            $first = reset($occurrences);
+            if ($first === false) {
+                unset($massPeriods[$k]);
+                continue;
+            }
+            $massPeriods[$k]['start_date'] = $first->toString();
+        }
+        return $massPeriods;
+    }
+
+    /**
+     * Az UNTIL értéke UTC-ben, `Z`-vel.
+     *
+     * A DTSTART-nak zónája van (TZID=Europe/Budapest), ilyenkor az RFC 5545 szerint az
+     * UNTIL csak UTC-idő lehet. Eddig a `Z` lemaradt, a naptárprogram az UTC-számjegyeket
+     * helyi időnek olvasta, és a záró nap utolsó egy-két órája kiesett; a szigorú
+     * feldolgozó az egész szabályt eldobhatja. A csak dátumos határ a nap végét jelenti.
+     */
+    public static function untilValue($until): string {
+        $zona = new \DateTimeZone('Europe/Budapest');
+        $until = (string) $until;
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $until)) {
+            $until .= 'T23:59:59';
+        }
+        return (new \DateTime($until, $zona))->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\\THis\\Z');
+    }
+
+    /**
+     * Az EXDATE értékei: az elmaradó alkalom KEZDETE, a DTSTART zónájában.
+     *
+     * A naptárprogram csak azt az alkalmat hagyja ki, amelynek a kezdete pontosan
+     * egyezik (RFC 5545). A kivételek viszont napok (`2026-12-25`), és eddig
+     * UTC-éjfélként mentek ki a budapesti zóna címkéjével: `20261224T230000`, vagyis
+     * 24-én 23:00. Ilyen alkalom nincs, így a feliratkozók naptárában a hétköznapi
+     * mise karácsonykor és adventben is ott maradt a helyette tartott misék mellett.
+     *
+     * @param string[] $napok  'Y-m-d' napok, ahogy a SimpleRRule is összeveti őket
+     * @param mixed    $dtstart a szabály kezdete; ebből a helyi kezdési idő
+     * @return string[]
+     */
+    public static function exdateValues(array $napok, $dtstart): array {
+        $zona = new \DateTimeZone('Europe/Budapest');
+        $ido = $dtstart !== null && $dtstart !== ''
+            ? (new \DateTime((string) $dtstart, $zona))->setTimezone($zona)->format('His')
+            : '000000';
+
+        return array_map(static function ($nap) use ($zona, $ido): string {
+            return (new \DateTime((string) $nap, $zona))->setTimezone($zona)->format('Ymd') . 'T' . $ido;
+        }, array_values($napok));
     }
 
     private function formatIcsDate(string $iso): string {
@@ -70,15 +127,25 @@ class Ical extends \Html\Html {
         // Accept either the rrule array or an array that also contains 'exdate'
         if (!$rrule || !is_array($rrule)) return ['rrule' => '', 'exdate' => ''];
         $parts = [];
+        $eves = strtolower((string) ($rrule['freq'] ?? '')) === 'yearly';
         foreach ($rrule as $k => $v) {
             // skip exdate here; handle later
             if ($k === 'exdate') continue;
+
+            // Az éves szabály napját a szerver (SimpleRRule) a dátumból veszi, a hét napját
+            // és a BYSETPOS-t nem nézi. Az iCal is ezt adja ki: egy régi adatban maradt
+            // `BYDAY=TH` mellett a naptárprogram az újévi misét jan. 7-ére, csütörtökre tenné.
+            if ($eves && in_array($k, ['byweekday', 'bysetpos'], true)) continue;
 
             if($k == 'byweekday') $k = 'byday';
 
             if ($k === 'dtstart') continue;
             if ($k === 'until') {
-                $parts[] = 'UNTIL=' . $this->formatIcsDate($v);
+                // RFC 5545: COUNT és UNTIL nem állhat együtt. A COUNT-os időszakpéldánynál
+                // a withFirstOccurrence már kiszűrte, ha az első alkalom az UNTIL után esne.
+                if (!isset($rrule['count'])) {
+                    $parts[] = 'UNTIL=' . self::untilValue($v);
+                }
                 continue;
             }
             if (is_array($v)) {
@@ -97,14 +164,26 @@ class Ical extends \Html\Html {
         // handle exdate if present: build a single EXDATE line with TZID
         $exdateLine = '';
         if (isset($rrule['exdate']) && is_array($rrule['exdate']) && count($rrule['exdate']) > 0) {
-            $formatted = array_map(function($d){ 
-                $dt = new \DateTime($d);
-                return $dt->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\\THis');
-            }, $rrule['exdate']);
+            $formatted = self::exdateValues($rrule['exdate'], $rrule['dtstart'] ?? null);
             $exdateLine = 'EXDATE;TZID=Europe/Budapest:' . implode(',', $formatted);
         }
 
         return ['rrule' => $rruleStr, 'exdate' => $exdateLine];
+    }
+
+    /**
+     * Az évhatáron átnyúló időszak-példány januári részének UID-toldaléka.
+     *
+     * A szerver a példányokat évenként vágja, így egy októbertől márciusig tartó példány
+     * két eseményként megy ki. Eddig mindkettő a `mise-példány` UID-et kapta, a
+     * naptárprogram a kettőt egy eseménynek vette, és az egyik felét eldobta: a
+     * feliratkozónál eltűnt a téli vagy a tanévi miserend egyik fele. A január 1-jén
+     * kezdődő rész `-ÉÉÉÉ` toldalékot kap. Az első rész UID-je nem változik, a januárié
+     * pedig az évfordulón át is ugyanaz marad.
+     */
+    public static function uidPartSuffix(array $mass): string {
+        $kezdet = (string) ($mass['rrule']['dtstart'] ?? '');
+        return preg_match('/^(\d{4})-01-01/', $kezdet, $m) ? '-' . $m[1] : '';
     }
 
     /**
@@ -179,7 +258,7 @@ class Ical extends \Html\Html {
         if (empty($mass['start_date'])) return [];
         $start = date('Y-m-d\TH:i:s\Z',strtotime($mass['start_date']));
         $lines[] = 'BEGIN:VEVENT';
-        $uid = $mass['mass_id']."-".$mass['generated_period_id']."@".$this->uidHost();
+        $uid = $mass['mass_id']."-".$mass['generated_period_id'].self::uidPartSuffix($mass)."@".$this->uidHost();
         $lines[] = 'UID:' . $uid;
         $lines[] = 'DTSTAMP:' . gmdate('Ymd\\THis\\Z');         
         $lines[] = 'DTSTART;TZID=Europe/Budapest:' . $this->formatIcsDate($start);
