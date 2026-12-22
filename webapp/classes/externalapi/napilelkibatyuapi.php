@@ -12,6 +12,9 @@ class NapilelkibatyuApi extends \ExternalApi\ExternalApi {
 	public $cache = "1 week"; //false or any time in strtotime() format
 	public $testQuery = false;
 
+	/** Ennél hosszabb időszaknak csak az eleje kap liturgikus napokat. */
+	private const MAX_RANGE = '+1 year';
+
 	function __construct()
 	{
 		$this->testQuery = date('Y-m-d') . ".json";
@@ -48,39 +51,24 @@ class NapilelkibatyuApi extends \ExternalApi\ExternalApi {
 		$fromDate = explode('T', $from)[0];
 		$untilDate = explode('T', $until)[0];
 		
-		// Get start and end timestamps
+		// Minden év egy külön, nagy fájl, ezért egyszerre legfeljebb egy évnyit adunk.
 		$startTimestamp = strtotime($fromDate);
-		$endTimestamp = strtotime($untilDate);
-		
-		// Collect years to fetch
-		$yearsToFetch = [];
-		$currentDate = $startTimestamp;
-		while ($currentDate <= $endTimestamp) {
-			$year = date('Y', $currentDate);
-			if (!in_array($year, $yearsToFetch)) {
-				$yearsToFetch[] = $year;
-			}
-			$currentDate = strtotime('+1 day', $currentDate);
-		}
-		
-		// Fetch API data for all needed years
-		foreach ($yearsToFetch as $year) {
-			$this->fetchApiData($year);
-		}
-		
-		// Build result array
+		$endTimestamp = min(strtotime($untilDate), strtotime(self::MAX_RANGE, $startTimestamp));
+
 		$result = [];
-		$currentDate = $startTimestamp;
-		while ($currentDate <= $endTimestamp) {
-			$dateStr = date('Y-m-d', $currentDate);
-			
+		$loadedYear = null;
+		for ($day = $startTimestamp; $day <= $endTimestamp; $day = strtotime('+1 day', $day)) {
+			// Egyszerre csak egy év adata van a memóriában, ezért évváltáskor újat töltünk be.
+			if (date('Y', $day) !== $loadedYear) {
+				$loadedYear = date('Y', $day);
+				$this->fetchApiData($loadedYear);
+			}
+			$dateStr = date('Y-m-d', $day);
 			if (isset($this->jsonData->$dateStr)) {
 				$result[$dateStr] = $this->extractDateInfo($dateStr);
 			}
-			
-			$currentDate = strtotime('+1 day', $currentDate);
 		}
-		
+
 		return $result;
 	}
 
@@ -112,6 +100,8 @@ class NapilelkibatyuApi extends \ExternalApi\ExternalApi {
 	 */
 	private function fetchApiData($year) {
 		$this->query = $year . ".json";
+		// A run() a már meglévő címet nem cseréli le, ezért a második év is az elsőt töltötte be.
+		$this->buildQuery();
 		$this->run();
 	}
 
