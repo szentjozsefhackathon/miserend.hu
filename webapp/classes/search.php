@@ -148,9 +148,9 @@ class Search {
         return new self('masses');
     }
 
-    /** A templomkereső. A hívók itt is csak a megnevezett szűrőket használják. */
+    /** A templomkereső a NAME_SEARCH beállítás szerint: Elasticsearch (alapból) vagy MariaDB. */
     public static function churches(): self {
-        return new self('churches');
+        return \ChurchSearch::enabled() ? new \ChurchSearch() : new self('churches');
     }
 
     function addMust($condition) {
@@ -215,9 +215,11 @@ class Search {
         }
     }
 
-    function keyword($keyword) {
+    /** @param bool $typing még gépelik (javaslatok): csak az adatbázisból kereső változat nézi, l. NameSearch::find() */
+    function keyword($keyword, bool $typing = false) {
         if (empty($keyword)) return;
         $this->filters[] = "Kulcsszó: " . htmlspecialchars($keyword);
+        if ($this->massOrChurch === 'mass' && \ChurchSearch::enabled()) return $this->keywordFromNameSearch($keyword);
 
         if($this->massOrChurch === 'mass') {
             $prefix = 'church.';
@@ -293,6 +295,40 @@ class Search {
         }
 
         $this->query['bool']['must'][] = ['bool' => $bool ];
+    }
+
+    /**
+     * Misekeresés az Elasticsearch-ből, NAME_SEARCH=sql mellett: a beírt szövegre illő
+     * templomokat a NameSearch adja, a területeket is beleértve. A mise címe és megjegyzése
+     * ugyanúgy találat, mint a keyword()-ben.
+     */
+    private function keywordFromNameSearch(string $keyword): void {
+        try {
+            $churches = \NameSearch::find($keyword)['churches'];
+        } catch (\Illuminate\Database\QueryException $e) {
+            // A kereső nem elérhető: ez nem „0 találat", l. #575.
+            error_log('[Search] ' . $e->getMessage());
+            $this->searchFailed = true;
+            $this->query['bool']['must'][] = ['match_none' => new \stdClass()];
+            return;
+        }
+
+        $should = [
+            ['match'    => ['title'   => ['query' => $keyword, 'boost' => 14]]],
+            ['wildcard' => ['title'   => ['value' => '*' . mb_strtolower($keyword) . '*', 'boost' => 6]]],
+            ['match'    => ['comment' => ['query' => $keyword, 'boost' => 3]]],
+        ];
+        if ($churches !== []) {
+            // A pontszám is a NameSearch-é, így a sorrend is az.
+            $should[] = ['script_score' => [
+                'query'  => ['terms' => ['church.id' => array_map('strval', array_keys($churches))]],
+                'script' => [
+                    'source' => "((Number) params.scores[doc['church.id'].value.toString()]).doubleValue()",
+                    'params' => ['scores' => $churches],
+                ],
+            ]];
+        }
+        $this->query['bool']['must'][] = ['bool' => ['should' => $should]];
     }
 
     /**

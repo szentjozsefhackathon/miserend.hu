@@ -78,6 +78,9 @@ return [
      */
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'updateChurches',             'frequency' => '6 hours'],
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'updateMasses',               'frequency' => '6 hours'],
+    // Az adatbázisból kereső változat szavai (NAME_SEARCH=sql). Mentéskor is frissülnek, ez az
+    // OSM-ből jött neveket hozza be.
+    ['class' => '\NameIndex',                     'function' => 'cron',                       'frequency' => '6 hours'],
     // A teljes indexépítés akkor is hagyhat lyukat, ha közben elhasal valami; ez varrja
     // össze. Élesben 631 misézőhely maradt ki így a keresésből.
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'reindexMissingMasses',       'frequency' => '6 hours'],

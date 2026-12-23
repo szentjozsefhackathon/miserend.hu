@@ -224,6 +224,31 @@ SELECT COUNT(*) FROM cal_masses
 -- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
 ```
 
+### `nevkereso-tablak.sql`
+
+Két új tábla a templomkeresőnek: `search_words` és `search_word_churches`, és két index a
+`boundaries` neveire. Akkor kell, ha a keresés az adatbázisból megy (`NAME_SEARCH=sql` a
+szerver `.env` fájljában, utána `docker compose up -d`). Az alapértelmezett `elastic` mellett
+nincs teendő: a táblákhoz se mentés, se cron nem nyúl. Meglévő adatot nem módosít,
+újrafuttatható. Visszaút: `NAME_SEARCH=elastic`, más teendő nincs.
+
+A táblák üresek, átállás előtt és után is fel kell tölteni őket (néhány másodperc, bármikor
+megismételhető, a beállítástól függetlenül). A második feltöltés hozza be, amit a kettő között
+mentettek:
+
+```bash
+docker exec -w /miserend/webapp <konténer> php -r '$_SERVER["REQUEST_METHOD"] = "GET"; require "load.php"; NameIndex::refreshAll();'
+```
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.TABLES
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME IN ('search_words', 'search_word_churches');
+-- 2-nél kevesebb -> még kell
+SELECT COUNT(*) FROM search_word_churches;
+-- 0 -> még fel kell tölteni
+```
+
 ---
 
 ## Nem SQL, de deploy után kell

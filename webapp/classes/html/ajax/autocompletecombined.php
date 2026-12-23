@@ -206,7 +206,7 @@ class AutocompleteCombined extends Ajax {
         // ── 2. Templomok ─────────────────────────────────────────────────────
         $churchLimit = 9;
         $churchSearch = \Search::churches();
-        $churchSearch->keyword($text);
+        $churchSearch->keyword($text, true);
         $churchSearch->withoutChurches($excludedChurchIds);
 
         // Ha van kiválasztott határterület, a templomkeresést arra szűkítjük

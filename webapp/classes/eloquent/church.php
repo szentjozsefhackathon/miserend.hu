@@ -2764,6 +2764,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             // Ha a templom nem engedélyezett (ok != 'i'), akkor töröljük az Elasticsearchből
             ElasticsearchApi::deleteChurches([$this->id]);
         }
+        \NameIndex::refreshAfterSave([$this->id]);
 
         // A parent::save() visszatérési értéke eddig elveszett: a save() null-lal tért
         // vissza bool helyett, tehát a hívó nem tudta megnézni, sikerült-e a mentés.
