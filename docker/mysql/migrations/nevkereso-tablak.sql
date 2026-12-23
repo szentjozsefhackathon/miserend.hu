@@ -9,8 +9,8 @@
 -- megkeresünk.
 --
 -- A táblákat a `NameIndex` tölti a templomok adataiból, bármikor újraépíthetők. Meglévő
--- adatot nem módosít, újrafuttatható. Amíg a NAME_SEARCH
--- `elastic`, semmi nem olvassa és nem írja őket. Átállás: docs/deploy-lepesek.md.
+-- adatot nem módosít, újrafuttatható. Amíg a NAME_SEARCH és a
+-- MASS_SEARCH is `elastic`, semmi nem olvassa és nem írja őket. Átállás: docs/deploy-lepesek.md.
 --
 -- FUTTATÁS:
 --   docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \

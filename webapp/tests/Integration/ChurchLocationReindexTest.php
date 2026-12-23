@@ -21,6 +21,9 @@ class ChurchLocationReindexTest extends TestCase {
 
     protected function setUp(): void {
         parent::setUp();
+        if (!\Search::usesElasticsearch()) {
+            $this->markTestSkipped('A keresés az adatbázisból megy, nincs index.');
+        }
 
         $this->elastic = new \ExternalApi\ElasticsearchApi();
         if (!$this->elastic->isexistsIndex('churches')) {

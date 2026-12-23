@@ -14,6 +14,9 @@ class SearchCategoriesFilterTest extends TestCase {
 
     protected function setUp(): void {
         parent::setUp();
+        if (!\Search::usesElasticsearch()) {
+            $this->markTestSkipped('A keresés az adatbázisból megy, nincs index.');
+        }
         if (!(new \ExternalApi\ElasticsearchApi())->isexistsIndex('mass_index')) {
             $this->markTestSkipped('Nincs mass_index ebben a környezetben.');
         }

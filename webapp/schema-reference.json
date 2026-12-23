@@ -395,6 +395,79 @@
         }
       }
     },
+    "cal_mass_dates": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_uca1400_ai_ci",
+      "columns": {
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "mass_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "start_utc": {
+          "type": "datetime",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "duration": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": "0",
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "church_id",
+            "start_utc",
+            "mass_id"
+          ]
+        },
+        "start_church": {
+          "unique": false,
+          "columns": [
+            "start_utc",
+            "church_id"
+          ]
+        }
+      }
+    },
+    "cal_mass_dates_stale": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_uca1400_ai_ci",
+      "columns": {
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "marked_at": {
+          "type": "datetime",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "church_id"
+          ]
+        }
+      }
+    },
     "cal_periods": {
       "engine": "InnoDB",
       "collation": "utf8mb4_unicode_ci",
@@ -3334,7 +3407,7 @@
   "_meta": {
     "generated_at": "2026-12-23T20:01:17+01:00",
     "source_schema": "miserend",
-    "initdb_fingerprint": "0be9fcb537bbd85b52501145b9a2dba0c0266fbe07c323d157b40e7fbbeaf7df",
+    "initdb_fingerprint": "87302c7d4604bfa0399351c86c637ee55392b0c9426f8b5cbfb006e13aa80e36",
     "initdb_files": {
       "00-users.sh": "e4f1149c70b9b0b44ce0ba172110ca07ad099fffaf720876e45e8a0a5cb910f8",
       "01-create-database.sql": "dec66da6495a0d5ee007beda9e2be684b104cb4875b12ba0cf21ebae81874385",
@@ -3354,6 +3427,7 @@
       "13-emails-error-reason.sql": "d104b534204416e523da52989375fda0696d8a4520bd19892664d67d78ab92c0",
       "15-attributes-unique.sql": "613796ef5bbdc06f736176b57b5e8da288ed40d07ed75858caa8302fb2fbac5b",
       "16-notification-digest.sql": "3f6e22de9be67f2a753224d108afa56bda1b88d20be26c71f3dbc2c2f20819f2",
+      "18-mise-idopontok.sql": "47c1710bba25a62069b3f8a935894aacb6c0002e86fd7cf7fa4b0b76385e637d",
       "18-nevkereso-tablak.sql": "6a7f221848b9d5f9e606efc6b8244ca5c14d4997230d95da85d4b3810f5027db"
     }
   }

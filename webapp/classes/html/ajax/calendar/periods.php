@@ -124,6 +124,8 @@ class Periods extends \Html\Ajax\Calendar\CalendarApi {
         foreach ($this->years as $year) {
             try {
                 CalPeriod::generateCalGeneratedPeriods($year);
+                // Az időszakok minden templom miseidőpontjait érintik, ennyi idő mentéskor nincs.
+                \MassDateTable::markAllStale();
             } catch (\Exception $e) {
                 $this->sendJsonError("$year: " . $e->getMessage(), 422);
             }

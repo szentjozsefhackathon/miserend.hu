@@ -143,14 +143,22 @@ class Search {
 
     }
 
-    /** A misekereső. A hívók csak a megnevezett szűrőket használják, a lekérdezést nem ismerik. */
+    /**
+     * A misekereső a MASS_SEARCH beállítás szerint: Elasticsearch (alapból) vagy MariaDB.
+     * A hívók csak a megnevezett szűrőket használják, a lekérdezést nem ismerik.
+     */
     public static function masses(): self {
-        return new self('masses');
+        return \MassSearch::enabled() ? new \MassSearch() : new self('masses');
     }
 
     /** A templomkereső a NAME_SEARCH beállítás szerint: Elasticsearch (alapból) vagy MariaDB. */
     public static function churches(): self {
         return \ChurchSearch::enabled() ? new \ChurchSearch() : new self('churches');
+    }
+
+    /** Kell-e Elasticsearch: igen, amíg legalább az egyik kereső abból dolgozik. Az indexet is csak akkor frissítjük. */
+    public static function usesElasticsearch(): bool {
+        return !(\MassSearch::enabled() && \ChurchSearch::enabled());
     }
 
     function addMust($condition) {

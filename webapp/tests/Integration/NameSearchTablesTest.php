@@ -275,6 +275,8 @@ class NameSearchTablesTest extends TestCase {
     /** Amíg a táblák nem kellenek, mentés és cron sem nyúl hozzájuk: lehet, hogy meg sincsenek. */
     public function testHasznalatonKivulNemFrissul(): void {
         $id = $this->church('Kvarcfalva', 'Örvénykő-templom');
+        $masses = $_SERVER['MASS_SEARCH'] ?? null;
+        $_SERVER['MASS_SEARCH'] = 'elastic';
         $queries = [];
         foreach (['elastic', 'sql'] as $_SERVER['NAME_SEARCH']) {
             DB::connection()->flushQueryLog();
@@ -287,6 +289,11 @@ class NameSearchTablesTest extends TestCase {
             }
             $queries[] = count(DB::connection()->getQueryLog());
             DB::connection()->disableQueryLog();
+        }
+        if ($masses === null) {
+            unset($_SERVER['MASS_SEARCH']);
+        } else {
+            $_SERVER['MASS_SEARCH'] = $masses;
         }
 
         self::assertSame(0, $queries[0]);

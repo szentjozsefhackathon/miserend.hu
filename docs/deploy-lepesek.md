@@ -227,14 +227,13 @@ SELECT COUNT(*) FROM cal_masses
 ### `nevkereso-tablak.sql`
 
 Két új tábla a templomkeresőnek: `search_words` és `search_word_churches`, és két index a
-`boundaries` neveire. Akkor kell, ha a keresés az adatbázisból megy (`NAME_SEARCH=sql` a
-szerver `.env` fájljában, utána `docker compose up -d`). Az alapértelmezett `elastic` mellett
-nincs teendő: a táblákhoz se mentés, se cron nem nyúl. Meglévő adatot nem módosít,
-újrafuttatható. Visszaút: `NAME_SEARCH=elastic`, más teendő nincs.
+`boundaries` neveire. Akkor kell, ha a keresés az adatbázisból megy (`NAME_SEARCH=sql` vagy
+`MASS_SEARCH=sql` a szerver `.env` fájljában, utána `docker compose up -d`). Az alapértelmezett
+`elastic` mellett nincs teendő: a táblákhoz se mentés, se cron nem nyúl. Meglévő adatot nem
+módosít, újrafuttatható. Az átállás és a visszaút lépései az „Elasticsearch” résznél vannak.
 
 A táblák üresek, átállás előtt és után is fel kell tölteni őket (néhány másodperc, bármikor
-megismételhető, a beállítástól függetlenül). A második feltöltés hozza be, amit a kettő között
-mentettek:
+megismételhető, a beállítástól függetlenül):
 
 ```bash
 docker exec -w /miserend/webapp <konténer> php -r '$_SERVER["REQUEST_METHOD"] = "GET"; require "load.php"; NameIndex::refreshAll();'
@@ -247,6 +246,30 @@ SELECT COUNT(*) FROM information_schema.TABLES
 -- 2-nél kevesebb -> még kell
 SELECT COUNT(*) FROM search_word_churches;
 -- 0 -> még fel kell tölteni
+```
+
+### `mise-idopontok.sql`
+
+Két új tábla a misekereséshez: `cal_mass_dates` (minden miseidőpont egy sor) és
+`cal_mass_dates_stale` (frissítésre váró templomok). Csak hozzáad. Akkor kell, ha
+`MASS_SEARCH=sql`; a beírt szavakhoz a `nevkereso-tablak.sql` táblái is kellenek. Az
+alapértelmezett `elastic` mellett nincs teendő: a táblákhoz se mentés, se cron nem nyúl. Az
+átállás és a visszaút lépései az „Elasticsearch” résznél vannak.
+
+A feltöltés (egy-két perc, közben az oldal használható, a beállítástól függetlenül bármikor
+megismételhető):
+
+```bash
+docker exec <konténer> php -r 'chdir("/miserend/webapp"); $_SERVER["REQUEST_METHOD"] = false; require "load.php"; MassDateTable::refreshAll();'
+```
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.TABLES
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME IN ('cal_mass_dates', 'cal_mass_dates_stale');
+-- 2-nél kevesebb -> még kell
+SELECT COUNT(*) FROM cal_mass_dates;
+-- 0 -> a feltöltés még hátravan
 ```
 
 ---
@@ -301,6 +324,33 @@ A szenzoros végpont (gyóntatás-érzékelő) enélkül nem fogad adatot. Körn
 nem migráció.
 
 ### Elasticsearch
+
+**Átállás az adatbázisra.**
+
+1. A `nevkereso-tablak.sql` és a `mise-idopontok.sql` futtatása.
+2. A táblák feltöltése a két fájlnál leírt paranccsal.
+3. `NAME_SEARCH=sql` és `MASS_SEARCH=sql` a szerver `.env` fájljában, utána `docker compose up -d`.
+4. A táblák feltöltése még egyszer: ez hozza be, amit a 2. és a 3. lépés között mentettek.
+
+Innentől mentéskor és a cronokkal maguktól frissülnek. Ha a két beállítás közül csak az egyik
+`sql`, a lépések ugyanezek. Ha egyszer visszaálltál `elastic`-ra, a következő átállásnál a 2-4.
+lépés megint kell, mert közben a táblák nem frissülnek.
+
+Ha mindkettő `sql`, az oldalnak nem kell Elasticsearch: nem kérdezi, és az indexeit sem frissíti, a crons-táblában maradt sorai rögtön
+visszatérnek. Amíg az egyik `elastic`, minden index frissül, mint eddig. A /health mindig annak a
+keresőnek az állapotát mutatja, amelyik dolgozik.
+
+**Visszaút.** Az index az átállás napján megállt, ezért előbb újra kell építeni (30+ perc). A két
+`-e` miatt ez a parancs az Elasticsearch-csel dolgozik, közben az oldal még az adatbázisból keres:
+
+```bash
+docker exec -e NAME_SEARCH=elastic -e MASS_SEARCH=elastic <konténer> php -r 'chdir("/miserend/webapp"); $_SERVER["REQUEST_METHOD"] = false; require "load.php"; use ExternalApi\ElasticsearchApi as E; $ids = Eloquent\Church::where("ok", "i")->pluck("id")->all(); $hidden = Eloquent\Church::withTrashed()->whereNotIn("id", $ids)->pluck("id")->all(); E::updateChurches(); E::deleteChurches($hidden); (new E)->deleteMasses($hidden); E::updateMasses([], $ids);'
+```
+
+Ha lefutott, a két beállítás vissza `elastic`-ra, utána `docker compose up -d`. Amit az újraépítés
+közben mentettek, azt a következő `updateMasses` (6 óránként) hozza be.
+
+A többi pont arra az esetre szól, amikor az Elasticsearch is dolgozik.
 
 Ezekhez **nincs teendő**: a `reindexMissingMasses` és — a #826 óta — a
 `reindexChurchesWithoutLocation` cron magától pótolja a kimaradt dokumentumokat.

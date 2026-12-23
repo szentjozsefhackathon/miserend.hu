@@ -206,7 +206,8 @@ services:
       # #171: a konténer maga ütemezze-e a cront. Alapból ki: az éles telepítés ma a
       # hosztról ütemez, és ha mindkettő menne, kétszer futna minden munka.
       - CRON_ENABLED=${CRON_ENABLED:-0}
-      # Miből dolgozik a templomkereső: elastic vagy sql (docs/deploy-lepesek.md, nevkereso-tablak.sql).
+      # Miből dolgozik a kereső: elastic vagy sql (docs/deploy-lepesek.md, „Átállás az adatbázisra”).
+      - MASS_SEARCH=${MASS_SEARCH:-elastic}
       - NAME_SEARCH=${NAME_SEARCH:-elastic}
       - CRON_INTERVAL=${CRON_INTERVAL:-300}
       - SMTP_HOST=${SMTP_HOST:-}

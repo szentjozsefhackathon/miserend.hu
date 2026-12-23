@@ -95,8 +95,30 @@
 		{% endfor %}
 	</table>
 	
-	<h3 id="elasticsearch">ElasticSearch állapot</h3>
-	<p>A keresőnk az ElasticSearch szolgáltatást használja. Az alábbi táblázat az indexek állapotát mutatja.</p>
+	<h3 id="elasticsearch">A kereső állapota</h3>
+	{% if searchTables %}
+	<p>{{ usesElasticsearch ? (massSearchInSql ? 'A misekereső' : 'A templomkereső') ~ ' az adatbázisból dolgozik.' : 'A keresőnk az adatbázisból dolgozik, Elasticsearch nem kell hozzá.' }}</p>
+	<table class="table table-hover table-condensed table-striped">
+		<tr>
+			<th>mi van benne</th>
+			<th>tábla</th>
+			<th>sor</th>
+			<th>templom</th>
+			<th>állapot</th>
+		</tr>
+		{% for table in searchTables %}
+			<tr{% if not table.rows %} class="table-danger"{% endif %}>
+				<td>{{ table.search }}</td>
+				<td>{{ table.table }}</td>
+				<td>{{ table.rows is null ? '?' : table.rows|number_format(0, '.', ' ') }}</td>
+				<td>{{ table.churches is null ? '?' : table.churches|number_format(0, '.', ' ') }}</td>
+				<td>{{ table.note }}</td>
+			</tr>
+		{% endfor %}
+	</table>
+	{% endif %}
+	{% if usesElasticsearch %}
+	<p>{{ massSearchInSql ? 'A templomkereső' : (churchSearchInSql ? 'A misekereső' : 'A keresőnk') }} az ElasticSearch szolgáltatást használja. Az alábbi táblázat az indexek állapotát mutatja.</p>
 	<table class="table table-hover table-condensed table-striped">
 		<tr>
 			<th>health</th>
@@ -124,23 +146,24 @@
 			</tr>
 		{% endfor %}
 	</table>
-	
+	{% endif %}
+
 	{# A távolság szerinti templomkeresés kizárólag a `location` geo_pointra szűr.
 	   Ha az indexben nincs kitöltve, a keresés némán nem talál semmit — nem hiba,
 	   csak nulla találat. Egyedül teljes újraindexelés javítja. #}
 	<p style="margin-top: 15px;">
-		<h4>Indexelt templomok <code>location</code> nélkül (távolság-keresés):</h4>
+		<h4>{% if churchSearchInSql %}Templomok koordináta nélkül{% else %}Indexelt templomok <code>location</code> nélkül{% endif %} (távolság-keresés):</h4>
 		{% if churchesMissingLocation is null %}
 			<span class="badge bg-secondary" style="font-size: 1.1em; padding: 0.5em 0.8em;">nem kérdezhető</span>
 		{% elseif churchesMissingLocation.missing == 0 %}
 			<span class="badge bg-success" style="font-size: 1.3em; padding: 0.6em 0.9em;">0</span>
-			<small class="text-muted">/ {{ churchesMissingLocation.indexed }} indexelt</small>
+			<small class="text-muted">/ {{ churchesMissingLocation.indexed }} {{ churchSearchInSql ? 'látható' : 'indexelt' }}</small>
 		{% else %}
 			{% set arany = churchesMissingLocation.indexed > 0
 				? (churchesMissingLocation.missing * 100 / churchesMissingLocation.indexed)|round
 				: 0 %}
 			<span class="badge {{ arany > 10 ? 'bg-danger' : 'bg-warning' }}" style="font-size: 1.3em; padding: 0.6em 0.9em;">{{ churchesMissingLocation.missing }}</span>
-			<small class="text-muted">/ {{ churchesMissingLocation.indexed }} indexelt ({{ arany }}%)</small>
+			<small class="text-muted">/ {{ churchesMissingLocation.indexed }} {{ churchSearchInSql ? 'látható' : 'indexelt' }} ({{ arany }}%)</small>
 			<div class="alert alert-warning" style="margin-top: 8px;">
 				Ezeket a templomokat a „X km-en belül" keresés <strong>nem találja meg</strong>.
 				{# #826: a tanács attól függ, MIÉRT hiányzik a mező. Újraindexeléssel csak
@@ -161,7 +184,7 @@
 	</p>
 
 	<p style="margin-top: 15px;">
-		<h4>Misézőhelyek misékkel, de elastic-misék nélkül:</h4>
+		<h4>Misézőhelyek misékkel, de {{ massSearchInSql ? 'idei sor nélkül a cal_mass_dates táblában' : 'elastic-misék nélkül' }}:</h4>
 		{% if churchesWithNoElasticMassesCount < 10 %}
 			<span class="badge bg-success" style="font-size: 1.3em; padding: 0.6em 0.9em;">{{ churchesWithNoElasticMassesCount }}</span>
 		{% elseif churchesWithNoElasticMassesCount > 100 %}
@@ -206,7 +229,7 @@
 					{% endif %}
 					</td>
 					<td style="text-align: center;">
-						<button class="btn btn-sm btn-outline-primary regenerate-btn" data-church-id="{{ church.id }}" title="Elasticsearch misék regenerálása">
+						<button class="btn btn-sm btn-outline-primary regenerate-btn" data-church-id="{{ church.id }}" title="A keresőben lévő misék regenerálása">
 							<i class="fas fa-sync-alt"></i>
 						</button>
 					</td>
@@ -599,14 +622,14 @@
 				.then(response => response.json())
 				.then(data => {
 					if (data.success) {
-						alert('Elasticsearch misék sikeresen regenerálva!');
+						alert('A keresőben lévő misék frissültek.');
 					} else {
-						alert('Hiba az elasticsearch misék regenerálása során: ' + (data.message || 'Ismeretlen hiba'));
+						alert('A keresőben lévő miséket nem sikerült frissíteni: ' + (data.message || 'Ismeretlen hiba'));
 					}
 				})
 				.catch(error => {
 					console.error('Error:', error);
-					alert('Hiba az elasticsearch misék regenerálása során: ' + error.message);
+					alert('A keresőben lévő miséket nem sikerült frissíteni: ' + error.message);
 				});
 			});
 		});

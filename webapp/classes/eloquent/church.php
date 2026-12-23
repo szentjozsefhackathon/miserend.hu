@@ -734,12 +734,10 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             ->setTimezone('UTC')->format('Y-m-d\TH:i:s') . 'Z';
 
         try {
-            $byChurch = (new \ExternalApi\ElasticsearchApi())->massesByChurch(
-                $churchIds,
-                $fromUtc,
-                $toUtc,
-                self::getMassTypeKeysFromDefinitions()
-            );
+            $massesByChurch = \MassSearch::enabled()
+                ? [\MassSearch::class, 'massesByChurch']
+                : [new \ExternalApi\ElasticsearchApi(), 'massesByChurch'];
+            $byChurch = $massesByChurch($churchIds, $fromUtc, $toUtc, self::getMassTypeKeysFromDefinitions());
         } catch (\Throwable $e) {
             // A térkép a misék nélkül is használható — ne bukjon el az egész válasz.
             error_log('[#641] hétvégi misék lekérése nem sikerült: ' . $e->getMessage());

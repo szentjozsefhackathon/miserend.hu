@@ -21,9 +21,9 @@ class NameIndex {
     private const CHUNK = 500;
     private const MAX_WORD_LENGTH = 60;
 
-    /** Kellenek-e a táblák a keresőnek. Ha nem, mentéskor és a cronból sem frissülnek. */
+    /** Kellenek-e a táblák valamelyik keresőnek. Ha nem, mentéskor és a cronból sem frissülnek. */
     private static function inUse(): bool {
-        return \ChurchSearch::enabled();
+        return \ChurchSearch::enabled() || \MassSearch::enabled();
     }
 
     /** A 6 óránkénti munka: az OSM-ből jött neveket hozza be. */

@@ -4,6 +4,13 @@ use PHPUnit\Framework\TestCase;
 
 class ElasticsearchApiLoggerTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        if (!\Search::usesElasticsearch()) {
+            $this->markTestSkipped('A keresés az adatbázisból megy, nincs index.');
+        }
+    }
+
     /**
      * When no logger (null) is passed, updateMasses() must not echo anything.
      * This is the scenario used by the /calendar/generate API endpoint.

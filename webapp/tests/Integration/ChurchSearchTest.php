@@ -3,26 +3,36 @@
 use Illuminate\Database\Capsule\Manager as DB;
 use PHPUnit\Framework\TestCase;
 
-/** A templomkeresés az adatbázisból (NAME_SEARCH=sql). */
+/** A templomkeresés az adatbázisból (NAME_SEARCH=sql), és hogy mikor nincs szükség Elasticsearch-re. */
 class ChurchSearchTest extends TestCase {
 
-    private ?string $setting;
+    /** @var array<string, ?string> */
+    private array $settings = [];
     /** @var int[] */
     private array $ids = [];
 
     protected function setUp(): void {
-        $this->setting = $_SERVER['NAME_SEARCH'] ?? null;
-        $_SERVER['NAME_SEARCH'] = 'sql';
+        foreach (['NAME_SEARCH', 'MASS_SEARCH'] as $name) {
+            $this->settings[$name] = $_SERVER[$name] ?? null;
+        }
+        $this->set('sql', 'sql');
         DB::beginTransaction();
     }
 
     protected function tearDown(): void {
         DB::rollBack();
-        if ($this->setting === null) {
-            unset($_SERVER['NAME_SEARCH']);
-        } else {
-            $_SERVER['NAME_SEARCH'] = $this->setting;
+        foreach ($this->settings as $name => $value) {
+            if ($value === null) {
+                unset($_SERVER[$name]);
+            } else {
+                $_SERVER[$name] = $value;
+            }
         }
+    }
+
+    private function set(string $names, string $masses): void {
+        $_SERVER['NAME_SEARCH'] = $names;
+        $_SERVER['MASS_SEARCH'] = $masses;
     }
 
     private function church(string $name, array $data = [], array $attributes = []): int {
@@ -134,10 +144,27 @@ class ChurchSearchTest extends TestCase {
             'alternative_names' => ['Kristálytemplom'], 'varos' => '', 'score' => 0.0], (array) $church);
     }
 
-    public function testTheSettingChoosesTheSearch(): void {
-        foreach (['elastic' => false, 'sql' => true] as $setting => $fromDatabase) {
-            $_SERVER['NAME_SEARCH'] = $setting;
-            self::assertSame($fromDatabase, Search::churches() instanceof ChurchSearch, $setting);
+    public function testElasticsearchIsUsedWhileOneSearchNeedsIt(): void {
+        foreach ([['elastic', 'elastic', true], ['sql', 'elastic', true], ['elastic', 'sql', true], ['sql', 'sql', false]] as [$names, $masses, $used]) {
+            $this->set($names, $masses);
+            self::assertSame($used, Search::usesElasticsearch(), "$names, $masses");
+            self::assertSame($names === 'sql', Search::churches() instanceof ChurchSearch);
         }
+    }
+
+    public function testNothingIsIndexedWithoutElasticsearch(): void {
+        $log = [];
+        $logger = static function ($line) use (&$log) { $log[] = $line; };
+        $before = DB::table('stats_externalapi')->where('name', 'elasticsearch')->sum('count');
+
+        \ExternalApi\ElasticsearchApi::updateChurches([1]);
+        \ExternalApi\ElasticsearchApi::updateChurches();
+        \ExternalApi\ElasticsearchApi::deleteChurches([1]);
+        self::assertSame([], \ExternalApi\ElasticsearchApi::updateMasses([], [1], $logger));
+        self::assertSame(0, \ExternalApi\ElasticsearchApi::reindexMissingMasses(100, $logger)['reindexed']);
+        self::assertSame(0, \ExternalApi\ElasticsearchApi::reindexChurchesWithoutLocation(500, $logger)['reindexed']);
+
+        self::assertCount(3, $log);
+        self::assertSame($before, DB::table('stats_externalapi')->where('name', 'elasticsearch')->sum('count'));
     }
 }
