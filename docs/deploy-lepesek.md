@@ -224,6 +224,19 @@ SELECT COUNT(*) FROM cal_masses
 -- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
 ```
 
+### `latogatoi-megerosites.sql`
+
+Egy új tábla (`visitor_confirmations`) a templomoldal „Jók az időpontok" és „Nem jók" gombjához:
+templomonként az utolsó jelzések napja. Csak hozzáad. Amíg hiányzik, az oldal működik, csak
+jelezni nem lehet.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.TABLES
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='visitor_confirmations';
+-- 0 -> még kell
+```
+
 ---
 
 ## Nem SQL, de deploy után kell
