@@ -507,6 +507,47 @@ describe('MassUtil.getRenumByMass', () => {
   it('weekly páratlan byweekno -> ODD_WEEK', () => {
     expect(MassUtil.getRenumByMass(massWithRrule({dtstart: '2026-03-01T07:00:00', freq: 'weekly', byweekno: [1, 3, 5]}))).toBe(Renum.ODD_WEEK);
   });
+
+  // #957: a migráció előtt mentett, 51-gyel záruló lista is páratlan hét maradjon.
+  it('a régi páratlan lista (1…51) -> ODD_WEEK', () => {
+    const regi = Array.from({length: 26}, (_, i) => 2 * i + 1);
+    expect(MassUtil.getRenumByMass(massWithRrule({dtstart: '2026-03-01T07:00:00', freq: 'weekly', byweekno: regi}))).toBe(Renum.ODD_WEEK);
+  });
+
+  it('az új páratlan lista (1…53) -> ODD_WEEK', () => {
+    const uj = Array.from({length: 27}, (_, i) => 2 * i + 1);
+    expect(MassUtil.getRenumByMass(massWithRrule({dtstart: '2026-03-01T07:00:00', freq: 'weekly', byweekno: uj}))).toBe(Renum.ODD_WEEK);
+  });
+});
+
+/**
+ * #957: a 2026-os ISO-évnek 53 hete van (dec. 28. – 2027. jan. 3.). A szerkesztő eddig
+ * 1…51-et írt a páratlan, 2…52-t a páros hetekre, így az 53. hétre egyik sem esett.
+ * Az 53 páratlan, tehát a páratlan listába kerül.
+ */
+describe('MassUtil.createEventByType (#957: az 53. hét páratlan)', () => {
+  const paratlan = Array.from({length: 27}, (_, i) => 2 * i + 1);
+  const paros = Array.from({length: 26}, (_, i) => 2 * i + 2);
+
+  it('a páratlan heti szabály az 53. hetet is tartalmazza', () => {
+    const event = MassUtil.createEventByType(makeDialogEvent({renum: Renum.ODD_WEEK}), 1);
+
+    expect(event.rrule.byweekno).toEqual(paratlan);
+    expect(event.rrule.byweekno).toContain(53);
+  });
+
+  it('a páros heti szabályban nincs 53', () => {
+    const event = MassUtil.createEventByType(makeDialogEvent({renum: Renum.EVEN_WEEK}), 1);
+
+    expect(event.rrule.byweekno).toEqual(paros);
+  });
+
+  it('a mentett páratlan heti misét a szerkesztő visszatöltéskor is páratlannak látja', () => {
+    const dialogEvent = makeDialogEvent({renum: Renum.ODD_WEEK});
+    const mass = MassUtil.createMass(MassUtil.createEventByType(dialogEvent, 1), dialogEvent, makeChurch(), 1);
+
+    expect(MassUtil.massToDialogEvent(mass).renum).toBe(Renum.ODD_WEEK);
+  });
 });
 
 /**

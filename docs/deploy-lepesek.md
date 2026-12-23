@@ -15,11 +15,15 @@ fut (fejlesztői környezet); az éles adatbázis a `migrations/` fájlokat kéz
 
 ```bash
 # ellenőrzés
-docker exec -i mysql mysql -u root -p miserend < ellenorzo.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < ellenorzo.sql
 
 # futtatás
-docker exec -i mysql mysql -u root -p miserend < docker/mysql/migrations/<fájl>.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < docker/mysql/migrations/<fájl>.sql
 ```
+
+A konténer neve a szerver `.env`-jében álló `PROJECT`-től függ, a `docker ps` mutatja. A
+mariadb:12-ben nincs `mysql` parancs, a `-p` jelszókérés pedig csővel a fájl első sorát
+olvasná jelszónak; ezért a konténer saját `MYSQL_ROOT_PASSWORD`-jét kapja.
 
 A cronok viszont **maguktól** szinkronizálódnak: a `\Eloquent\Cron::init()` minden
 cron-futásnál felveszi a `webapp/fajlok/crons.php`-ból hiányzó sorokat, és a
@@ -92,6 +96,56 @@ SELECT COUNT(*) FROM distances d JOIN distances m
  AND m.toLat=d.fromLat AND m.toLon=d.fromLon;
 -- >0 -> van még duplikátum
 ```
+
+### `957-53-het.sql` — **2026. dec. 28. előtt kell**
+
+A mentett páratlan heti listák végére fűzi az 53. hetet (#957). A 2026-os ISO-évnek 53 hete
+van (dec. 28. – 2027. jan. 3.), és ezen a héten se páros, se páratlan heti alkalom nem volt a
+keresőben, az API-ban, az sqlite-exportban és az iCal-ban. Csak adatot ír; a függő
+javaslatokat is javítja, hogy elfogadáskor ne a régi lista íródjon vissza.
+
+A deploy után rögtön, napközben futtasd:
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/957-53-het.sql
+```
+
+A javított misék `updated_at`-je a futtatás napja lesz: ettől a következő
+`\ExternalApi\ElasticsearchApi::updateMasses()` teljes újraindexelést csinál (6 órán belül
+magától). Gyorsabban a /health „Időzített feladatok” táblájából: előbb az `updateMasses()`,
+majd ha végzett, az `\Api\Sqlite::cron()` (a v4 az ES-ből töltődik). Az iCal kérésre
+számol, az azonnal jó.
+
+Hogy az `updateMasses()` végzett-e, a megnyíló lap utolsó sora mondja meg:
+- `completed in` 30+ perc: kész, a migrált sorokat olvasta. Jöhet az `\Api\Sqlite::cron()`.
+- `completed in` pár másodperc vagy perc: az őr kihagyta. Napra kerekít, így egy éjfélen
+  átnyúló futás elnyelheti a változást. A migráció újrafuttatása ezen nem segít, mert már
+  nincs mit javítania. Ez igen, utána indítsd újra:
+  ```sql
+  UPDATE cal_masses SET updated_at = CURDATE()
+   WHERE JSON_CONTAINS(JSON_EXTRACT(rrule, '$.byweekno'), '53');
+  ```
+- `Már fut egy cron-munka, ezt a kört kihagyom.`: a zár, nem az őr; SQL nem kell. Várd meg a
+  futó munkát, és ugyanaznap indítsd újra: a mai `updated_at` miatt akkor is teljes futás
+  lesz. Az `\Api\Sqlite::cron()`-nál ugyanígy.
+
+**Kell-e még?** Az első a misék, a második a függő javaslatok régi páratlan listáit számolja.
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE REPLACE(JSON_EXTRACT(rrule, '$.byweekno'), ' ', '')
+     = '[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]';
+SELECT COUNT(*) FROM cal_suggestions s
+  JOIN cal_suggestion_packages p ON p.id = s.package_id
+ WHERE p.state = 'PENDING'
+   AND REPLACE(JSON_EXTRACT(s.changes, '$.rrule.byweekno'), ' ', '')
+     = '[1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51]';
+-- bármelyik >0 -> még kell
+```
+
+**Dec. 28. előtt nézd meg újra, legkésőbb dec. 27-én délelőtt.** A migráció előtt
+megnyitott szerkesztőlap a régi listát küldheti vissza, mentéskor vagy javaslatként. Ha a
+„Kell-e még?” bármelyik száma >0, futtasd újra a `957-53-het.sql`-t, utána az
+`updateMasses()`-t és az `\Api\Sqlite::cron()`-t, mint fent.
 
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
