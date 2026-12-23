@@ -36,6 +36,11 @@ final class CsrfFormClient {
         return isset($this->sutik['token']);
     }
 
+    /** A kapott sütik, név => érték. */
+    public function sutik(): array {
+        return $this->sutik;
+    }
+
     public function get(string $path): string {
         return $this->keres($path, null);
     }

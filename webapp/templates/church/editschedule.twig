@@ -67,6 +67,8 @@
                             <i class="fa fa-check"></i> {{ 'SCHEDULE_MARK_AS_CURRENT' | trans }}
                         </button>
                         </p>
+                        {% if confirmation.good %}<p class="small" style="margin: 5px 0 0 0;">{{ confirmation.good }}</p>{% endif %}
+                        {% if confirmation.wrong %}<p class="small" style="margin: 5px 0 0 0;"><strong>{{ confirmation.wrong }}</strong></p>{% endif %}
                     </form>
                     
                 </div>
