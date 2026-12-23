@@ -51,7 +51,10 @@ class Sqlite extends Api {
             <li>„ido” (<em>time</em>): a mise kezdete, pl. <em>07:00:00</em></li>
             <li>„hossz” (<em>integer</em>): a mise hossza percben</li>
             <li>„rrule” (<em>text</em>): az ismétlődés RFC 5545 szerint, pl.
-                <em>FREQ=WEEKLY;UNTIL=20261224T225959Z;BYDAY=MO,WE</em></li>
+                <em>FREQ=WEEKLY;UNTIL=20261224T225959Z;BYDAY=MO,WE</em>. A páros és a
+                páratlan heti alkalom <em>FREQ=WEEKLY</em> mellett <em>BYWEEKNO</em>-val jön,
+                ISO-hétszámmal (a hét hétfőn kezdődik): páratlan <em>1,3,…,51,53</em>,
+                páros <em>2,4,…,52</em>.</li>
             <li>„exdate” (<em>text</em>): a kimaradó alkalmak konkrét dátumai, vesszővel
                 elválasztva, pl. <em>2026-12-01,2026-12-08</em></li>
             <li>„nyelv” (<em>varchar(32)</em>): nyelvek vesszővel elválasztva</li>
