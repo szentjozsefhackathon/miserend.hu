@@ -115,7 +115,7 @@ class Sqlite extends Api {
 
         $this->setFilePath();
 
-        $this->search = new \Search("masses");
+        $this->search = \Search::masses();
 
         try {
             if (!$this->generateSqlite()) {
@@ -263,6 +263,7 @@ class Sqlite extends Api {
             $this->insertDataMisekV5();
         } else {
             $chunkSize = 3000;
+            $this->search->dateRange(date('Y-m-d'), date('Y-m-d', strtotime('+6 months')));
             $this->insertDataMisek($chunkSize);
             while( $this->search->countHits > 0 ) {
                 $this->insertDataMisek($chunkSize);
@@ -434,17 +435,9 @@ class Sqlite extends Api {
     }
 
     function insertDataMisek($limit = 30) {
-        if(!$this->search->pitId) $this->search->openPit("5m");
-
         set_time_limit(60);
         $inserts = [];
-        //Mivel a serach a pit miatt sokáig él, ezért a query-t mindig letakarítjuk, mert különben zavart okoz
-        $this->search->query = ["bool" => ["must" => [], "must_not" => []]];
-        $this->search->filters = [];
-
-        $this->search->dateRange(date('Y-m-d'), date('Y-m-d', strtotime('+6 months')));
-
-        $misek = $this->search->getResults(0,$limit); // Az $offset mindig 0, mert PIT esetén nem kell!
+        $misek = $this->search->nextPage($limit);
         
         $attributeMapping = [
             'FAMILY' => 'csal',

@@ -675,36 +675,12 @@ class Church extends \Illuminate\Database\Eloquent\Model {
      */
     private function searchWeekendMasses($date, $minTime, $maxTime): array
     {
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->tids([$this->id]);
         
-        // Időpontok UTC-re konvertálása (Budapest időzóna)
-        $minUtc = \Carbon\Carbon::parse($date . 'T' . $minTime . ':00', 'Europe/Budapest')
-            ->setTimezone('UTC')
-            ->format('Y-m-d\TH:i:s') . 'Z';
-        $maxUtc = \Carbon\Carbon::parse($date . 'T' . $maxTime . ':00', 'Europe/Budapest')
-            ->setTimezone('UTC')
-            ->format('Y-m-d\TH:i:s') . 'Z';
-        
-        // Időpont szűrés
-        $search->addMust([
-            'range' => [
-                'start_date' => [
-                    'gte' => $minUtc,
-                    'lte' => $maxUtc
-                ]
-            ]
-        ]);
-        
-        // Típus szűrés: csak MASS kategóriához tartozó misék
-        $massTypeKeys = self::getMassTypeKeysFromDefinitions();
-        if (!empty($massTypeKeys)) {
-            /* $search->addMust([
-                'terms' => ['types' => $massTypeKeys]
-            ]); */
-            $search->query['bool']['must'][] = [ 'terms' => ['title.keyword' => $massTypeKeys] ];
-        }
-                                
+        $search->timeRange($date . 'T' . $minTime . ':00', $date . 'T' . $maxTime . ':00');
+        // Csak a MASS kategóriához tartozó misék
+        $search->titles(self::getMassTypeKeysFromDefinitions());
 
         $results = $search->getResults(0, 4);
         
@@ -953,7 +929,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         
         $misek = [];
         if(!$elastic) {
-            $search = new \Search('masses');
+            $search = \Search::masses();
             $search->day($whenMass);
             
             $search->tids([$this->id]);

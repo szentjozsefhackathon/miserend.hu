@@ -91,7 +91,7 @@ class Search extends Api {
 		$offset = isset($this->input['offset']) ? $this->input['offset'] : 0;
 		$limit = isset($this->input['limit']) ? $this->input['limit'] : 10;
 		
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->keyword(isset($this->input['q']) ? $this->input['q'] : '');
         if (isset($this->input['when']) && $this->input['when']) {
             $search->day($this->input['when']);
@@ -105,10 +105,7 @@ class Search extends Api {
         // kézzel írt egyedi című események egyetlen kategóriában sem szerepeltek.
         $categories = $this->selectedCategories();
         if (!empty($categories)) {
-            $clause = (new \MassDefinitions())->categoryQueryClause($categories);
-            if ($clause !== null) {
-                $search->query['bool']['must'][] = $clause;
-            }
+            $search->categories($categories);
         }
 
 		$results = $search->getResults($offset, $limit, true);

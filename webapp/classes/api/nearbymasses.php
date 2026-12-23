@@ -38,7 +38,7 @@ class NearbyMasses extends Api
             throw new \Exception('Field until must not be earlier than from.');
         }
 
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->timezone = $from->getTimezone()->getName();
         $search->timeRange($from->format('c'), $until->format('c'));
         $search->nearby((float) $this->input['lat'], (float) $this->input['lon'], (float) $this->input['radius']);

@@ -2,6 +2,7 @@
 
 use Carbon\Carbon;
 use ExternalApi\ElasticsearchApi;
+use Illuminate\Database\Capsule\Manager as DB;
 
 class Search {
 
@@ -142,6 +143,16 @@ class Search {
 
     }
 
+    /** A misekereső. A hívók csak a megnevezett szűrőket használják, a lekérdezést nem ismerik. */
+    public static function masses(): self {
+        return new self('masses');
+    }
+
+    /** A templomkereső. A hívók itt is csak a megnevezett szűrőket használják. */
+    public static function churches(): self {
+        return new self('churches');
+    }
+
     function addMust($condition) {
         $this->query['bool']['must'][] = $condition;
     }
@@ -193,6 +204,14 @@ class Search {
             $this->filters[] = "Adott templom";
         } else {
             $this->filters[] = count($ids) . " kiválasztott templom";
+        }
+    }
+
+    /** Ezek a templomok ne legyenek a találatok között. Nem felhasználói szűrő, ezért felirata sincs. */
+    function withoutChurches(array $ids): void {
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if ($ids !== []) {
+            $this->addMustNot(['terms' => [$this->massOrChurch === 'mass' ? 'church.id' : 'id' => $ids]]);
         }
     }
 
@@ -344,14 +363,18 @@ class Search {
         return [];
     }
 
-    function notTitle($notTitle) {
-        $this->filters[] = "Ne legyen közte " . htmlspecialchars($notTitle);
-        if (empty($notTitle)) return;        
-        
-        $this->query['bool']['must_not'][] = [
-                "term" => ['title' => strtolower($notTitle) ]
-        ];
-                
+    /** Csak az itt felsorolt címekkel. Nem felhasználói szűrő, ezért felirata sincs. */
+    function titles(array $titles): void {
+        if (!empty($titles)) {
+            $this->addMust([ 'terms' => ['title.keyword' => array_values($titles)] ]);
+        }
+    }
+
+    function diocese(int $id): void {
+        $ehmnev = DB::table('egyhazmegye')->where('id', $id)->pluck('nev')[0];
+        $prefix = $this->massOrChurch === 'mass' ? 'church.' : '';
+        $this->addMust(["wildcard" => [$prefix . 'egyhazmegye.keyword' => $ehmnev ]]);
+        $this->filters[] = "Egyházmegye: <b>" . htmlspecialchars($ehmnev) ." egyházmegye</b>";
     }
 
     function boundaries(array $boundaryIds) {
@@ -393,6 +416,54 @@ class Search {
         // #864: fordítás ÉS escape — a nyelvkód a felhasználó paraméteréből jön.
         $translated = self::tSafe(array_map(function($l){ return 'LANGUAGES.'.$l; }, $languageAbbrevs));
         $this->filters[] = "A liturgia nyelve legyen <b>" . implode('</b> vagy <b>', $translated) . "</b>";        
+    }
+
+    /** Olyan templom kell, ahol egyetlen mise sincs ezeken a nyelveken. */
+    function notLanguages(array $languageAbbrevs): void {
+        $this->addMustNot([ 'terms' => ['church.nyelvek.keyword' => $languageAbbrevs] ]);
+        // #864: fordítás ÉS escape, mert a kulcs a felhasználó paraméteréből jön (Search::tSafe()).
+        $translated = self::tSafe(array_map(function($l){ return 'LANGUAGES.'.$l; }, $languageAbbrevs));
+        $this->filters[] = "A liturgia nyelve ne legyen <b>" . implode('</b> se <b>', $translated) . "</b>";
+    }
+
+    /**
+     * A templomkereső nyelvszűrője: van-e (bármikor) ilyen nyelvű liturgia a templomban.
+     *
+     * @param string[] $wanted   elég, ha az egyik nyelven van
+     * @param string[] $excluded egyiken sem lehet
+     */
+    function churchLanguages(array $wanted, array $excluded): void {
+        $names = static fn(array $languages): array => self::tSafe(array_map(static fn($l) => 'LANGUAGES.' . $l, $languages));
+        if ($wanted !== []) {
+            $this->filters[] = "Amelyik templomban van liturgia <b>" . implode('</b> vagy <b>', $names($wanted)) . "</b> nyelven.";
+        }
+        if ($excluded !== []) {
+            $this->filters[] = "Amelyik templomban nincs liturgia <b>" . implode('</b> se <b>', $names($excluded)) . "</b> nyelven.";
+        }
+        $this->churchHas('nyelvek', $wanted, $excluded);
+    }
+
+    /** #667: ugyanez a rítusokra. */
+    function churchRites(array $wanted, array $excluded): void {
+        if ($wanted !== []) {
+            $this->filters[] = "Amelyik templomban van <b>" . implode('</b> vagy <b>', self::tSafe($wanted)) . "</b> liturgia.";
+        }
+        if ($excluded !== []) {
+            $this->filters[] = "Amelyik templomban nincs <b>" . implode('</b> se <b>', self::tSafe($excluded)) . "</b> liturgia.";
+        }
+        $this->churchHas('ritusok', $wanted, $excluded);
+    }
+
+    /** @param string $what `nyelvek` vagy `ritusok`: a templom miséiből származó lista */
+    protected function churchHas(string $what, array $wanted, array $excluded): void {
+        // A `ritusok` elemzett szöveg, ott csak a `.keyword` változat pontos. A `nyelvek` eleve keyword.
+        $field = $what === 'ritusok' ? 'ritusok.keyword' : $what;
+        if ($wanted !== []) {
+            $this->addMust(['terms' => [$field => array_values($wanted)]]);
+        }
+        if ($excluded !== []) {
+            $this->addMustNot(['terms' => [$field => array_values($excluded)]]);
+        }
     }
 
     /*
@@ -448,13 +519,90 @@ class Search {
         }
     }
 
-    function rites(array $rites) {
-        $this->filters[] = "Rítus legyen: <b>" . htmlspecialchars(implode(' vagy ', t($rites))) . "</b>";
-        if (is_array($rites) && count($rites) > 0) {
-            $this->query['bool']['must'][] = [
-                "terms" => ["rite" => $rites]
-            ];
+    /**
+     * Rítus, és rítusonként a mise típusa.
+     *
+     * @param array $rites ['should' => 'A,B', 'must_not' => 'C'], vesszős listák
+     * @param array $types [rítus => ['should' => ..., 'must_not' => ...]], lista vagy tömb
+     */
+    function ritesAndTypes(array $rites, array $types): void {
+        $list = static fn($value): array => is_array($value)
+            ? $value
+            : array_filter(array_map('trim', explode(',', (string) $value)));
+
+        // 1) Handle rites.must_not - exclude these rites entirely
+        $excluded = array_values($list($rites['must_not'] ?? ''));
+        foreach ($excluded as $r) {
+            $this->filters[] = "A rítus nem lehet: <i>" . htmlspecialchars(t($r)) . "</i>";
         }
+
+        // 2) Handle rites.should - at least one of these rite+type combinations must match
+        $wanted = [];
+        $shouldRites = $list($rites['should'] ?? '');
+        if (!empty($shouldRites)) {
+            // #864: fordítás ÉS escape, l. Search::tSafe().
+            $this->filters[] = 'A rítus lehet <i>' . implode('</i> vagy <i>', self::tSafe($shouldRites)) . '</i>';
+        }
+        foreach ($shouldRites as $r) {
+            $ofRite = is_array($types[$r] ?? null) ? $types[$r] : [];
+            $should = $list($ofRite['should'] ?? '');
+            $mustNot = $list($ofRite['must_not'] ?? '');
+            $wanted[$r] = ['should' => array_values($should), 'must_not' => array_values($mustNot)];
+
+            if (!empty($should) or !empty($mustNot)) {
+                $this->filters[] = "Ha <b>".self::tSafe($r)."</b> rítus, akkor  " .
+                    (!empty($should) ? "legyen: <b>" . implode('</b> vagy <b>', self::tSafe($should)) . "</b>" : '') .
+                    (!empty($should) && !empty($mustNot) ? ", de " : '') .
+                    (!empty($mustNot) ? "ne legyen: <b>" . implode('</b> vagy <b>', self::tSafe($mustNot)) . "</b>" : '');
+            }
+        }
+
+        $this->riteConditions($wanted, $excluded);
+    }
+
+    /**
+     * @param array<string, array{should: string[], must_not: string[]}> $wanted rítus => típusok; elég, ha egy teljesül
+     * @param string[] $excluded
+     */
+    protected function riteConditions(array $wanted, array $excluded): void {
+        $term = static fn(string $field, string $value): array => [ 'term' => [$field . '.keyword' => $value] ];
+
+        foreach ($excluded as $r) {
+            $this->addMustNot($term('rite', $r));
+        }
+
+        $shouldClauses = [];
+        foreach ($wanted as $r => $types) {
+            $cl = [ 'bool' => [ 'must' => [ $term('rite', $r) ] ] ];
+            if (!empty($types['should'])) {
+                $cl['bool']['must'][] = [ 'bool' => [
+                    'should' => array_map(static fn($t) => $term('types', $t), $types['should']),
+                    'minimum_should_match' => 1
+                ]];
+            }
+            foreach ($types['must_not'] as $t) {
+                $cl['bool']['must_not'][] = $term('types', $t);
+            }
+            $shouldClauses[] = $cl;
+        }
+        if (!empty($shouldClauses)) {
+            $this->addMust([ 'bool' => [ 'should' => $shouldClauses, 'minimum_should_match' => 1 ] ]);
+        }
+    }
+
+    /**
+     * Eseményfajták (MASS, ADORATION, CONFESSION, OTHER). A weboldal és az API is ezt hívja.
+     * Ha egyik kulcs sem érvényes, nem szűrünk (l. MassDefinitions::categoryQueryClause()).
+     */
+    function categories(array $categories): void {
+        $clause = (new \MassDefinitions())->categoryQueryClause($categories);
+        if ($clause === null) {
+            return;
+        }
+        $this->addMust($clause);
+        // #864: fordítás ÉS escape, l. Search::tSafe().
+        $translated = self::tSafe(array_map(function($c){ return 'MASS_TITLE_CATEGORY.' . $c; }, $categories));
+        $this->filters[] = "Kategóriák: <b>" . implode('</b> vagy <b>', $translated) . "</b>";
     }
 
     /**
@@ -511,6 +659,11 @@ class Search {
             $toUtc = $toDatetime;
         }
 
+        $this->startBetween($fromUtc, $toUtc);
+    }
+
+    /** Mindkét vége beleszámít. UTC, `2026-12-24T16:00:00Z` alakban. */
+    protected function startBetween(string $fromUtc, string $toUtc): void {
         $this->query['bool']['must'][] = [
             "range" => [
                 "start_date" => [
@@ -591,14 +744,7 @@ class Search {
             $toUtc = $toDate . "T23:59:59";
         }
 
-        $this->query['bool']['must'][] = [
-            "range" => [
-                "start_date" => [
-                    "gte" => $fromUtc,
-                    "lte" => $toUtc
-                ]
-            ]
-        ];
+        $this->startBetween($fromUtc, $toUtc);
     }
     
     /**
@@ -734,6 +880,15 @@ class Search {
         }
 
         return $result;
+    }
+
+    /**
+     * A találatok egymás utáni adagokban, sok találathoz: minden hívás a következő adagot
+     * adja, a végén üres tömböt. Utána a closePit() zárja le.
+     */
+    function nextPage(int $size): array {
+        if (!$this->pitId) $this->openPit('5m');
+        return $this->getResults(0, $size);
     }
 
     public function openPit($keepAliveTime) {

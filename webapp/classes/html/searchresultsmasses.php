@@ -4,7 +4,6 @@ namespace Html;
 
 use Exception;
 use ExternalApi\NapilelkibatyuApi;
-use Illuminate\Database\Capsule\Manager as DB;
 
 class SearchResultsMasses extends Html {
     public $liturgicalDays;
@@ -178,9 +177,7 @@ class SearchResultsMasses extends Html {
 
             // egyhazmegye filter
             if ($params['ehm'] > 0) {
-                $ehmnev = DB::table('egyhazmegye')->where('id',$params['ehm'])->pluck('nev')[0];
-                $search->addMust(["wildcard" => ['church.egyhazmegye.keyword' => $ehmnev ]]);
-                $search->filters[] = "Egyházmegye: <b>" . htmlspecialchars($ehmnev) ." egyházmegye</b>";
+                $search->diocese((int) $params['ehm']);
             }
 
             // nyelvek filter
@@ -193,10 +190,7 @@ class SearchResultsMasses extends Html {
                 }
 
                 if (!empty($langsMustNot)) {
-                    $search->addMustNot([ 'terms' => ['church.nyelvek.keyword' => $langsMustNot] ]);
-                    // #864: fordítás ÉS escape — a kulcs a felhasználó paraméteréből jön (Search::tSafe()).
-                    $translated = \Search::tSafe(array_map(function($l){ return 'LANGUAGES.'.$l; }, $langsMustNot));
-                    $search->filters[] = "A liturgia nyelve ne legyen <b>" . implode('</b> se <b>', $translated) . "</b>";
+                    $search->notLanguages($langsMustNot);
                 }
             }
 
@@ -245,108 +239,11 @@ class SearchResultsMasses extends Html {
 
         // ---- SZŰKÍTŐ szűrők (típus / rítus / kategória) — ezeket dobjuk a fallback-ban ----
         $applyNarrowingFilters = function (\Search $search) use ($typesReq, $ritesReq, $categoriesReq) {
-            if (!empty($typesReq) || !empty($ritesReq)) {
-                // 1) Handle rites.must_not - exclude these rites entirely
-                if (!empty($ritesReq['must_not'])) {
-                    $mustNotRites = array_filter(array_map('trim', explode(',', $ritesReq['must_not'])));
-                    foreach ($mustNotRites as $r) {
-                        if ($r === '') continue;
-                        $search->filters[] = "A rítus nem lehet: <i>" . htmlspecialchars(t($r)) . "</i>";
-                        $search->query['bool']['must_not'][] = [ 'term' => ['rite.keyword' => $r] ];
-                    }
-                }
-
-                // 2) Handle rites.should - at least one of these rite+type combinations must match
-                if (!empty($ritesReq['should'])) {
-                    $shouldRites = array_filter(array_map('trim', explode(',', $ritesReq['should'])));
-                    $shouldClauses = [];
-
-                    if (!empty($shouldRites)) {
-                        // #864: fordítás ÉS escape — l. Search::tSafe().
-                        $translated = \Search::tSafe($shouldRites);
-                        $search->filters[] = 'A rítus lehet <i>' . implode('</i> vagy <i>', $translated) . '</i>';
-                    }
-                    foreach ($shouldRites as $r) {
-                        if ($r === '') continue;
-                        $cl = [ 'bool' => [ 'must' => [ [ 'term' => ['rite.keyword' => $r] ] ] ] ];
-
-                        if (!empty($typesReq[$r]) && is_array($typesReq[$r])) {
-                            $tShould = [];
-                            if (!empty($typesReq[$r]['should'])) {
-                                if (is_array($typesReq[$r]['should'])) {
-                                    $tShould = $typesReq[$r]['should'];
-                                } else {
-                                    $tShould = array_filter(array_map('trim', explode(',', $typesReq[$r]['should'])));
-                                }
-                            }
-                            $tMustNot = [];
-                            if (!empty($typesReq[$r]['must_not'])) {
-                                if (is_array($typesReq[$r]['must_not'])) {
-                                    $tMustNot = $typesReq[$r]['must_not'];
-                                } else {
-                                    $tMustNot = array_filter(array_map('trim', explode(',', $typesReq[$r]['must_not'])));
-                                }
-                            }
-
-                            if (!empty($tShould)) {
-                                $shouldTerms = [];
-                                foreach ($tShould as $tt) {
-                                    if ($tt === '') continue;
-                                    $shouldTerms[] = [ 'term' => ['types.keyword' => $tt] ];
-                                }
-                                $cl['bool']['must'][] = [ 'bool' => [
-                                    'should' => $shouldTerms,
-                                    'minimum_should_match' => 1
-                                ]];
-                            }
-
-                            if (!empty($tMustNot)) {
-                                foreach ($tMustNot as $tt) {
-                                    $cl['bool']['must_not'][] = [ 'term' => ['types.keyword' => $tt] ];
-                                }
-                            }
-                            // #864: fordítás ÉS escape — l. Search::tSafe().
-                            $tShould = \Search::tSafe($tShould);
-                            $tMustNot = \Search::tSafe($tMustNot);
-
-                            if (!empty($tShould) or !empty($tMustNot)) {
-                                $search->filters[] = "Ha <b>".\Search::tSafe($r)."</b> rítus, akkor  " .
-                                    (!empty($tShould) ? "legyen: <b>" . implode('</b> vagy <b>', $tShould) . "</b>" : '') .
-                                    (!empty($tShould) && !empty($tMustNot) ? ", de " : '') .
-                                    (!empty($tMustNot) ? "ne legyen: <b>" . implode('</b> vagy <b>', $tMustNot) . "</b>" : '');
-                            }
-                        }
-
-                        $shouldClauses[] = $cl;
-                    }
-
-                    if (!empty($shouldClauses)) {
-                        $search->query['bool']['must'][] = [ 'bool' => [ 'should' => $shouldClauses, 'minimum_should_match' => 1 ] ];
-                    }
-                }
+            if (!empty($ritesReq)) {
+                $search->ritesAndTypes($ritesReq, $typesReq ?: []);
             }
-
-            // Process categories filter
             if (!empty($categoriesReq)) {
-                $selectedCategories = array_filter(array_map('trim', explode(',', $categoriesReq)));
-
-                /*
-                 * #299: a klauzula előállítása a \MassDefinitions-ben van, mert az
-                 * API-nak (api/search.php `categories`) is pontosan ugyanez kell. Egy
-                 * implementáció, két hívó — így a kettő nem tud szétcsúszni.
-                 *
-                 * #157: a szűrő eddig egy zárt CÍMLISTÁRA ment. A `cal_masses.title`
-                 * viszont szabad szöveg — importnál a nyers ICS-cím kerül bele —, tehát
-                 * minden importált esemény kiesett MINDEN kategóriából. Mostantól az
-                 * indexelt `category` is számít, a cím-lista pedig mellette marad.
-                 */
-                $clause = (new \MassDefinitions())->categoryQueryClause($selectedCategories);
-                if ($clause !== null) {
-                    $search->query['bool']['must'][] = $clause;
-                    // #864: fordítás ÉS escape — l. Search::tSafe().
-                    $translatedCategoryNames = \Search::tSafe(array_map(function($c){ return 'MASS_TITLE_CATEGORY.' . $c; }, $selectedCategories));
-                    $search->filters[] = "Kategóriák: <b>" . implode('</b> vagy <b>', $translatedCategoryNames) . "</b>";
-                }
+                $search->categories(array_filter(array_map('trim', explode(',', $categoriesReq))));
             }
         };
 
@@ -364,7 +261,7 @@ class SearchResultsMasses extends Html {
         $limit = $this->pagination->take;
 
         // ---- 1. menet: teljes keresés (base + szűkítő szűrők) ----
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $applyBaseFilters($search);
         $applyNarrowingFilters($search);
         $results = $search->getResults($offset, $limit, false);
@@ -383,7 +280,7 @@ class SearchResultsMasses extends Html {
 
         // #357: ha 0 találat ÉS volt szűkítő szűrő → 2. menet a szűkítők nélkül.
         if ($search->total == 0 && $hasNarrowingFilters) {
-            $relaxed = new \Search('masses');
+            $relaxed = \Search::masses();
             $applyBaseFilters($relaxed);
             $relaxedResults = $relaxed->getResults($offset, $limit, false);
 
@@ -475,7 +372,7 @@ class SearchResultsMasses extends Html {
         if ($nearby && $search->total == 0 && !$search->searchFailed) {
             $lookaheadUntil = date('Y-m-d\TH:i:s', strtotime($from . ' +' . $this->nearbyLookaheadDays . ' days'));
 
-            $lookahead = new \Search('masses');
+            $lookahead = \Search::masses();
             $applyBaseFilters($lookahead, $from, $lookaheadUntil, false);
             $applyNarrowingFilters($lookahead);
             $lookaheadResults = $lookahead->getResults(0, 1, false);
