@@ -234,17 +234,15 @@ class szentsegimadasApi extends \ExternalApi\ExternalApi {
      */
     private function searchChurches(string $keyword, array $excludeChurchIds = []): array {
 
-        $search = new \Search('church');
+        $search = \Search::churches();
         $search->keyword($keyword);
-        if ($excludeChurchIds !== []) {
-            $search->addMustNot(['terms' => ['id' => array_map('intval', $excludeChurchIds)]]);
-        }
+        $search->withoutChurches($excludeChurchIds);
         $hits = $search->getResults(0, 2);
 
         // #575: az elérhetetlen kereső NEM "0 találat". Ha ezt elnyelnénk, minden
         // templom "nincs találat"-ot kapna, és a nap szentségimádásai elvesznének.
         if ($search->searchFailed) {
-            throw new \Exception('Az Elasticsearch nem adott érvényes találati listát.');
+            throw new \Exception('A templomkereső nem adott érvényes találati listát.');
         }
 
         return $hits;

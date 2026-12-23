@@ -35,9 +35,11 @@ class Generate extends \Html\Ajax\Calendar\CalendarApi {
         // Egy JSON-t váró calendar-kliens ezen JSON.parse-szal elhasal. Wrapping ->
         // mindig tiszta JSON hibaválasz.
         try {
-            $this->elastic = new ElasticsearchApi();
-            if (!$this->elastic->isexistsIndex('mass_index')) {
-                $this->createMassIndex();
+            if (\Search::usesElasticsearch()) {
+                $this->elastic = new ElasticsearchApi();
+                if (!$this->elastic->isexistsIndex('mass_index')) {
+                    $this->createMassIndex();
+                }
             }
         } catch (\Throwable $e) {
             $this->sendJsonError('Elasticsearch előkészítése sikertelen: ' . $e->getMessage(), 503);
@@ -104,6 +106,10 @@ class Generate extends \Html\Ajax\Calendar\CalendarApi {
                 // a master logger-callbackjén marad ($generateLog).
                 $generateLog = [];
                 try {
+                    // Nem refreshAfterSave(): a gomb csak akkor írhat sikert, ha a tábla kész.
+                    if (\MassSearch::enabled()) {
+                        \MassDateTable::refresh($this->tids);
+                    }
                     $debug = \ExternalApi\ElasticsearchApi::updateMasses($this->years, $this->tids,
                         function($msg) use (&$generateLog) { $generateLog[] = $msg; }
                     );

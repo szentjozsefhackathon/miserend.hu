@@ -83,7 +83,7 @@
                     A keresőnk erre az évre <strong>{{ elasticMassesCount }}</strong> eseményt talált.
                 </div>
                 <div>                    
-                    <button class="btn btn-sm btn-outline-primary regenerate-schedule-btn" data-church-id="{{ church.id }}" title="Elasticsearch misék regenerálása">
+                    <button class="btn btn-sm btn-outline-primary regenerate-schedule-btn" data-church-id="{{ church.id }}" title="A keresőben lévő misék regenerálása">
 							<i class="fas fa-sync-alt"></i>
 						</button>
                 </div>
@@ -111,16 +111,16 @@
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
-                    alert('Elasticsearch misék sikeresen regenerálva!');
+                    alert('A keresőben lévő misék frissültek.');
                     document.getElementById('elastic-status-text').textContent = 'Frissítse az oldalt az aktuális adatokhoz.';
                 } else {
-                    alert('Hiba az elasticsearch misék regenerálása során: ' + (data.message || 'Ismeretlen hiba'));
+                    alert('A keresőben lévő miséket nem sikerült frissíteni: ' + (data.message || 'Ismeretlen hiba'));
                     document.getElementById('elastic-status-text').textContent = 'Frissítse az oldalt az aktuális adatokhoz.';
                 }
             })
             .catch(error => {
                 console.error('Error:', error);
-                alert('Hiba az elasticsearch misék regenerálása során: ' + error.message);
+                alert('A keresőben lévő miséket nem sikerült frissíteni: ' + error.message);
                 document.getElementById('elastic-status-text').textContent = 'Frissítse az oldalt az aktuális adatokhoz.';
             });
         });

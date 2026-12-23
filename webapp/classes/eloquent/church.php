@@ -675,36 +675,12 @@ class Church extends \Illuminate\Database\Eloquent\Model {
      */
     private function searchWeekendMasses($date, $minTime, $maxTime): array
     {
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->tids([$this->id]);
         
-        // Időpontok UTC-re konvertálása (Budapest időzóna)
-        $minUtc = \Carbon\Carbon::parse($date . 'T' . $minTime . ':00', 'Europe/Budapest')
-            ->setTimezone('UTC')
-            ->format('Y-m-d\TH:i:s') . 'Z';
-        $maxUtc = \Carbon\Carbon::parse($date . 'T' . $maxTime . ':00', 'Europe/Budapest')
-            ->setTimezone('UTC')
-            ->format('Y-m-d\TH:i:s') . 'Z';
-        
-        // Időpont szűrés
-        $search->addMust([
-            'range' => [
-                'start_date' => [
-                    'gte' => $minUtc,
-                    'lte' => $maxUtc
-                ]
-            ]
-        ]);
-        
-        // Típus szűrés: csak MASS kategóriához tartozó misék
-        $massTypeKeys = self::getMassTypeKeysFromDefinitions();
-        if (!empty($massTypeKeys)) {
-            /* $search->addMust([
-                'terms' => ['types' => $massTypeKeys]
-            ]); */
-            $search->query['bool']['must'][] = [ 'terms' => ['title.keyword' => $massTypeKeys] ];
-        }
-                                
+        $search->timeRange($date . 'T' . $minTime . ':00', $date . 'T' . $maxTime . ':00');
+        // Csak a MASS kategóriához tartozó misék
+        $search->titles(self::getMassTypeKeysFromDefinitions());
 
         $results = $search->getResults(0, 4);
         
@@ -758,12 +734,10 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             ->setTimezone('UTC')->format('Y-m-d\TH:i:s') . 'Z';
 
         try {
-            $byChurch = (new \ExternalApi\ElasticsearchApi())->massesByChurch(
-                $churchIds,
-                $fromUtc,
-                $toUtc,
-                self::getMassTypeKeysFromDefinitions()
-            );
+            $massesByChurch = \MassSearch::enabled()
+                ? [\MassSearch::class, 'massesByChurch']
+                : [new \ExternalApi\ElasticsearchApi(), 'massesByChurch'];
+            $byChurch = $massesByChurch($churchIds, $fromUtc, $toUtc, self::getMassTypeKeysFromDefinitions());
         } catch (\Throwable $e) {
             // A térkép a misék nélkül is használható — ne bukjon el az egész válasz.
             error_log('[#641] hétvégi misék lekérése nem sikerült: ' . $e->getMessage());
@@ -953,7 +927,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         
         $misek = [];
         if(!$elastic) {
-            $search = new \Search('masses');
+            $search = \Search::masses();
             $search->day($whenMass);
             
             $search->tids([$this->id]);
@@ -2788,6 +2762,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             // Ha a templom nem engedélyezett (ok != 'i'), akkor töröljük az Elasticsearchből
             ElasticsearchApi::deleteChurches([$this->id]);
         }
+        \NameIndex::refreshAfterSave([$this->id]);
 
         // A parent::save() visszatérési értéke eddig elveszett: a save() null-lal tért
         // vissza bool helyett, tehát a hívó nem tudta megnézni, sikerült-e a mentés.

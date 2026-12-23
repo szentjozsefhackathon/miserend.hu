@@ -11,6 +11,9 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	public $testQuery = '_cluster/health/churches?pretty';
 	public $cache = false; // Az Elasticsearch-nek meg van a saját cache-je. Arra hagyatkozunk
 	
+	/** A frissítések ezt írják, és rögtön visszatérnek, ha minden kereső az adatbázisból dolgozik. */
+	private const NOT_IN_USE = 'A keresés az adatbázisból megy, az Elasticsearch indexét nem frissítjük.';
+
 	public $q; // Ez a solr keresőben a query, nem pedig az API-ban a query
     public $data;
 
@@ -276,8 +279,10 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	
 	// Rendszeresen feltöltjük a keresőbe az adatbázisunkat, mert az jó.
 	static function updateChurches(array $tids = []) {
+		if (!\Search::usesElasticsearch()) {
+			return;
+		}
 
-		
 		$elastic = new \ExternalApi\ElasticsearchApi();
 								
 		// Első esetben lehet hogy létre kell hozni. De ez innen kikerülhetne ha már biztos a működésünk
@@ -362,7 +367,7 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 * Delete specific churches from elasticsearch index
 	 */
 	static function deleteChurches(array $tids = []) {
-		if(empty($tids)) {
+		if(empty($tids) || !\Search::usesElasticsearch()) {
 			return;
 		}
 		
@@ -451,7 +456,7 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 
 	/** Hiányzik az index, vagy régebbi kód építette? */
 	public static function massIndexIsOutdated(): bool {
-		return self::massIndexState()['schema'] < self::MASS_INDEX_SCHEMA;
+		return \Search::usesElasticsearch() && self::massIndexState()['schema'] < self::MASS_INDEX_SCHEMA;
 	}
 
 	private static function massIndexState(): array {
@@ -584,6 +589,10 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 */
 	static function reindexMissingMasses(int $limit = 100, ?callable $logger = null): array {
 		$log = $logger ?? function($msg) {};
+		if (!\Search::usesElasticsearch()) {
+			$log(self::NOT_IN_USE);
+			return ['candidates' => 0, 'reindexed' => 0, 'still_empty' => 0];
+		}
 		$elastic = new \ExternalApi\ElasticsearchApi();
 
 		if (!$elastic->isexistsIndex('mass_index')) {
@@ -661,6 +670,10 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 */
 	static function updateMasses($years = [], $tids = [], ?callable $logger = null) {
 		$log = $logger ?? function($msg) {};
+		if (!\Search::usesElasticsearch()) {
+			$log(self::NOT_IN_USE);
+			return [];
+		}
 		$startTime = time();
 		set_time_limit(3000); // Hosszabb idő kellhet a frissítéshez
 
@@ -1122,6 +1135,10 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 */
 	static function reindexChurchesWithoutLocation(int $limit = 500, ?callable $logger = null): array {
 		$log = $logger ?? function($msg) {};
+		if (!\Search::usesElasticsearch()) {
+			$log(self::NOT_IN_USE);
+			return ['candidates' => 0, 'reindexed' => 0, 'still_missing' => 0];
+		}
 		$elastic = new \ExternalApi\ElasticsearchApi();
 
 		if (!$elastic->isexistsIndex('churches')) {

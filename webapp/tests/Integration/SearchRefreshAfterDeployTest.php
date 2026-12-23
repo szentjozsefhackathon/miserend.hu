@@ -11,9 +11,13 @@ class SearchRefreshAfterDeployTest extends TestCase {
 
     private \ExternalApi\ElasticsearchApi $elastic;
     private array $meta;
+    private ?string $massSearch;
 
     protected function setUp(): void {
         parent::setUp();
+        // Az adatbázisból kereső változat munkáit a MassSearchTest nézi.
+        $this->massSearch = $_SERVER['MASS_SEARCH'] ?? null;
+        $_SERVER['MASS_SEARCH'] = 'elastic';
         $this->elastic = new \ExternalApi\ElasticsearchApi();
         if (!$this->elastic->isexistsIndex('mass_index')
             || (int) $this->elastic->checkIndex('mass_index')->{'docs.count'} === 0) {
@@ -31,6 +35,11 @@ class SearchRefreshAfterDeployTest extends TestCase {
             $this->elastic->setIndexMeta('mass_index', $this->meta);
         }
         unset($_REQUEST['cron_init']);
+        if ($this->massSearch === null) {
+            unset($_SERVER['MASS_SEARCH']);
+        } else {
+            $_SERVER['MASS_SEARCH'] = $this->massSearch;
+        }
         parent::tearDown();
     }
 

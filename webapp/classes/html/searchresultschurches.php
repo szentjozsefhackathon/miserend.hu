@@ -2,8 +2,6 @@
 
 namespace Html;
 
-use Illuminate\Database\Capsule\Manager as DB;
-
 class SearchResultsChurches extends Html {
 
     /** #722: a hely szerinti szűrés kiindulópontja, hogy a sidebar tovább tudja vinni. */
@@ -95,7 +93,7 @@ class SearchResultsChurches extends Html {
 		    'gluten_free' => \Request::Text('gluten_free')
 		];
                         
-        $search = new \Search('churches');
+        $search = \Search::churches();
         
         // Main keyword search
         if (isset($params['kulcsszo'])) {
@@ -125,59 +123,14 @@ class SearchResultsChurches extends Html {
         
         // Diocese filter
         if ($params['ehm'] > 0) {
-            $ehmnev = DB::table('egyhazmegye')->where('id',$params['ehm'])->pluck('nev')[0];
-            $search->addMust(["wildcard" => ['egyhazmegye.keyword' => $ehmnev ]]);
-            $search->filters[] = "Egyházmegye: <b>" . htmlspecialchars($ehmnev) ." egyházmegye</b>";
+            $search->diocese($params['ehm']);
         }
 
-        // nyelvek filter
-        $lang = $params['lang'];
-        if (!empty($lang)) {
-            $langsShould = isset($lang['should']) ? array_filter(array_map('trim', explode(',', $lang['should']))) : [];
-            $langsMustNot = isset($lang['must_not']) ? array_filter(array_map('trim', explode(',', $lang['must_not']))) : [];
-
-            if (!empty($langsShould)) {
-                $search->addMust([ 'terms' => ['nyelvek' => $langsShould] ]);
-                // #864: fordítás ÉS escape — a kulcs a felhasználó paraméteréből jön.
-                $translated = \Search::tSafe(array_map(function($l){ return 'LANGUAGES.'.$l; }, $langsShould));
-                $search->filters[] = "Amelyik templomban van liturgia <b>" . implode('</b> vagy <b>', $translated) . "</b> nyelven.";                              
-            }
-
-            if (!empty($langsMustNot)) {
-                $search->addMustNot([ 'terms' => ['nyelvek' => $langsMustNot] ]);
-                // #864: fordítás ÉS escape — l. Search::tSafe().
-                $translated = \Search::tSafe(array_map(function($l){ return 'LANGUAGES.'.$l; }, $langsMustNot));
-                $search->filters[] = "Amelyik templomban nincs liturgia <b>" . implode('</b> se <b>', $translated) . "</b> nyelven.";                              
-            }
-        }
-        
-        // #667: rítus-szűrő. A `ritusok` a templom származtatott mezője az indexben:
-        // mely rítusokban van (bármikor) liturgia nála. Ugyanaz a should/must_not
-        // hármas-állapot, mint a nyelveknél.
-        //
-        // A `.keyword` alváltozatra szűrünk, nem a mezőre magára: az elemzett `text`
-        // mezőben a "GREEK_CATHOLIC" kisbetűsen áll, tehát a terms-lekérdezés nulla
-        // találatot adna. (A nyelveknél ez csak azért nem gond, mert a kódok eleve
-        // kisbetűsek.)
-        $rites = $params['rites'];
-        if (!empty($rites)) {
-            $ritesShould = isset($rites['should']) ? array_filter(array_map('trim', explode(',', $rites['should']))) : [];
-            $ritesMustNot = isset($rites['must_not']) ? array_filter(array_map('trim', explode(',', $rites['must_not']))) : [];
-
-            if (!empty($ritesShould)) {
-                $search->addMust([ 'terms' => ['ritusok.keyword' => $ritesShould] ]);
-                // #864: fordítás ÉS escape — l. Search::tSafe().
-                $translated = \Search::tSafe($ritesShould);
-                $search->filters[] = "Amelyik templomban van <b>" . implode('</b> vagy <b>', $translated) . "</b> liturgia.";
-            }
-
-            if (!empty($ritesMustNot)) {
-                $search->addMustNot([ 'terms' => ['ritusok.keyword' => $ritesMustNot] ]);
-                // #864: fordítás ÉS escape — l. Search::tSafe().
-                $translated = \Search::tSafe($ritesMustNot);
-                $search->filters[] = "Amelyik templomban nincs <b>" . implode('</b> se <b>', $translated) . "</b> liturgia.";
-            }
-        }
+        // Nyelv és rítus: a templom származtatott mezői, mely nyelveken és rítusokban van
+        // (bármikor) liturgia nála. A keresőűrlap gombjai: legyen (should), ne legyen (must_not).
+        $list = static fn(string $key, string $side): array => array_filter(array_map('trim', explode(',', $params[$key][$side] ?? '')));
+        $search->churchLanguages($list('lang', 'should'), $list('lang', 'must_not'));
+        $search->churchRites($list('rites', 'should'), $list('rites', 'must_not'));
 
         // #666: adottságok (akadálymentesség, gluténmentes áldozás). A Search metódusai
         // index-függetlenek — a misekeresőben `church.` prefixszel, itt anélkül szűrnek.

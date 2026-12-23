@@ -74,6 +74,7 @@ class Masses extends \Html\Ajax\Calendar\CalendarApi {
 
                 $this->save($changeRequest);
                 $this->optimizeExperiods();
+                \MassDateTable::refreshAfterSave($erintettTemplomok);
 
                 /*
                  * Ha frissítettünk egy miserendet, akkor a dátuma is legyen friss — de
