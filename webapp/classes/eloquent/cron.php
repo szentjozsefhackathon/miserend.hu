@@ -251,6 +251,21 @@ class Cron extends \Illuminate\Database\Eloquent\Model {
     }
 
     /**
+     * A munkákat a sor elejére teszi, a megadott sorrendben. A próbálkozásokat is nullázza,
+     * különben a 12 órás kizárás visszatartaná azt, amelyik korábban sokszor elbukott.
+     *
+     * @param array<array{0:string, 1:string}> $jobs [osztály, függvény] párok
+     */
+    public static function moveToFront(array $jobs): void {
+        $deadline = strtotime('-1 day');
+        foreach ($jobs as [$class, $function]) {
+            self::whereIn('class', [$class, str_replace('\\', '\\\\', $class)])
+                ->where('function', $function)
+                ->update(['deadline_at' => date('Y-m-d H:i:s', $deadline++), 'attempts' => 0]);
+        }
+    }
+
+    /**
      * #638: deploy után futtatható — a registry hiányzó sorait felveszi, semmit nem
      * módosít és nem töröl. Így új cron-függvénynél nem kell kézzel INSERT INTO-zni.
      *
