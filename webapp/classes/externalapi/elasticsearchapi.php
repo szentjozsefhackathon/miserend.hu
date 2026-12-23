@@ -449,6 +449,11 @@ class ElasticsearchApi extends \ExternalApi\ExternalApi {
 	 */
 	const MASS_INDEX_SCHEMA = 3;
 
+	/** Hiányzik az index, vagy régebbi kód építette? */
+	public static function massIndexIsOutdated(): bool {
+		return self::massIndexState()['schema'] < self::MASS_INDEX_SCHEMA;
+	}
+
 	private static function massIndexState(): array {
 		$empty = ['empty' => true, 'created_at' => null, 'indexed_at' => null, 'max_start_date' => null, 'schema' => 0];
 

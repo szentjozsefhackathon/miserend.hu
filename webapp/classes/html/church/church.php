@@ -2,6 +2,8 @@
 
 namespace Html\Church;
 
+use Carbon\Carbon;
+
 class Church extends \Html\Html {
 
     /**
@@ -90,6 +92,8 @@ class Church extends \Html\Html {
     public $ancestors;
     public $descendants;
     public $fullNetwork;
+    public $miserendLista;
+    public $jsonLd;
 
     public function __construct($path) {
         global $user;
@@ -232,9 +236,93 @@ class Church extends \Html\Html {
         $this->ancestors   = $church->ancestors;
         $this->descendants = $church->descendants;
         $this->fullNetwork = $church->fullNetwork;
-  
 
-  
+        // A miserend a HTML-ben is benne van, hogy ne kelljen megvárni a naptárat.
+        // A plébánia közös lapján a naptár a fíliák miséit is mutatja: ott az egy templom
+        // listája félrevezetne, ezért a naptár a régi módon tölt be.
+        // #974: a páros és páratlan heteket a naptár és a szerver ma másképp számolja, ezért
+        // ilyen misénél sincs lista: az oldal nem mondhat ellent a saját naptárának.
+        if ($church->miseaktiv == 1 && !self::isFamilyPage() && !self::hasOddEvenWeekMass($church)) {
+            try {
+                $this->miserendLista = \WeekSchedule::churchPageList($church, Carbon::now()->startOfDay());
+            } catch (\Throwable $e) {
+                // Egy hibás szabály miatt ne legyen elérhetetlen az oldal: a naptár megmarad.
+                error_log('Templomoldal: a miserendlista nem készült el (templom '
+                    . $church->id . '): ' . $e->getMessage());
+            }
+        }
+        $this->jsonLd = self::jsonLd($church, $this->miserendLista);
+    }
+
+    /** #830: a plébánia-család közös lapja (`/plebania/:id` vagy `?csalad=1`)? */
+    private static function isFamilyPage(): bool {
+        return \Request::get('csalad') === '1'
+            || preg_match('#(^|/)' . self::CSALAD_UTVONAL . '/[0-9]+#i', (string) \Request::get('q')) === 1;
+    }
+
+    /** Van-e csak páros vagy csak páratlan heti miséje? */
+    private static function hasOddEvenWeekMass(\Eloquent\Church $church): bool {
+        return \Eloquent\CalMass::where('church_id', $church->id)->get()
+            ->contains(static fn($mise) => !empty($mise->rrule['byweekno']));
+    }
+
+    /** Az alkalom helye: a saját helyszíne, ha van (#431), egyébként a templom. */
+    private static function eventPlace(?array $hely, string $templomNev, array $templomCim): array {
+        if (!$hely) {
+            return ['@type' => 'Place', 'name' => $templomNev, 'address' => $templomCim];
+        }
+        // Máshol tartott alkalomnál a templom címe nem igaz: csak az megy ki, amit a helyről tudunk.
+        return array_filter([
+            '@type' => 'Place',
+            'name'  => $hely['nev'],
+            'geo'   => $hely['lat'] === null ? null
+                : ['@type' => 'GeoCoordinates', 'latitude' => $hely['lat'], 'longitude' => $hely['lon']],
+        ]);
+    }
+
+    /** A templom és a következő hét nap alkalmai a keresőmotoroknak (schema.org). */
+    private static function jsonLd(\Eloquent\Church $church, ?array $lista): string {
+        $location = $church->location;
+        $url = DOMAIN . '/templom/' . $church->id;
+        $nev = $church->names[0];
+        $cim = array_filter([
+            '@type'           => 'PostalAddress',
+            'streetAddress'   => trim((string) ($location->address ?: $church->cim)),
+            'addressLocality' => $location->city['name'] ?? '',
+            'addressCountry'  => $location->country['name'] ?? '',
+        ]);
+
+        $adat = [
+            '@context' => 'https://schema.org',
+            '@type'    => 'CatholicChurch',
+            'name'     => $nev,
+            'url'      => $url,
+            'address'  => $cim,
+        ];
+        if ((float) $church->lat && (float) $church->lon) {
+            $adat['geo'] = [
+                '@type'     => 'GeoCoordinates',
+                'latitude'  => (float) $church->lat,
+                'longitude' => (float) $church->lon,
+            ];
+        }
+        foreach ($lista['napok'] ?? [] as $nap) {
+            foreach ($nap['alkalmak'] as $alkalom) {
+                if ($alkalom['ismeretlen']) {
+                    continue; // ismeretlen időpontot nem adunk a keresőnek
+                }
+                $adat['event'][] = [
+                    '@type'     => 'Event',
+                    'name'      => $alkalom['cim'],
+                    'startDate' => $alkalom['kezdet'],
+                    'location'  => self::eventPlace($alkalom['hely'], $nev, $cim),
+                ];
+            }
+        }
+
+        // JSON_HEX_TAG: a <script> blokkot egy név sem zárhatja le.
+        return json_encode($adat, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     static function factory($path) {

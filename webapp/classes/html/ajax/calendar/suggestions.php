@@ -3,6 +3,7 @@
 namespace Html\Ajax\Calendar;
 
 use Eloquent\CalMass;
+use Eloquent\CalModel;
 use Eloquent\CalSuggestion;
 use Eloquent\CalSuggestionPackage;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -133,6 +134,18 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                 'Ez a javaslat a külső naptárból importált liturgiát érint, amit itt nem lehet módosítani.',
                 403
             );
+        }
+
+        // #958: az elfogadás ellenőrzés nélkül írja ki a javaslatot, tehát ide is kell
+        // ugyanaz a határ, mint a naptár mentésénél. Az állapot átállítása ELŐTT, hogy
+        // hibánál a csomag függőben maradjon.
+        if (($input['state'] ?? null) === 'ACCEPTED') {
+            $hiba = self::invalidDateTimeIn($package->suggestions->map(fn($sug) => [
+                'changes' => $sug->changes,
+            ])->all());
+            if ($hiba !== null) {
+                $this->sendJsonError($hiba, 400);
+            }
         }
 
 
@@ -382,6 +395,36 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
         return $csoportok;
     }
 
+    /**
+     * #958: az első hibás időpont oka a javaslatok `changes` mezőiben, vagy null.
+     *
+     * A javaslat a naptár mentését kerüli meg: elfogadáskor szó szerint íródik ki. Ha
+     * itt nem nézzük, egy 24:00-ás (vagy NaN-os) kezdés ezen az úton bejut. A `changes`
+     * camelCase (a szerkesztő küldi), a MODIFIED csak a változott mezőket tartalmazza;
+     * a hiányzó mezőt a `CalMass::invalidDateTimeReason()` nem kifogásolja.
+     *
+     * @param array $suggestions a beküldött javaslatok (`changes` kulccsal)
+     */
+    public static function invalidDateTimeIn(array $suggestions): ?string {
+        foreach ($suggestions as $suggestion) {
+            $changes = is_array($suggestion) ? ($suggestion['changes'] ?? null) : null;
+            if (!is_array($changes) || $changes === []) {
+                continue;
+            }
+
+            $adat = CalModel::arrayKeysToSnakeCase($changes);
+            $ok = CalMass::invalidDateTimeReason($adat);
+            if ($ok !== null) {
+                $cim = trim((string) ($adat['title'] ?? ''));
+                return 'Hiányzó vagy értelmezhetetlen időpont'
+                    . ($cim !== '' ? ' ennél: „' . $cim . '”' : '')
+                    . '. ' . $ok;
+            }
+        }
+
+        return null;
+    }
+
     private function handleNewSuggestionPackage(): void {
         $input = json_decode(file_get_contents('php://input'), true);
 
@@ -396,6 +439,12 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                 'A külső naptárból importált liturgiákat itt nem lehet módosítani, azokat a napi szinkron kezeli.',
                 403
             );
+        }
+
+        // #958: ugyanaz a határ, mint a naptár mentésénél (NaN, 24:00).
+        $hiba = self::invalidDateTimeIn(is_array($input['suggestions'] ?? null) ? $input['suggestions'] : []);
+        if ($hiba !== null) {
+            $this->sendJsonError($hiba, 400);
         }
 
         // A beküldő kilétét a MUNKAMENETBŐL vesszük, nem a kliens szavából. A naptár-

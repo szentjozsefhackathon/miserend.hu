@@ -126,6 +126,14 @@ export class MassUtil {
         if (mass.rrule!.until) {
           calEvent.rrule!.until = period.endDate;
         }
+        // #979: az éves szabály napja az időszak kezdőnapja, a hét napját és a bysetpos-t a
+        // szerver (SimpleRRule) nem nézi. A januári átállás az újévi misékre a 2026-os napot is
+        // elmentette (`byweekday: ['TH']`), az rrule.js pedig ezt szűrőnek veszi: a mise csak
+        // abban az évben látszott, amikor jan. 1. csütörtök.
+        if (calEvent.rrule!.freq === 'yearly') {
+          delete calEvent.rrule!.byweekday;
+          delete calEvent.rrule!.bysetpos;
+        }
           calEvents.push(calEvent);
       });
     
@@ -654,7 +662,11 @@ export class MassUtil {
       return null;
     }
 
-    const day = mass.rrule.bymonthday[0];
+    // #958: a régi miserendből átvett éjféli mise kezdése 24:00, a napja a megadott nap.
+    // A 24:00 a következő nap 00:00-ja: a dialógus ideje is az lesz (a Date átfordítja),
+    // így a napnak is a következőnek kell lennie. Enélkül a dec. 24. 24:00-ból „Szenteste
+    // 00:00" lett, és újramentéskor a 23-áról 24-ére virradó éjjel íródott ki.
+    const day = mass.rrule.bymonthday[0] + (DateTimeUtil.isHour24(mass.rrule.dtstart) ? 1 : 0);
 
     switch (day) {
       case 24: return ChristmasDay.DEC_24;

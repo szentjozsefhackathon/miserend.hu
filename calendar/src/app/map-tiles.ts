@@ -25,10 +25,18 @@
  * csak menet közben tölti be). Ha itt módosítasz, módosítsd ott is.
  */
 
-/** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. */
-export const CSEMPE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+/**
+ * #914: a CARTO 2026 nyara óta kulcsot kér. Kulcs nélkül minden csempe egy
+ * „API KEY REQUIRED" feliratú kép, és a térkép üres. Ugyanaz a kulcs, mint a
+ * `webapp/js/map-tiles.js`-ben: a kettő maradjon egyforma.
+ */
+export const CARTO_KULCS = 'cb1_2srj_1_579bcd67e7512f78c81f7aa6';
+
+/** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. A `{kulcs}`-ot a Leaflet a beállításból tölti ki. */
+export const CSEMPE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key={kulcs}';
 
 export const CSEMPE_BEALLITAS = {
+  kulcs: CARTO_KULCS,
   subdomains: 'abcd',
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
