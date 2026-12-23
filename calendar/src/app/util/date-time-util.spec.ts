@@ -90,3 +90,30 @@ describe('DateTimeUtil érvénytelen időpont', () => {
     expect(DateTimeUtil.isValidDate('2026-01-01')).toBeFalse();
   });
 });
+
+/**
+ * #958: a régi miserendben az éjféli mise 24:00 volt. A timepicker ebből Invalid
+ * Date-et csinál, és eddig a „meg kell adni az időpontot" hiba jelent meg.
+ */
+describe('DateTimeUtil 24 órás időpont', () => {
+  it('felismeri a 24:00 beírt alakjait', () => {
+    for (const szoveg of ['24:00', '24.00', '24:30', ' 24:00 ', '24:00:00', '24 : 00']) {
+      expect(DateTimeUtil.isHour24(szoveg)).withContext(szoveg).toBeTrue();
+    }
+  });
+
+  it('felismeri a régi miserendből átvett tárolt alakot', () => {
+    for (const ertek of ['2026-12-24T24:00:00', '2026-12-24T24:00', '2026-12-24 24:00:00']) {
+      expect(DateTimeUtil.isHour24(ertek)).withContext(ertek).toBeTrue();
+    }
+  });
+
+  it('a valódi időpontokat és az üres mezőt nem jelzi', () => {
+    for (const szoveg of ['00:00', '0:00', '23:59', '12:24', '2:40', '', '24', 'kacsa',
+                          '2026-12-24T00:00:00', '2026-12-24T10:24:00']) {
+      expect(DateTimeUtil.isHour24(szoveg)).withContext(szoveg).toBeFalse();
+    }
+    expect(DateTimeUtil.isHour24(null)).toBeFalse();
+    expect(DateTimeUtil.isHour24(undefined)).toBeFalse();
+  });
+});

@@ -268,7 +268,8 @@
     "REQUIRED_DAYS": "Meg kell adni, hogy melyik napo(ko)n van.",
     "REQUIRED_EASTER_DAY": "Meg kell adni, hogy mely napon van a liturgia.",
     "REQUIRED_CHRISTMAS_DAY": "Meg kell adni, hogy mely napon van a liturgia.",
-    "REQUIRED_START_TIME": "Meg kell adni a liturgia időpontját."
+    "REQUIRED_START_TIME": "Meg kell adni a liturgia időpontját.",
+    "MIDNIGHT_24": "24:00 nincs: az éjfél a következő nap 00:00. A szentesti éjféli misénél a nap „Karácsony”, az időpont 00:00."
   },
   "MASS_DETAILS_DATETIME": "A liturgia időpontja és ismétlődései",
   "OTHER_SETTINGS_DETAILS": "A liturgia egyéb tulajdonságai",

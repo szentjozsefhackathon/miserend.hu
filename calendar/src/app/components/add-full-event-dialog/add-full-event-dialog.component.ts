@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, ChangeDetectorRef, Component, inject} from '@angular/core';
+import {ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, inject, ViewChild} from '@angular/core';
 import {MAT_DIALOG_DATA, MatDialogModule, MatDialogRef} from '@angular/material/dialog';
 import {MatButtonModule} from '@angular/material/button';
 import {DialogData} from '../church-calendar/church-calendar.component';
@@ -186,6 +186,10 @@ export class AddFullEventDialogComponent {
   public christmasDayError: boolean = false;
   public easterDayError: boolean = false;
   public startTimeError: boolean = false;
+  /** #958: `24:00`-t gépeltek be; az éjfél a következő nap 00:00. */
+  public midnight24Error: boolean = false;
+
+  @ViewChild('startTimeInput') startTimeInput?: ElementRef<HTMLInputElement>;
 
   selectedDays: Day | Day[] = this.data.event.selectedDays;
   selectedChristmasDay?: ChristmasDay | null = this.data.event.selectedChristmasDay;
@@ -313,6 +317,14 @@ export class AddFullEventDialogComponent {
     // értelmezhetetlent kapott, a modellben Invalid Date ült, amiből a mentés
     // `2026-01-01TNaN:NaN:NaN` kezdést csinált. Az ilyen mise a szerkesztőben látszik,
     // a keresőben viszont soha nem jelenik meg — a gondnok jogosan hiszi, hogy felvitte.
+    //
+    // #958: a 24:00 is ide futott be, „meg kell adni az időpontot" hibával — pedig
+    // megadták, csak az éjfél régi írásmódjával. Ezt külön megmondjuk.
+    this.checkMidnight24();
+    if (this.midnight24Error) {
+      this.startTimeError = false;
+      return;
+    }
     this.startTimeError = !DateTimeUtil.isValidDate(this.data.event.start);
     if (this.startTimeError) {
       return;
@@ -437,7 +449,22 @@ export class AddFullEventDialogComponent {
     this.applyTitleFilter();
   }
 
+  /**
+   * #958: a mezőben álló szövegből nézzük, nem a modellből: a 24:00-ból a timepicker
+   * Invalid Date-et csinál, abból már nem látszik, mit írtak be. Gépeléskor az `input`,
+   * a listából választáskor a timepicker `selected` eseménye hív ide (addigra a mezőt
+   * átírta), a mező elhagyásakor az `onStartTimeChange()`: ez fogja meg azt is, ha a
+   * mező input esemény nélkül változott (Esc).
+   */
+  checkMidnight24(): void {
+    this.midnight24Error = DateTimeUtil.isHour24(this.startTimeInput?.nativeElement.value);
+    if (this.midnight24Error) {
+      this.startTimeError = false;
+    }
+  }
+
   onStartTimeChange() {
+    this.checkMidnight24();
     //ha módosítják az órát, a kizárás (ha volt) akkor is maradjon meg.
     const exdate = this.data.event.exdate;
     const startJs: Date = this.data.event.start;
