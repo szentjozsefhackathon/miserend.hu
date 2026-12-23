@@ -201,9 +201,12 @@ function callPageFake($uri, $post, $phpinput = array()) {
         ]);
         throw $e;
     } finally {
+        // A beépített php:// wrappert akkor is visszateszem, ha közben valami leregisztrálta
+        // (vagy a fenti register elbukott): eddig ilyenkor wrapper nélkül maradt a folyamat.
         if (in_array('php', stream_get_wrappers(), true)) {
-            stream_wrapper_restore('php');
+            stream_wrapper_unregister('php');
         }
+        stream_wrapper_restore('php');
         if (ob_get_level() > 0) {
             ob_end_clean();
         }

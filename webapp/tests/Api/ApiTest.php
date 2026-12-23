@@ -24,6 +24,8 @@ class ApiTest extends TestCase {
     protected function tearDown(): void {
         parent::tearDown();
         $_REQUEST = [];
+        // A kivételt váró tesztekben a törzs végi restore nem fut le: a mock itt marad.
+        MockPhpInputStreamWrapper::restorePhpInput();
         // Clean up any test files created during the test
         foreach ($this->testFilesCreated as $filePath) {
             if (file_exists($filePath)) {
