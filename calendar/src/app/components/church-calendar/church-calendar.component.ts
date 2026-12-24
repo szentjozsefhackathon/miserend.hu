@@ -1130,7 +1130,9 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
           // #352: ha a felhasználó csak rányomott egy meglévő mise módosítására és semmit nem
           // változtatott, ne tegyük változási javaslattá - nem küldünk fantom javaslatot, és
           // nem futtatjuk feleslegesen az exclusion oldalhatásokat sem.
-          if (this.selectedMassId) {
+          // Csak tárolt misénél (pozitív azonosító): a még el nem küldött új misénél a hiányzó
+          // kulcs kiürített mezőt jelent, nem változatlant, így a törlés elveszne.
+          if (this.selectedMassId && this.selectedMassId > 0) {
             const original = megnyitaskor;
             if (original && SuggestionUtil.isMassUnchanged(original, mass)) {
               return;
