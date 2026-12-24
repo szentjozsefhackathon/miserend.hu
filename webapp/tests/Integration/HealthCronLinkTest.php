@@ -18,7 +18,7 @@ final class HealthCronLinkTest extends TestCase {
 
         $link = \Html\Health::cronLink('\\OSM', 'checkBoundaries');
 
-        self::assertStringContainsString('cron_id=' . (int) $id . '"', $link);
+        self::assertStringContainsString('href="#cron-' . (int) $id . '"', $link);
         self::assertStringContainsString('OSM::checkBoundaries()', $link);
     }
 

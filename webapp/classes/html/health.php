@@ -567,7 +567,8 @@ class Health extends Html {
     }
 
 	/**
-	 * Egy cron futtató linkje a NEVE alapján.
+	 * Egy cron sorára ugró link a NEVE alapján. Indítani a sor gombjával lehet: a
+	 * `/index.php?q=cron` sima megnyitása 403-at ad (#1025).
 	 *
 	 * Az azonosító környezetenként más: a szöveg eddig a fejlesztői adatbázis 42-esét
 	 * írta a határ-szinkronra, élesben viszont a 42 a naptár-import, a határ-szinkron
@@ -580,7 +581,7 @@ class Health extends Html {
 		$nev = htmlspecialchars(ltrim($class, '\\') . '::' . $function . '()');
 
 		return $id
-			? '<a href="/index.php?q=cron&cron_id=' . (int) $id . '" target="_blank">' . $nev . '</a>'
+			? '<a href="#cron-' . (int) $id . '">' . $nev . '</a>'
 			: $nev;
 	}
 }

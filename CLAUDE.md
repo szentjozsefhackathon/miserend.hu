@@ -73,7 +73,7 @@ Logolás: nincs külön logfájl, minden a `docker logs`-ban van — részletek:
 Standalone components under `calendar/src/app/`. State via RxJS — no NgRx. Built output (`dist/mcal`) is copied to `webapp/js/mcal/` by `docker/miserend/calendar_deploy.py`. Use `ng generate component features/my-feature` for new components.
 
 ### Elasticsearch
-Full-text search for churches and masses. Updated via `ExternalApi\ElasticsearchApi::updateChurches()` / `updateMasses()`. Manual trigger: open `/health` → "Időzített feladatok" and use the row's link (`/index.php?q=cron&cron_id=<id>`). Cron ids differ per environment — in production 39 is the szentségimádás cron, not the masses. The masses run can take 30+ min for 500k+ events.
+Full-text search for churches and masses. Updated via `ExternalApi\ElasticsearchApi::updateChurches()` / `updateMasses()`. Manual trigger: open `/health` → "Időzített feladatok" and click the row's name (needs `miserend` permission; it sends a CSRF-protected POST, opening the URL directly returns 403). From the container: `php index.php q=cron cron_id=<id>`. Cron ids differ per environment — in production 39 is the szentségimádás cron, not the masses. The masses run can take 30+ min for 500k+ events.
 
 ### Database Schema Changes
 Add SQL to `docker/mysql/initdb.d/`, then `docker-compose down -v && docker-compose up` to reinitialize.
