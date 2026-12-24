@@ -22,6 +22,16 @@ final class NotificationDigestTest extends TestCase {
     protected function setUp(): void {
         DB::beginTransaction();
 
+        /*
+         * A `sendDue()` mindenkinek kiküldi az esedékes listáját. A közös fejlesztői
+         * adatbázisban viszont más futások várakozó tételei is ülhetnek, címzettenként
+         * akár több száz. Ezek eddig a mi tesztjeinket buktatták el („Data too long for
+         * column 'body'"), és lassították is őket. A tranzakción belül kiküldöttnek
+         * jelölöm őket, így a `sendDue()` csak a teszt saját tételeit látja; a tearDown()
+         * rollBack()-je visszaállítja az eredeti állapotot.
+         */
+        DB::table('notification_digest_items')->whereNull('sent_at')->update(['sent_at' => date('Y-m-d H:i:s')]);
+
         $this->uid = (int) DB::table('user')->insertGetId([
             'login' => 'digest' . bin2hex(random_bytes(3)),
             'nev' => 'Digest Teszt',
@@ -66,6 +76,18 @@ final class NotificationDigestTest extends TestCase {
             ->where('type', 'user_digest')
             ->where('to', DB::table('user')->where('uid', $this->uid)->value('email'))
             ->count();
+    }
+
+    /**
+     * A `sendDue()` csak a mi tételeinket látja; a többi teszt erre épít.
+     *
+     * Ha a setUp() nem rejtené el a korábbi futások felgyűlt tételeit, ez bukna el
+     * elsőként, nem a levél tartalmát vizsgáló tesztek, félrevezető hibával.
+     */
+    public function testOnlyOurOwnItemsAreWaiting(): void {
+        \DigestQueue::halaszt($this->cimzett('daily'), 'remark', $this->churchId, 'Saját', '/a');
+
+        self::assertSame(1, DB::table('notification_digest_items')->whereNull('sent_at')->count());
     }
 
     /** Az alapérték napi — a meglévő felhasználókra is, oszlop-alapértékkel. */

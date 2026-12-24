@@ -36,6 +36,21 @@ final class CsrfFormClient {
         return isset($this->sutik['token']);
     }
 
+    /**
+     * A bejelentkezéskor kapott token törlése — a teszt tearDown()-jába való.
+     *
+     * Minden bejelentkezés új sort ír a `tokens` táblába, a lejártakat pedig csak a
+     * `Token::cleanOut` cron takarítja, ami a közös fejlesztői adatbázisban nem fut.
+     * Kilépni HTTP-n is lehetne, de az maga is ír (egy „Sikeresen kijelentkeztél."
+     * üzenetet), ezért a sort közvetlenül törlöm.
+     */
+    public function tokentTorol(): void {
+        if (isset($this->sutik['token'])) {
+            \Eloquent\Token::deleteByName($this->sutik['token']);
+            unset($this->sutik['token']);
+        }
+    }
+
     public function get(string $path): string {
         return $this->keres($path, null);
     }
