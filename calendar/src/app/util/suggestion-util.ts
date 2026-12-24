@@ -127,20 +127,27 @@ export class SuggestionUtil {
     return Object.keys(SuggestionUtil.getMassChanges(original, modified)).length === 0;
   }
 
+  /*
+   * #1027: csak az a változás, ami a kérésben is elmegy. Az undefined érték a JSON-ból
+   * kimarad, a szerver pedig a hiányzó kulcsú mezőhöz nem nyúl. Ilyen a szerverről jött
+   * mise `externalCalendarId`, `experiod` és `imported` kulcsa, amit a `createMass` nem ad
+   * vissza: eddig ezek miatt minden mise „változott”, és üres javaslat ment ki. A kiürített
+   * mező kifejezett null (#1022), az továbbra is változás.
+   */
   private static getMassChanges(original: Mass, modified: Mass): any {
     const changes: any = {};
     for (const key in original) {
       const originalValue = (original as any)[key];
       const modifiedValue = (modified as any)[key];
 
-      if (!ScriptUtil.deepEqual(originalValue, modifiedValue)) {
+      if (modifiedValue !== undefined && !ScriptUtil.deepEqual(originalValue, modifiedValue)) {
         changes[key] = modifiedValue;
       }
     }
 
     // Nézzük meg, ha a modified-ben van olyan kulcs, ami az original-ben nem
     for (const key in modified) {
-      if (!(key in original)) {
+      if (!(key in original) && (modified as any)[key] !== undefined) {
         changes[key] = (modified as any)[key];
       }
     }

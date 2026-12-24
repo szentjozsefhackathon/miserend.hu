@@ -1050,6 +1050,13 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       addPeriodId(m.periodId);
     }
 
+    // #1027: a változatlanságot a megnyitáskori állapothoz mérem. A naptárból megnyitott
+    // mise a tárolt objektumot kapja, a dialógus pedig helyben írja a hosszát és a kivett
+    // alkalmait (#1026): mentéskor a tárolt mise már a módosítottal egyezne.
+    const megnyitaskor: Mass | undefined = this.selectedMassId
+      ? ScriptUtil.clone(this.changes.get(this.selectedMassId) ?? this.masses.get(this.selectedMassId))
+      : undefined;
+
     const dialogRef = this.dialog.open(AddFullEventDialogComponent, {
       // #506: a választható (írható) templomok. Család módon kívül üres, tehát a
       // dialógus ugyanúgy néz ki, mint eddig.
@@ -1113,7 +1120,7 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
           // változtatott, ne tegyük változási javaslattá - nem küldünk fantom javaslatot, és
           // nem futtatjuk feleslegesen az exclusion oldalhatásokat sem.
           if (this.selectedMassId) {
-            const original = this.changes.get(this.selectedMassId) ?? this.masses.get(this.selectedMassId);
+            const original = megnyitaskor;
             if (original && SuggestionUtil.isMassUnchanged(original, mass)) {
               return;
             }
