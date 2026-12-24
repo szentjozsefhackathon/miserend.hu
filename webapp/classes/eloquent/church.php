@@ -576,12 +576,22 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         $massRRules = $this->hasMany('\Eloquent\CalMass', 'church_id')->with('period')->get()->groupBy('period_id')->toArray();
         
         $RRulesByPeriods = [];
+        $kovetkezoAlkalmak = null; // #1039: csak ha kell, l. lent
         foreach($massRRules as $periodId => $massRules) {
             $RRulesByPeriods[$periodId] = $massRules[0]['period'];
             $RRulesByPeriods[$periodId]['massrules'] = [];
             foreach($massRules as $k => $massRule) {
                 if(!empty($massRule['rrule'])) {
-                    $rrule = new \SimpleRRule($massRule['rrule']);                    
+                    // #1039: értelmezhetetlen kezdetű misét (pl. `TNaN:NaN:NaN`, #1010)
+                    // kihagyok, ahogy a generátor is. Eddig a kivétel az egész
+                    // service_times exportot vitte: minden templom helyett hibaüzenet ment ki.
+                    try {
+                        $rrule = new \SimpleRRule($massRule['rrule']);
+                    } catch (\Throwable $e) {
+                        error_log('[miserend] MassRRulesByPeriod: értelmezhetetlen kezdet, kihagyom: mise #'
+                            . $massRule['id'] . ': ' . $e->getMessage());
+                        continue;
+                    }
                     $massRule['rrule']['readable'] = $rrule->toText();
                     /*
                      * #832: a kezdőnap a SZABÁLYBÓL, nem legenerált előfordulásból.
@@ -598,7 +608,25 @@ class Church extends \Illuminate\Database\Eloquent\Model {
                      * -et írt ki. A `representativeStart()` mindig ad választ, és
                      * olcsóbb is: nem generálja le a teljes sorozatot.
                      */
-                    $massRule['start_date'] = $rrule->representativeStart()->toDateTimeString();
+                    $kezdet = $rrule->representativeStart();
+                    /*
+                     * #1039: a dátumhoz kötött szabálynál (éves, vagy hét-nap nélküli) a
+                     * szabályból számolt nap rossz: évről évre más napra esik, időszakban
+                     * a szerver az időszak napjára teszi, az éves `bymonth`/`bymonthday`-t
+                     * a `representativeStart()` nem nézi, az éves hét-napot a szerver nem
+                     * nézi. Ilyenkor a napot a szerver következő alkalmából veszem, ahogy a
+                     * kereső és a nyomtatható miserend; az időt a szabályból. Ha nincs
+                     * következő alkalom, marad a szabályból számolt nap.
+                     */
+                    if (self::datumhozKotottSzabaly($massRule['rrule'])) {
+                        $kovetkezoAlkalmak ??= $this->kovetkezoAlkalmak();
+                        if (isset($kovetkezoAlkalmak[$massRule['id']])) {
+                            $kezdet = $kovetkezoAlkalmak[$massRule['id']]->copy()
+                                ->setTimezone($kezdet->getTimezone())
+                                ->setTime($kezdet->hour, $kezdet->minute, $kezdet->second);
+                        }
+                    }
+                    $massRule['start_date'] = $kezdet->toDateTimeString();
                     $RRulesByPeriods[$periodId]['massrules'][] = $massRule;
                 }
             } 
@@ -618,6 +646,47 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         }
 
         return $RRulesByPeriods;
+    }
+
+    /**
+     * #1039: a szabály napja dátumból jön, nem hét-napból. Éves szabálynál a
+     * `SimpleRRule` a hét-napot nem nézi; hét-nap nélkül a havi napra szóló és az
+     * egyszeri alkalom napja is a dátumtól függ.
+     */
+    private static function datumhozKotottSzabaly(array $rrule): bool
+    {
+        return strtolower((string) ($rrule['freq'] ?? '')) === 'yearly' || empty($rrule['byweekday']);
+    }
+
+    /**
+     * #1039: misénként a legkorábbi mai vagy későbbi alkalom, a szerver kibontásából
+     * (`CalMass::generateMassPeriodInstancesForYears` + `SimpleRRule`). Hibánál üres,
+     * hogy egy templom ne vigye el az egész exportot.
+     *
+     * @return array<int,\Carbon\Carbon> mise-azonosító => alkalom
+     */
+    private function kovetkezoAlkalmak(): array
+    {
+        $ma = \Carbon\Carbon::now('Europe/Budapest')->startOfDay();
+        $elso = [];
+        try {
+            $peldanyok = \Eloquent\CalMass::generateMassPeriodInstancesForYears(
+                $this->massrules()->get()->all(), [], [(int) $ma->year, (int) $ma->year + 1]
+            );
+            foreach ($peldanyok as $peldany) {
+                $id = $peldany['mass_id'];
+                foreach ((new \SimpleRRule($peldany['rrule']))->getOccurrences() as $alkalom) {
+                    if ($alkalom->gte($ma) && (!isset($elso[$id]) || $alkalom->lt($elso[$id]))) {
+                        $elso[$id] = $alkalom;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[miserend] MassRRulesByPeriod: a kibontás nem sikerült, templom #'
+                . $this->id . ': ' . $e->getMessage());
+            return [];
+        }
+        return $elso;
     }
 
     
