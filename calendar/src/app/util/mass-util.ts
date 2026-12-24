@@ -61,6 +61,21 @@ export class MassUtil {
 
   public static createMass(calendarEvent: CalendarEvent, dialogEvent: DialogEvent, church: Church, massId: number): Mass {
     return {
+      /*
+       * Meglévő misénél a kiüríthető mezők akkor is mennek, ha üresek: kifejezett null-lal.
+       * A szerver csak a kapott kulcsokat írja, hiányzó kulccsal a régi érték maradna (az
+       * utolsó kivett alkalom, a régi helyszín, a 2 órás hossz, a kézi kizárás). Ha van
+       * értékük, a lenti sorok felülírják. A null hossz az alapértelmezett 1 óra, ahogy új
+       * misénél is. Új misénél (negatív azonosító) a hiányzó kulcs is NULL, ott nem kell.
+       */
+      ...(massId > 0 && {
+        duration: null,
+        exdate: null,
+        manualExperiod: null,
+        locationLat: null,
+        locationLon: null,
+        locationName: null,
+      }),
       id: massId,
       churchId: church.id,
       ...(dialogEvent.period?.periodId && {periodId: dialogEvent.period?.periodId}),
