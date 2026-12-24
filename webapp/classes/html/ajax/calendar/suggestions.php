@@ -507,16 +507,17 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
 
                 // #307: értesítjük az adminokat / egyházmegyei felelőst / templom-gazdákat.
                 // A küldés a tranzakción belül van, de a try/catch elnyeli az SMTP- vagy
-                // template-hibákat (csak error_log-ba kerül) — a tranzakció EZÉRT NEM
+                // template-hibákat (csak a naplóba kerül) — a tranzakció EZÉRT NEM
                 // görgetődik vissza. A javaslat akkor is legitim, ha az értesítő email
                 // valamiért nem ment ki; a felhasználói flow nem akadhat el SMTP-fennakadáson.
+                // A címzettenkénti hibát már az emails() naplózza, és megy tovább.
                 //
                 // #781: csomagonként külön értesítés megy, tehát a fília gondnoka a saját
                 // templomáról kap levelet, nem a plébánia egészéről.
                 try {
                     $package->emails();
                 } catch (\Throwable $emailError) {
-                    error_log("CalSuggestionPackage #{$package->id} email error: " . $emailError->getMessage());
+                    logThrowable('Javaslat-értesítő (csomag #' . $package->id . ')', $emailError);
                 }
 
                 $letrejott[] = ['churchId' => (int) $churchId, 'id' => $package->id];
