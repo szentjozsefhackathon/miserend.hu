@@ -995,8 +995,6 @@ class CalMass extends CalModel
             $massesByChurch[$mass->church_id][] = $mass;
         }
 
-        // Időszakpáronként elég egyszer megnézni, nem misepáronként.
-        $covers = [];
         $results = [];
         foreach($massesByChurch as $masses) {
             $massesWithoutCollision = [];
@@ -1021,37 +1019,31 @@ class CalMass extends CalModel
                         }
                     }
 
-                    foreach ($lowerPeriodMasses as $lowerMass) {
-                        foreach ($currentMasses as $higherMass) {
-                            $mPeriodExists = $calGeneratedPeriods[$lowerMass->period_id] ?? false;
-                            if ($mPeriodExists) {
-                                // #747: a súly önmagában nem elég. Ha a nagyobb súlyú időszak
-                                // tartománya TELJESEN LEFEDI a kisebbét, akkor a kizárás nem
-                                // "felülírás", hanem kiürítés: a kisebb súlyú mise sehol nem
-                                // marad látható. Élő adattal ez a Nyári szünet (súly 3,
-                                // 06-30–09-01) és a Nyári időszámítás (súly 5, 03-30–10-26)
-                                // párosa — aki átmásolta a miséit, annak az eredeti némán
-                                // eltűnt a naptárból.
-                                //
-                                // Ilyenkor a SZŰKEBB időszak a valóban specifikusabb, tehát
-                                // a saját tartományában ő nyer: nem őt zárjuk ki, hanem
-                                // fordítva. A súly csak akkor dönt, ha egyik tartomány sem
-                                // tartalmazza a másikat.
-                                if ($year !== null && ($covers[$higherMass->period_id][$lowerMass->period_id]
-                                        ??= self::periodCoversInYear($calGeneratedPeriods, $higherMass->period_id, $lowerMass->period_id, $year))) {
-                                    $experiod = $higherMass->experiod ?? [];
-                                    if (!in_array($lowerMass->period_id, $experiod)) {
-                                        $experiod[] = $lowerMass->period_id;
-                                        $higherMass->experiod = $experiod; // csak a tömbben frissítjük
-                                    }
-                                    continue;
-                                }
-
-                                $experiod = $lowerMass->experiod ?? [];
-                                if (!in_array($higherMass->period_id, $experiod)) {
-                                    $experiod[] = $higherMass->period_id;
-                                    $lowerMass->experiod = $experiod; // csak a tömbben frissítjük
-                                }
+                    // Az ütközés az időszakpártól függ, nem a miséktől, ezért páronként egyszer
+                    // döntünk. Misepáronként az Eloquent attribútumainak olvasása vitte el az időt.
+                    $lowerByPeriod = self::groupByPeriod($lowerPeriodMasses);
+                    $higherByPeriod = self::groupByPeriod($currentMasses);
+                    foreach ($lowerByPeriod as $lowerPeriod => $lowerMasses) {
+                        if (!isset($calGeneratedPeriods[$lowerPeriod])) {
+                            continue;
+                        }
+                        foreach ($higherByPeriod as $higherPeriod => $higherMasses) {
+                            // #747: a súly önmagában nem elég. Ha a nagyobb súlyú időszak
+                            // tartománya TELJESEN LEFEDI a kisebbét, akkor a kizárás nem
+                            // "felülírás", hanem kiürítés: a kisebb súlyú mise sehol nem
+                            // marad látható. Élő adattal ez a Nyári szünet (súly 3,
+                            // 06-30–09-01) és a Nyári időszámítás (súly 5, 03-30–10-26)
+                            // párosa — aki átmásolta a miséit, annak az eredeti némán
+                            // eltűnt a naptárból.
+                            //
+                            // Ilyenkor a SZŰKEBB időszak a valóban specifikusabb, tehát
+                            // a saját tartományában ő nyer: nem őt zárjuk ki, hanem
+                            // fordítva. A súly csak akkor dönt, ha egyik tartomány sem
+                            // tartalmazza a másikat.
+                            if ($year !== null && self::periodCoversInYear($calGeneratedPeriods, $higherPeriod, $lowerPeriod, $year)) {
+                                self::addExperiod($higherMasses, $lowerPeriod);
+                            } else {
+                                self::addExperiod($lowerMasses, $higherPeriod);
                             }
                         }
                     }
@@ -1065,6 +1057,28 @@ class CalMass extends CalModel
             $results = array_merge($results, $noPeriodMasses);
         }
         return $results;
+    }
+
+    /** @return array<int|string, self[]> időszak => a misék, az első előfordulás sorrendjében */
+    static private function groupByPeriod(array $masses): array
+    {
+        $byPeriod = [];
+        foreach ($masses as $mass) {
+            $byPeriod[$mass->period_id][] = $mass;
+        }
+        return $byPeriod;
+    }
+
+    /** Az automatikus kizárást csak a memóriában írja be, menteni nem ment. */
+    static private function addExperiod(array $masses, int $periodId): void
+    {
+        foreach ($masses as $mass) {
+            $experiod = $mass->experiod ?? [];
+            if (!in_array($periodId, $experiod)) {
+                $experiod[] = $periodId;
+                $mass->experiod = $experiod;
+            }
+        }
     }
 
     /**
