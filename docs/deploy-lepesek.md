@@ -272,8 +272,9 @@ gazdagodnak — külön teendő nélkül.
 
 ### `LORAWAN_TOKEN`
 
-A szenzoros végpont (gyóntatás-érzékelő) enélkül nem fogad adatot. Környezeti változó,
-nem migráció.
+Enélkül a szenzoros végpont (gyóntatás-érzékelő) azonosítás nélkül fogad adatot, és csak
+figyelmeztetést ír a naplóba (`[miserend] LoRaWAN: nincs beállítva LORAWAN_TOKEN`). Élesben
+állítsd be. Környezeti változó, nem migráció.
 
 ### Elasticsearch
 
