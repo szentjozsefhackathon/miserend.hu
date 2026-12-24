@@ -151,6 +151,24 @@ class EmptyModificationSuggestionTest extends TestCase {
         self::assertSame('Hajnali mise', DB::table('cal_masses')->where('id', $mise)->value('title'));
     }
 
+    /**
+     * Az „egy alkalom szerkesztése" új misét és módosítást küld egy csomagban. Az elfogadása
+     * nem zárhatja le a másik, csak új misét javasló csomagot: annak a miséje elveszne.
+     */
+    public function testAzUjMisetJavasloCsomagFuggobenMarad(): void {
+        $mise = $this->mise();
+        $vegyes = $this->fuggoCsomag($mise, ['title' => 'Hajnali mise']);
+        $this->ujMiseJavaslat($vegyes, 'Pótmise');
+        $masik = $this->fuggoCsomag($mise, []);
+        DB::table('cal_suggestions')->where('package_id', $masik)->delete();
+        $this->ujMiseJavaslat($masik, 'Esti mise');
+
+        $this->elfogad($vegyes);
+
+        self::assertSame('ACCEPTED', $this->allapot($vegyes));
+        self::assertSame('PENDING', $this->allapot($masik));
+    }
+
     // ---- segédek -------------------------------------------------------------------
 
     private function mise(): int {
@@ -190,6 +208,21 @@ class EmptyModificationSuggestionTest extends TestCase {
             'updated_at' => $most,
         ]);
         return $csomagId;
+    }
+
+    private function ujMiseJavaslat(int $csomagId, string $cim): void {
+        $most = date('Y-m-d H:i:s');
+        DB::table('cal_suggestions')->insert([
+            'package_id' => $csomagId,
+            'mass_id' => null,
+            'mass_state' => 'NEW',
+            'changes' => json_encode([
+                'church_id' => $this->churchId, 'title' => $cim, 'rite' => 'ROMAN_CATHOLIC', 'lang' => 'hu',
+                'start_date' => '2027-01-01T18:00:00',
+            ]),
+            'created_at' => $most,
+            'updated_at' => $most,
+        ]);
     }
 
     private function allapot(int $csomagId): string {

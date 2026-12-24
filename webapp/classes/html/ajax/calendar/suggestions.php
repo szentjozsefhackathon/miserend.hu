@@ -318,7 +318,10 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             return collect();
         }
 
-        $originalMassIds = $originalSuggestions->pluck('mass_id')->unique();
+        // Az új misének nincs azonosítója. A null ne számítson közös misének: különben egy új
+        // misét is tartalmazó csomag elfogadása minden, csak új misét javasló függő csomagot
+        // alkalmazás nélkül zárna le.
+        $originalMassIds = $originalSuggestions->pluck('mass_id')->filter()->unique();
         $originalChurchId = $package->church_id;
         $originalPackageId = $package->id;
 

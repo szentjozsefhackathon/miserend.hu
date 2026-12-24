@@ -181,6 +181,9 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
          * véd; egyik sem hagyható el.
          */
         $safeExtension = self::safeExtensionFor($inputFile['tmp_name']);
+        // Még a MOZGATÁS előtt: a memóriakorlát túllépése végzetes hiba, nem kivétel, tehát a
+        // lenti takarítás nem futna le, és az eredeti (GPS-szel együtt) nyilvánosan kint maradna.
+        self::biztositMemoriat($inputFile['tmp_name']);
 
         /*
          * #893: a templom könyvtárát ÉS a `kicsi/` alkönyvtárát külön-külön kell
@@ -349,6 +352,32 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         }
 
         return $allowedTypes[$imageInfo[2]];
+    }
+
+    /** Eddig emeljük a memóriakorlátot egy nagy kép kedvéért; az API-kérések ugyanennyit kapnak. */
+    const FELTOLTES_MEMORIA = '256M';
+
+    /**
+     * Ennyi memória kell a feltöltött kép feldolgozásához: a GD képpontonként 4 bájton tartja
+     * a forrást, mellette a legfeljebb 1200 pontos cél és az elforgatott példánya él.
+     */
+    static function memoriaIgeny(int $szelesseg, int $magassag): int {
+        return (int) ($szelesseg * $magassag * 4 * 1.05) + 2 * 1200 * 1200 * 4 + 8 * 1024 * 1024;
+    }
+
+    /** Megemeli a korlátot, ha kell. @throws \Exception ha a kép a megemeltbe sem fér bele */
+    private static function biztositMemoriat(string $fajl): void {
+        [$szelesseg, $magassag] = \getimagesize($fajl);
+        $kell = memory_get_usage(true) + self::memoriaIgeny($szelesseg, $magassag);
+        $korlat = ini_parse_quantity((string) ini_get('memory_limit'));
+        if ($korlat <= 0 || $kell <= $korlat) {
+            return;
+        }
+        if ($kell > max($korlat, ini_parse_quantity(self::FELTOLTES_MEMORIA))) {
+            throw new \Exception("A kép túl nagy felbontású ({$szelesseg}×{$magassag} képpont). "
+                . 'Kérjük, kicsinyítsd le, és töltsd fel újra.');
+        }
+        ini_set('memory_limit', self::FELTOLTES_MEMORIA);
     }
 
     /**
