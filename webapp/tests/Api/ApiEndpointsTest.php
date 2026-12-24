@@ -1,4 +1,5 @@
 <?php
+use Illuminate\Database\Capsule\Manager as DB;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2) . '/functions.php';
@@ -13,16 +14,86 @@ class ApiEndpointsTest extends TestCase {
     private const FIXTURE_USERNAME = 'admin';
     private const FIXTURE_PASSWORD = 'miserend';
 
+    /*
+     * Ezek a tesztek HTTP-n hívják a futó példányt, tehát a rollback nem érné el, amit
+     * a kérés létrehoz: a takarítás a tesztre marad. A CI-n ez nem látszik, mert ott
+     * minden futás üres adatbázison indul. A közös fejlesztői adatbázisban viszont
+     * futásonként 6 észrevétel, 18 összefoglaló-tétel, egy felhasználó a levelével és
+     * 10 bejelentkezési token maradt ott. Az összefoglaló-tételek ott sosem mennek ki,
+     * és a felgyűlt sor a NotificationDigestTest-et is elbuktatta.
+     */
+
+    /** A mobilalkalmazás-jelentésből lett észrevétel (és összefoglaló-tétel) eleje. */
+    private const JELENTES_ELOTAG = 'Mobilalkalmazáson keresztül érkezett információ:';
+
+    /** Tábla => a legnagyobb azonosító a teszt előtt. Csak az ennél újabb sort törlöm. */
+    private array $vizjel = [];
+
+    /** A teszt bejelentkezéseinek tokenjei (API és webes). */
+    private array $tokenek = [];
+
+    /**
+     * A sikeres regisztrációk: [felhasználónév, cím]. Nem tesztenként takarítom őket,
+     * hanem az osztály végén, mert a „már regisztrált" adatsor épp az előző adatsor
+     * felhasználójára épít.
+     */
+    private static array $regisztraltak = [];
+
     protected function setUp(): void {
         parent::setUp();
         $_REQUEST = [];
         $this->token = null;
+        $this->tokenek = [];
+        foreach (['remarks', 'notification_digest_items', 'emails'] as $tabla) {
+            $this->vizjel[$tabla] = (int) DB::table($tabla)->max('id');
+        }
     }
 
     protected function tearDown(): void {
+        $this->jelentesekTakaritasa();
+        if ($this->tokenek !== []) {
+            DB::table('tokens')->whereIn('name', $this->tokenek)->delete();
+            $this->tokenek = [];
+        }
         $_REQUEST = [];
         $this->token = null;
         parent::tearDown();
+    }
+
+    public static function tearDownAfterClass(): void {
+        foreach (self::$regisztraltak as [$nev, $cim]) {
+            DB::table('emails')->where('to', $cim)->where('type', 'user_welcome')->delete();
+            DB::table('user')->where('login', $nev)->where('email', $cim)->delete();
+        }
+        self::$regisztraltak = [];
+        parent::tearDownAfterClass();
+    }
+
+    /**
+     * A sikeres jelentés nyomai: az észrevétel az 1-es templomon, és minden
+     * értesítendőnek (admin, egyházmegyei felelős, gondnok) egy összefoglaló-tétel,
+     * vagy annak, aki azonnali értesítést kér, egy levél. Csak a teszt közben
+     * keletkezett, jelentésből származó sorokat törlöm.
+     */
+    private function jelentesekTakaritasa(): void {
+        if ($this->vizjel === []) {
+            return;
+        }
+        DB::table('notification_digest_items')
+            ->where('id', '>', $this->vizjel['notification_digest_items'])
+            ->where('type', 'remark')
+            ->where('title', 'LIKE', self::JELENTES_ELOTAG . '%')
+            ->delete();
+        DB::table('emails')
+            ->where('id', '>', $this->vizjel['emails'])
+            ->whereIn('type', ['remark_admin', 'remark_diocese', 'remark_responsible'])
+            ->where('body', 'LIKE', '%' . self::JELENTES_ELOTAG . '%')
+            ->delete();
+        DB::table('remarks')
+            ->where('id', '>', $this->vizjel['remarks'])
+            ->where('leiras', 'LIKE', self::JELENTES_ELOTAG . '%')
+            ->delete();
+        $this->vizjel = [];
     }
 
     private string $baseUrl = 'http://miserend:8000';
@@ -54,6 +125,10 @@ class ApiEndpointsTest extends TestCase {
 
         $response = json_decode($rawResponse, true);
         $this->assertIsArray($response, "Response is not valid JSON. Raw: " . substr((string) $rawResponse, 0, 500));
+
+        if (str_ends_with($path, '/login') && isset($response['token'])) {
+            $this->tokenek[] = (string) $response['token'];
+        }
 
         return $response;
     }
@@ -111,6 +186,9 @@ class ApiEndpointsTest extends TestCase {
      */
     public function testApiSignup($username, $json, $output) {
         $response = $this->apiRequest('/api/v4/signup', $json);
+        if ((int) ($response['error'] ?? 1) === 0) {
+            self::$regisztraltak[] = [$json['username'], $json['email']];
+        }
 
         /*echo "\n=== Test: $username ===\n";
         echo "Request: " . json_encode($json, JSON_PRETTY_PRINT) . "\n";
@@ -355,6 +433,27 @@ class ApiEndpointsTest extends TestCase {
     }
 
     /**
+     * A takarítás mindent elér, amit egy jelentés létrehoz.
+     *
+     * Ha a jelentésből lett észrevétel szövege másképp kezdődne, a
+     * jelentesekTakaritasa() csendben semmit nem találna, és a szennyezés visszatérne.
+     */
+    public function testTheCleanupCoversEverythingAReportLeaves(): void {
+        $vizjel = $this->vizjel;
+
+        $response = $this->apiRequest('/api/v3/report', ['tid' => 1, 'pid' => 0]);
+        $this->assertSame(0, (int) $response['error']);
+        $this->assertSame(1, DB::table('remarks')->where('id', '>', $vizjel['remarks'])->count(),
+            'a jelentésből észrevétel lett');
+
+        $this->jelentesekTakaritasa();
+
+        foreach ($vizjel as $tabla => $max) {
+            $this->assertSame(0, DB::table($tabla)->where('id', '>', $max)->count(), "új sor maradt: $tabla");
+        }
+    }
+
+    /**
      * @dataProvider providerTestApiUpdatedV3
      */
     public function testApiUpdatedV3(string $scenario, array $payload, string $expectedResponse): void {
@@ -537,6 +636,11 @@ class ApiEndpointsTest extends TestCase {
 
         preg_match_all('/^Set-Cookie:\s*([^;]+)/mi', $valasz, $m);
         $this->assertNotEmpty($m[1], 'Nem sikerült bejelentkezni a teszthez.');
+        foreach ($m[1] as $suti) {
+            if (str_starts_with($suti, 'token=')) {
+                $this->tokenek[] = substr($suti, 6);
+            }
+        }
 
         return implode('; ', $m[1]);
     }

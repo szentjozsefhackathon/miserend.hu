@@ -130,6 +130,22 @@ class MassPeriodOpenEndedRruleTest extends TestCase {
         $this->assertNull($importaltSorok[0]['period_id']);
     }
 
+    /**
+     * #928: az importált sorozat megjegyzése változatlanul megy az indexbe. Eddig „extra ”
+     * előtagot kapott, leírás nélkül is, és az API ezt adta ki `megjegyzes`-ként.
+     */
+    public function testTheImportedCommentIsNotPrefixed(): void {
+        $leirassal = $this->mise(5, ['freq' => 'weekly', 'byweekday' => ['SU'], 'dtstart' => self::EV . '-03-02T10:00:00']);
+        $leirassal->comment = 'Kapcsolat: plébánia';
+        $leirasNelkul = $this->mise(6, ['freq' => 'weekly', 'byweekday' => ['SA'], 'dtstart' => self::EV . '-03-01T18:00:00']);
+        $leirasNelkul->comment = '';
+
+        $megjegyzesek = array_column($this->generate([$leirassal, $leirasNelkul]), 'comment', 'mass_id');
+
+        $this->assertSame('Kapcsolat: plébánia', $megjegyzesek[5] ?? null);
+        $this->assertSame('', $megjegyzesek[6] ?? null);
+    }
+
     /** Az éven kívülre eső szabályok továbbra sem kerülnek be. */
     public function testRulesOutsideTheIndexedYearAreStillSkipped(): void {
         $sorok = $this->generate([

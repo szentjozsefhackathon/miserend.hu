@@ -31,7 +31,8 @@ class User extends Api {
         <li>„name”: Teljes név. (Lehetséges, hogy üres.)</li>
         <li>„email”: A felhasználó email címe. (Elvileg nem lehet üres.)</li>
         <li>„favorites": A felhasználó kedvenc misézőhelyeinek azonosítóinak listája.</li>
-        <li>„responsibilities": A felhasználó által gondozott misézőhelyek azonosítóinak listája.</li>
+        <li>„responsibilities": A felhasználó által közvetlenül gondozott misézőhelyek azonosítóinak listája.</li>
+        <li>„manageable_churches” (v5-től): Minden misézőhely azonosítója, amelyet a felhasználó gondnokként szerkeszthet: a közvetlenül gondozottak és az alájuk rendelt templomok (a plébánia gondnoka a fíliákat is kezeli). A „responsibilities” minden eleme benne van. Az adminisztrátori és az egyházmegyei felelősi jog nem számít bele. Gondnokság nélkül üres lista.</li>
         <li>„text” (opcionális): „error:1” esetén a hiba szöveges leírása.</li>
         </ul>
         HTML;
@@ -73,7 +74,8 @@ class User extends Api {
 
 
         $user->getFavorites();
-        foreach ($user->favorites as $favorite)
+        // #988: kedvenc nélkül a `getFavorites()` nem állítja be a tulajdonságot.
+        foreach ($user->favorites ?? [] as $favorite)
             $data['favorites'][] = $favorite['tid'];
 
 
@@ -85,7 +87,26 @@ class User extends Api {
             }
         }
         $data['responsibilities'] = $responsibilities;
-                
+
+        /*
+         * #988: a v5-ben minden templom, amelyet a felhasználó GONDNOKKÉNT szerkeszthet.
+         *
+         * A #819 óta a gondnokság lefelé öröklődik (`checkWriteAccess()`): a plébánia
+         * gondnoka a fíliákat is szerkesztheti. A `responsibilities` viszont csak a
+         * közvetlen gondnokságot sorolja fel. A mobilapp (#285) ebből tudja, mit kezelhet a
+         * felhasználó: a plébánosnak csak a plébániát kínálná fel.
+         *
+         * Új mező, nem a `responsibilities` bővítése: annak a jelentése a felületen is a
+         * vállalt, közvetlen gondnokság (l. `User::responsibleChurchIds()`), és a v4
+         * válasza nem változhat (#56). A lista a `responsibleChurchIds()`-ből jön, amire
+         * az értesítők is épülnek; a lefelé bejárás a `checkWriteAccess()` felfelé
+         * bejárásának tükörképe. Az admin- és az egyházmegyei jog nem gondnokság, nincs
+         * benne.
+         */
+        if ($this->version >= 5) {
+            $data['manageable_churches'] = $user->responsibleChurchIds();
+        }
+
         $this->return['user'] = $data;
     }
 

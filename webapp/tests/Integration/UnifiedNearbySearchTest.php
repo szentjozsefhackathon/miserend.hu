@@ -93,6 +93,16 @@ class UnifiedNearbySearchTest extends TestCase {
     }
 
     public function testPlaceNameAndItsCoordinatesGiveTheSameChurches(): void {
+        // A helynevet a szerver geokódolja. Ha ez nem megy (a CI-ban a külső API-k ki vannak
+        // kapcsolva: EXTERNAL_APIS_OFFLINE=1), a kereső kihagyja a távolságszűrést, és az
+        // országos lista első oldalát adja: nincs mit összevetni. A végpont ugyanazt a
+        // geocodePlace()-t hívja, mint a kereső helynév-ága.
+        $geokod = json_decode($this->fetch('q=ajax/Geocode&hely=Szentendre'), true);
+        $this->assertIsArray($geokod, 'A geokódoló végpont nem JSON-t adott.');
+        if (empty($geokod['found'])) {
+            $this->markTestSkipped('A geokódoló nem érhető el, a helynév szerinti keresés nem szűr.');
+        }
+
         $helynevvel = $this->churchIds($this->fetch(
             'q=SearchResultsChurches&kulcsszo=&hely=Szentendre&tavolsag=10'
         ));

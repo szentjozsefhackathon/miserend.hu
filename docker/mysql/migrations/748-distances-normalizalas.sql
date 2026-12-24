@@ -10,7 +10,7 @@
 -- (a kisebb koordináta a `from`), tehát nem keletkezik új duplikátum.
 --
 -- FUTTATÁS (éles/deploy után, egyszer):
---   docker exec -i <mysql-konténer> mariadb -u root -p miserend \
+--   docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --     < docker/mysql/migrations/748-distances-normalizalas.sql
 
 -- 1) A tükrözött párokból a KISEBB távolságút tartjuk meg. Azonos távolságnál a
