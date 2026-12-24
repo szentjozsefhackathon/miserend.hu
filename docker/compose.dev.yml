@@ -26,6 +26,9 @@ services:
         # A Dockerfile alapértéke `production`, ami a naptárnak a
         # https://miserend.hu/calendar/ apiUrl-t égeti be. Helyben a localProd kell.
         NG_CONFIG: localProd
+        # Az image alapból fejlesztői csomagok nélkül épül; itt a phpunit is kell, mert
+        # a tesztek ebben a konténerben futnak (scripts/docker-test.sh).
+        COMPOSER_DEV: "1"
     depends_on:
       npm-init:
         condition: service_completed_successfully

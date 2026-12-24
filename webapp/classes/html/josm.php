@@ -17,21 +17,50 @@ class Josm extends Html {
     public function __construct($path) {
 
         if (\Request::Boolean('update')) {
-            set_time_limit('300');
+            // A frissítés a cron OSM-szinkronját futtatja: eldobja a cache-t, globális
+            // Overpass-lekérdezést indít, és ötezer templom OSM-adatát írja át, időablak
+            // nélkül. Eddig a /josm?update=1 ezt bárkinek elindította. Ugyanaz az őr,
+            // mint a cron-oldalon, és még a lekérdezés előtt áll.
+            global $user;
+            if (!\Html\Cron::mayRun(static::sapi(), $user)) {
+                if (!headers_sent()) {
+                    http_response_code(403);
+                }
+                throw new \Exception('Az OSM-szinkron webes indításához miserend jogú bejelentkezés kell.');
+            }
 
-            // Szeretnénk, ha may a syncUrlMiserendFromOSM() a legfrissebb változatot töltené le
-            // Ezért amit ott le fog húzni, azt most gyorsan lehúzzuk neki előre. 
-            // Mert itt tudjuk jól állítani a cache idejét 
-            $overpass = new \ExternalApi\OverpassApi();
-            $overpass->cache = '1 sec';
-            // #840: ugyanaz az elvárás, mint a cronban — a frissítés ne írjon hiányos
-            // választ a cache-be, amiből aztán a szinkron dolgozna.
-            $overpass->queryTimeout = 120;
-            $overpass->minElements = \OSM::expectedUrlMiserendElements();
-            $overpass->downloadUrlMiserend();
+            // POST és CSRF-token, mint a cron-oldalon: a `token` süti a felső szintű
+            // GET-navigációval idegen oldalról is elmegy. A gombok tokenes POST-ot küldenek.
+            if (static::sapi() !== 'cli') {
+                \Csrf::guard();
+            }
 
-            $job = \Eloquent\Cron::where('class','\OSM')->where('function','syncUrlMiserendFromOSM')->first();
-            $job->run();                       
+            // A cron zárját veszem fel: eddig a kézi frissítés az éjszakai szinkronnal (és
+            // bármely más cron-munkával) egyszerre is futhatott, ugyanazokat a templomokat
+            // írva. Ha foglalt, nem várok: az admin üzenetet kap, a lap a régi adattal jön.
+            if (!\Html\Cron::acquireLock()) {
+                addMessage('Most fut egy időzített feladat (például az éjszakai OSM-szinkron), ezért a frissítés nem indult el. Próbáld újra pár perc múlva.', 'warning');
+            } else {
+                try {
+                    set_time_limit('300');
+
+                    // A szinkron jelentése nyersen kiírja az OSM url:miserend értékeit, és azokat
+                    // bárki beállíthatja az OSM-ben. Ez az oldal HTML, ezért a kimenetet escapelem
+                    // (a cron-oldal ugyanezért szöveg). A puffert hiba esetén is lezárom, különben a
+                    // hibaoldal is rajta menne át.
+                    $szint = ob_get_level();
+                    ob_start([self::class, 'escapeltKimenet']);
+                    try {
+                        $this->frissites();
+                    } finally {
+                        while (ob_get_level() > $szint) {
+                            ob_end_flush();
+                        }
+                    }
+                } finally {
+                    \Html\Cron::releaseLock();
+                }
+            }
         }
 
         $this->setTitle('OSM összeköttetés');
@@ -205,6 +234,36 @@ class Josm extends Html {
        
    } 
    
+    /**
+     * Az OSM-szinkron: friss Overpass-letöltés, majd a cron munkája. A hívó tartja a
+     * cron zárját. Külön metódus, hogy a teszt hálózat nélkül mérhesse az őröket és a zárat.
+     */
+    protected function frissites(): void {
+        // Szeretnénk, ha may a syncUrlMiserendFromOSM() a legfrissebb változatot töltené le
+        // Ezért amit ott le fog húzni, azt most gyorsan lehúzzuk neki előre.
+        // Mert itt tudjuk jól állítani a cache idejét
+        $overpass = new \ExternalApi\OverpassApi();
+        $overpass->cache = '1 sec';
+        // #840: ugyanaz az elvárás, mint a cronban — a frissítés ne írjon hiányos
+        // választ a cache-be, amiből aztán a szinkron dolgozna.
+        $overpass->queryTimeout = 120;
+        $overpass->minElements = \OSM::expectedUrlMiserendElements();
+        $overpass->downloadUrlMiserend();
+
+        $job = \Eloquent\Cron::where('class','\OSM')->where('function','syncUrlMiserendFromOSM')->first();
+        $job->run();
+    }
+
+    /** A futtató környezet. Külön metódus, hogy a teszt webes kérést is mérhessen. */
+    protected static function sapi(): string {
+        return PHP_SAPI;
+    }
+
+    /** A frissítés szöveges kimenete HTML-oldalon: escapelve, a sortörésekkel. */
+    public static function escapeltKimenet(string $kimenet): string {
+        return nl2br(htmlspecialchars($kimenet, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false);
+    }
+
                      
 }
 

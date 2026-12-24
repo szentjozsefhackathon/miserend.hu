@@ -28,7 +28,14 @@ olvasná jelszónak; ezért a konténer saját `MYSQL_ROOT_PASSWORD`-jét kapja.
 A cronok viszont **maguktól** szinkronizálódnak: a `\Eloquent\Cron::init()` minden
 cron-futásnál felveszi a `webapp/fajlok/crons.php`-ból hiányzó sorokat, és a
 `pruneRemoved()` kitakarítja a onnan kivetteket (#638). Új cronhoz tehát nincs teendő —
-legfeljebb megvárni a következő futást, vagy meglökni: `/index.php?q=cron&cron_init=1`.
+legfeljebb megvárni a következő futást, vagy meglökni parancssorból, a szerveren a repó
+gyökeréből:
+`docker compose --env-file .env -f docker/compose.yml exec miserend php index.php q=cron cron_init=1`.
+A deploy ugyanezt hívja, a `.env` betöltése után. A `--env-file .env` ezért kell: abból
+jön a projektnév (`PROJECT`), nélküle a compose a `miserend` projektet keresi.
+Böngészőből a /health „Időzített feladatok” gombjai indítanak futást (a szinkront is
+lefuttatják), csak `miserend` jogú belépéssel. A gomb CSRF-tokenes POST-ot küld; a cron-cím
+közvetlen megnyitása (GET, például `/index.php?q=cron&cron_init=1`) 403-at ad.
 
 ---
 

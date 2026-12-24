@@ -34,6 +34,8 @@ final class CsrfCoverageTest extends TestCase {
         'classes/html/email/email.php' => 'levélküldés a nevünkben',
         'classes/html/ajax/favorite.php' => 'kedvenc templom felvétele/törlése',
         'classes/html/ajax/chat.php' => 'chat-üzenet beírása a nevünkben',
+        'classes/html/cron.php' => 'cron-munka indítása webről (SQLite-export, ES-újraindexelés, registry-szinkron)',
+        'classes/html/josm.php' => 'OSM-szinkron indítása (globális Overpass-lekérdezés, templomadatok átírása)',
     ];
 
     public static function allapotvaltokProvider(): array {
