@@ -127,25 +127,89 @@ export class SuggestionUtil {
     return Object.keys(SuggestionUtil.getMassChanges(original, modified)).length === 0;
   }
 
+  /*
+   * #1027: csak az a változás, ami a kérésben is elmegy. Az undefined érték a JSON-ból
+   * kimarad, a szerver pedig a hiányzó kulcsú mezőhöz nem nyúl. Ilyen a szerverről jött
+   * mise `externalCalendarId`, `experiod` és `imported` kulcsa, amit a `createMass` nem ad
+   * vissza: eddig ezek miatt minden mise „változott”, és üres javaslat ment ki. A kiürített
+   * mező kifejezett null (#1022), az továbbra is változás.
+   */
   private static getMassChanges(original: Mass, modified: Mass): any {
     const changes: any = {};
     for (const key in original) {
-      const originalValue = (original as any)[key];
       const modifiedValue = (modified as any)[key];
 
-      if (!ScriptUtil.deepEqual(originalValue, modifiedValue)) {
+      if (modifiedValue !== undefined && !SuggestionUtil.sameField(key, original, modified)) {
         changes[key] = modifiedValue;
       }
     }
 
     // Nézzük meg, ha a modified-ben van olyan kulcs, ami az original-ben nem
     for (const key in modified) {
-      if (!(key in original)) {
+      if (!(key in original) && (modified as any)[key] !== undefined) {
         changes[key] = (modified as any)[key];
       }
     }
 
     return changes;
+  }
+
+  /*
+   * #1034: a szerverről jött mise mezője más alakban jön, mint ahogy a szerkesztő
+   * visszaadja, a jelentése mégis ugyanaz. A MySQL a JSON-oszlop kulcsait rendezi
+   * (`freq`, `until`, `dtstart`, …), a szerkesztő `dtstart`, `until`, `freq` sorrendben
+   * építi a szabályt. A régi sorok megjegyzése és típuslistája null, a szerkesztő ''-t és
+   * []-t ad vissza. Ezek miatt a változatlan mentésből is javaslat lett.
+   */
+  private static sameField(key: string, original: Mass, modified: Mass): boolean {
+    const a = (original as any)[key];
+    const b = (modified as any)[key];
+    switch (key) {
+      case 'comment':
+        return (a ?? '') === (b ?? '');
+      case 'types':
+        return SuggestionUtil.sameJson(a ?? [], b ?? []);
+      case 'rrule':
+        return SuggestionUtil.sameRule(original, modified);
+      default:
+        return SuggestionUtil.sameJson(a, b);
+    }
+  }
+
+  /*
+   * #1034: az időszakos mise sorozatának határa a generált időszak vége, nem a tárolt
+   * `until`. A szerver minden kifejtésnél felülírja (`CalMass::generateMassPeriodInstancesForYears`:
+   * keresőindex, nyomtatás, iCal, sqlite), a naptár (`MassUtil.createCalendarEvent`) csak azt
+   * nézi, van-e. Így a régi `…T23:59:59` és a szerkesztő `…T23:59`-e ugyanazt a sorozatot adja,
+   * Adventnél a 12-24 és a 12-23 is. Az egyetlen alkalmas (`count: 1`) szabálynál az `until`
+   * hiánya sem számít. Időszak nélkül a tárolt `until` a határ: ott az egyezés szigorú.
+   */
+  private static sameRule(original: Mass, modified: Mass): boolean {
+    const a = original.rrule;
+    const b = modified.rrule;
+    if (!a || !b) {
+      return SuggestionUtil.sameJson(a, b);
+    }
+    if (!SuggestionUtil.sameJson({...a, until: undefined}, {...b, until: undefined})) {
+      return false;
+    }
+    const untilA = a.until || null;
+    const untilB = b.until || null;
+    if (untilA === untilB) {
+      return true;
+    }
+    if (original.periodId == null || original.periodId !== modified.periodId) {
+      return false;
+    }
+    return a.count === 1 || (untilA !== null && untilB !== null);
+  }
+
+  /** JSON szerinti egyezés, az objektumkulcsok sorrendjétől függetlenül. */
+  private static sameJson(a: any, b: any): boolean {
+    const rendezett = (_: string, v: any) => v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]]))
+      : v;
+    return JSON.stringify(a, rendezett) === JSON.stringify(b, rendezett);
   }
 
   public static mergeMasses(baseMasses: Mass[], suggestions: Suggestion[]): Mass[] {

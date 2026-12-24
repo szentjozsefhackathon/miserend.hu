@@ -10,7 +10,7 @@
 <p>{{ senderMessage|striptags('<br><p>')|raw }}</p>
 {% endif %}
 
-<strong>Javasolt változások ({{ suggestions|length }} db):</strong>
+<strong>Javasolt változások ({{ suggestionsCount|default(suggestions|length) }} db):</strong>
 <ul style="padding-left: 20px; margin: 5px 0;">
 {% for s in suggestions %}
     <li>
@@ -58,3 +58,11 @@
     </li>
 {% endfor %}
 </ul>
+{#
+    A levél mérete korlátos (l. CalSuggestionPackage::MAX_TETEL és MAX_TORZS_BAJT): a
+    többi javaslatot csak megszámoljuk. A link a csomag jóváhagyó oldalára visz, ott mind
+    látszik; mindhárom címzett-csoportnak van hozzá joga.
+#}
+{% if suggestionsKimaradt|default(0) > 0 %}
+<p>…és még {{ suggestionsKimaradt }} javasolt változás, ezeket a levél már nem sorolja fel. Mindet a <a href="{{ domain }}/templom/{{ church.id }}/javaslatok?packageId={{ id }}">javaslat oldalán</a> látod.</p>
+{% endif %}

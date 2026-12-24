@@ -12,6 +12,8 @@ class Health extends Html {
     public $infos;
     public $cronjobs;
     public $stuckCronjobs;
+    /** #959: hibás vagy elavult külső naptárak, l. ExternalCalendarImporter::healthReport(). */
+    public $externalCalendarHealth;
     public $elasticsearch;
     public $churchesWithNoElasticMasses;
     public $churchesWithNoElasticMassesCount;
@@ -61,8 +63,9 @@ class Health extends Html {
 			$this->infos[] = ['Határ nélküli templomok',
 				'<span class="text-warning">⚠️ ' . $hatarNelkul . ' aktív, koordinátás templomnak nincs '
 				. 'administratív határa — a települési keresés nem találja meg őket. '
-				. 'A boundary-szinkron (cron 42) fokozatosan pótolja; a régen ellenőrzötteket '
-				. 'a cron 497 állítja vissza a sor elejére.</span>'];
+				. 'A boundary-szinkron (' . self::cronLink('\\OSM', 'checkBoundaries') . ') fokozatosan pótolja; '
+				. 'a régen ellenőrzötteket a ' . self::cronLink('\\Crons', 'requeueChurchesWithoutBoundary')
+				. ' állítja vissza a sor elejére.</span>'];
 		}
 
 		/*
@@ -199,6 +202,10 @@ class Health extends Html {
 				];
 			}
 		}
+
+		// #959: a naptár-import cronja egy rossz feed miatt már nem bukik el, tehát a hibás
+		// naptár a cron sorából nem látszik. Itt külön listázzuk; a /health-et nem viheti le.
+		$this->externalCalendarHealth = \ExternalCalendarImporter::healthReport();
 
 		// Health of ElasticSearch database
 		$elastic = new \ExternalApi\ElasticsearchApi();
@@ -555,7 +562,25 @@ class Health extends Html {
 
 		$this->mailing['testresult'] = $email->test($html);
 		$this->mailing['testaccepted'] = $this->mailing['testresult'] === \Eloquent\Email::SMTP_ACCEPTED;
-			
-		return;		
+
+		return;
     }
+
+	/**
+	 * Egy cron futtató linkje a NEVE alapján.
+	 *
+	 * Az azonosító környezetenként más: a szöveg eddig a fejlesztői adatbázis 42-esét
+	 * írta a határ-szinkronra, élesben viszont a 42 a naptár-import, a határ-szinkron
+	 * a 25-ös. Aki a szöveg alapján kattintott, a rossz munkát futtatta.
+	 */
+	public static function cronLink(string $class, string $function): string {
+		$id = \Eloquent\Cron::whereIn('class', [$class, '\\' . ltrim($class, '\\'), ltrim($class, '\\')])
+			->where('function', $function)
+			->value('id');
+		$nev = htmlspecialchars(ltrim($class, '\\') . '::' . $function . '()');
+
+		return $id
+			? '<a href="/index.php?q=cron&cron_id=' . (int) $id . '" target="_blank">' . $nev . '</a>'
+			: $nev;
+	}
 }

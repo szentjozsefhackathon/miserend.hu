@@ -29,6 +29,7 @@ class ChurchEditFormTest extends TestCase {
             DB::table('templomok')->where('id', $this->churchId)->delete();
             $this->churchId = null;
         }
+        $this->client->tokentTorol();
     }
 
     private function createChurch(): int {

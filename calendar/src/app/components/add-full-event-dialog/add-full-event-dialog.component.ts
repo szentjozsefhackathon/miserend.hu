@@ -38,6 +38,10 @@ import {SpecialType} from "../../model/period";
 import {EasterDay} from "../../enum/easter-day";
 import {ChristmasDay} from "../../enum/christmas-day";
 
+/** #1037: a hónap n. napjára szóló ismétlődések. Ezeknél az „Ezen a napon” mező egy napot mutat. */
+const HONAP_N_NAPJA: Renum[] = [Renum.FIRST_WEEK, Renum.SECOND_WEEK, Renum.THIRD_WEEK, Renum.FOURTH_WEEK,
+  Renum.FIFTH_WEEK, Renum.LAST_DAY_OF_MONTH];
+
 @Component({
   selector: 'app-event-edit-dialog',
   providers: [
@@ -195,6 +199,17 @@ export class AddFullEventDialogComponent {
   selectedChristmasDay?: ChristmasDay | null = this.data.event.selectedChristmasDay;
   selectedEasterDay?: EasterDay | null = this.data.event.selectedEasterDay;
 
+  /**
+   * #1037: a megnyitott mise ismétlődése és a hónap n. napjánál a mentett napjai. Az átállás
+   * a csak napban eltérő régi sorokat egy szabályba vonta (első csütörtök és első péntek,
+   * első péntek és első szombat). A mező ebből egyet mutat, és eddig mentéskor is csak az
+   * maradt meg: a változatlan mentés is eldobta a többit.
+   */
+  private readonly storedRenum: Renum = this.data.event.renum;
+  private readonly storedDays: Day[] = HONAP_N_NAPJA.includes(this.data.event.renum) && Array.isArray(this.data.event.selectedDays)
+    ? [...this.data.event.selectedDays]
+    : [];
+
   public selectedPeriodIsMultiday: boolean | null = null;
 
   constructor(
@@ -335,6 +350,13 @@ export class AddFullEventDialogComponent {
       this.data.event.period = this.periodCtr.value;
     }
 
+    // #1000: az egyszeri alkalomnak nincs időszaka, se kizárása. Az ismétlődőből átírt
+    // vagy régi adatú misénél itt maradna a régi, és a naptár az időszakhoz igazítaná.
+    if (this.singleEvent) {
+      this.data.event.period = null;
+      this.data.event.manualExperiod = null;
+    }
+
     if (!this.singleEvent && ScriptUtil.isNull(this.data.event.period)) {
       this.periodCtr.setErrors({required: true});
       return;
@@ -376,7 +398,9 @@ export class AddFullEventDialogComponent {
     } else {
       this.data.event.selectedChristmasDay = null;
       this.data.event.selectedEasterDay = null;
-      this.data.event.selectedDays = Array.isArray(this.selectedDays) ? this.selectedDays : [this.selectedDays];
+      this.data.event.selectedDays = this.keepsStoredDays()
+        ? [...this.storedDays]
+        : Array.isArray(this.selectedDays) ? this.selectedDays : [this.selectedDays];
     }
     this.dialogRef.close(DialogResponse.SAVE);
   }
@@ -406,6 +430,29 @@ export class AddFullEventDialogComponent {
       // multi-day renum, de egyetlen érték jött: csomagoljuk tömbbe.
       this.selectedDays = [this.selectedDays];
     }
+  }
+
+  /**
+   * #1037: a mentett napok mennek vissza, ha a hónap n. napjánál több volt, és a
+   * felhasználó se az ismétlődést, se a mezőben látható napot nem módosította. Ha igen,
+   * azt kapja, amit lát: egy napot.
+   */
+  private keepsStoredDays(): boolean {
+    return this.storedDays.length > 1
+      && this.data.event.renum === this.storedRenum
+      && this.selectedDays === this.storedDays[0];
+  }
+
+  /**
+   * #1037: a mentett napok a mező alá, ha egynél több különböző van. A mező egyet mutat,
+   * a többiről enélkül nem tudna a felhasználó.
+   */
+  get storedDaysLabel(): string | null {
+    const napok = [...new Set(this.storedDays)];
+    if (napok.length < 2 || !HONAP_N_NAPJA.includes(this.data.event.renum)) {
+      return null;
+    }
+    return napok.map(nap => this.translateService.instant('DAYS.' + nap)).join(', ').toLocaleLowerCase('hu');
   }
 
   onRenumChange() {

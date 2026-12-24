@@ -11,6 +11,12 @@ class ExternalCalendarImporter {
     public const IMPORT_MARKER = 'External calendar import';
     private const CRON_CLASS = '\\ExternalCalendarImporter';
 
+    /** #959: ennyi cron-periódus után elavult egy naptár — ugyanaz a türelem, mint a Cron::stuckReason()-ban. */
+    private const STALE_AFTER_PERIODS = 3;
+
+    /** #959: a tárolt hibaüzenet felső korlátja (karakter). */
+    private const LAST_ERROR_MAX = 1000;
+
     /**
      * Main cron entry point: Import all active external calendars
      * This is called daily from the cron system
@@ -31,27 +37,173 @@ class ExternalCalendarImporter {
 
         foreach ($calendars as $calendar) {
             try {
-                echo "▶ Importing: Church #{$calendar->church_id} - {$calendar->name}...<br>\n";
+                // A név a feed X-WR-CALNAME-jéből jöhet: a böngészőben nyitott cron-kimenetbe csak escape-elve.
+                echo "▶ Importing: Church #{$calendar->church_id} - " . htmlspecialchars((string) $calendar->name) . "...<br>\n";
                 $import($calendar);
 
+                // #959: a sikeres import törli az előző hibát, így a kitöltött `last_error`
+                // mindig a LEGUTÓBBI próbálkozásról szól.
                 $calendar->last_import_at = \Carbon\Carbon::now();
+                $calendar->last_error = null;
+                $calendar->last_error_at = null;
                 $calendar->save();
                 echo "✓ Import successful: Church #{$calendar->church_id}<br>\n";
             } catch (\Throwable $e) {
-                $message = "Church #{$calendar->church_id}: " . $e->getMessage();
-                $failures[] = $message;
-                echo "✗ Import failed for {$message}<br>\n";
-                if (class_exists('Log')) {
-                    \Log::error('ExternalCalendarImporter: ' . $message);
-                } else {
-                    error_log('ExternalCalendarImporter: ' . $message);
-                }
+                $failures[] = self::recordFailure($calendar, $e);
             }
         }
 
-        if ($failures !== []) {
-            throw new \RuntimeException('External calendar import failed: ' . implode('; ', $failures));
+        if ($failures === []) {
+            return;
         }
+
+        /*
+         * #959: a futás csak akkor bukik el, ha MINDEN naptár elhasalt.
+         *
+         * Eddig egyetlen hibás feed is kivételt dobott: élesben egy rossz naptár hónapokig
+         * pirosan tartotta a cront, és ez elfedte, hogy a többi rendben frissül. Ha viszont
+         * mind elhasal, az már nem a feedek baja, hanem rendszerszintű (hálózat, DNS) — azt
+         * továbbra is a cron jelzi. Az egyes naptárak hibáját a /health listázza.
+         */
+        if (count($failures) === $calendars->count()) {
+            throw new \RuntimeException(sprintf(
+                'Mind a(z) %d aktív külső naptár importja elhasalt, ez rendszerszintű hibára utal (hálózat, DNS?). Az első: %s',
+                count($failures),
+                $failures[0]
+            ));
+        }
+
+        echo '⚠ ' . count($failures) . ' / ' . $calendars->count()
+            . " naptár importja elhasalt, a többi frissült. A hibásakat a /health listázza.<br>\n";
+    }
+
+    /**
+     * #959: egy naptár importhibájának nyoma — napló és adatbázis.
+     *
+     * A PHP hibanaplóba `[miserend]` előtaggal megy (docs/logok.md), az URL-ből csak a
+     * hoszt. A hosztról ütemezett, CLI-s futásnál ez a futtató folyamat hibakimenete, nem a
+     * `docker logs`. A tartós nyom az adatbázisban van: a hiba szövege és ideje, ebből
+     * listázza a /health a hibás naptárakat.
+     *
+     * A naptár URL-jét itt, a közös kijáratnál cseréljük hosztra, nem csak ott, ahol az
+     * üzenet készül: a Google privát iCal-címe titkos tokent hordoz, ez a szöveg pedig a
+     * naplóba, a cron kimenetébe és a /health-re is kimegy.
+     *
+     * Célzott UPDATE, nem `$calendar->save()`: a modellen ottmaradhat egy félbemaradt
+     * módosítás (pl. egy név, amelynek a mentése épp elhasalt), azt nem írhatjuk vissza
+     * a hibával együtt. A rögzítés hibája pedig nem állíthatja meg a többi naptárat.
+     *
+     * @return string egysoros leírás: naptár, templom, hoszt, hiba
+     */
+    private static function recordFailure(\Eloquent\ExternalCalendar $calendar, \Throwable $e): string {
+        $url = (string) $calendar->url;
+        $host = self::urlHost($url);
+        $uzenet = $url !== '' ? str_replace($url, $host, $e->getMessage()) : $e->getMessage();
+        $leiras = sprintf('naptár #%d (templom #%d, %s): %s', $calendar->id, $calendar->church_id, $host, $uzenet);
+
+        echo '✗ Import failed: ' . htmlspecialchars($leiras) . "<br>\n";
+        error_log('[miserend] Naptár-import hiba, ' . $leiras . ' (' . get_class($e) . ')');
+
+        try {
+            \Eloquent\ExternalCalendar::whereKey($calendar->id)->update([
+                'last_error' => mb_substr($uzenet, 0, self::LAST_ERROR_MAX),
+                'last_error_at' => \Carbon\Carbon::now(),
+            ]);
+        } catch (\Throwable $mentes) {
+            error_log('[miserend] Naptár-import: a(z) #' . $calendar->id . ' naptár hibája nem menthető: ' . $mentes->getMessage());
+        }
+
+        return $leiras;
+    }
+
+    private static function urlHost(string $url): string {
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? strtolower($host) : 'ismeretlen hoszt';
+    }
+
+    /**
+     * #959: a /health „Külső naptárak importja" blokkja.
+     *
+     * A hiba SOHA ne vigye le a /health-et (pl. ha a migráció még nem futott le): ilyenkor
+     * az okát adjuk vissza, nem kivételt.
+     *
+     * @return array{available:bool,reason?:string,calendars?:array}
+     */
+    public static function healthReport(): array {
+        try {
+            return ['available' => true, 'calendars' => self::problemCalendars()];
+        } catch (\Throwable $e) {
+            return ['available' => false, 'reason' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * #959: a hibás vagy elavult aktív naptárak.
+     *
+     * Hibás: a legutóbbi próbálkozás elhasalt (`last_error` ki van töltve). Elavult: a
+     * cron gyakoriságának háromszorosánál régebben volt sikeres importja — napi cronnál
+     * 3 nap. Egy kimaradt futás még nem baj, három már igen. A soha nem importált naptárt
+     * a felvétele óta mérjük, különben minden új naptár azonnal riasztana. Az elavult
+     * lista azt is elkapja, amiről hiba sem maradt: pl. ha a futás időtúllépéssel halt el.
+     *
+     * Csak az aktív naptárak számítanak: a cron is csak azokat importálja.
+     *
+     * @param  string|null $frequency strtotime-kompatibilis gyakoriság; null = a cron sorából
+     * @param  int|null    $now       időbélyeg (teszthez); null = most
+     * @return array<int,array<string,mixed>> elöl a hibásak, utánuk a legrégebben frissültek
+     */
+    public static function problemCalendars(?string $frequency = null, ?int $now = null): array {
+        $now = $now ?? time();
+        $periodus = strtotime('+' . ($frequency ?? self::cronFrequency()), $now);
+        $periodusMp = ($periodus !== false && $periodus > $now) ? $periodus - $now : 86400;
+        $hatar = $now - self::STALE_AFTER_PERIODS * $periodusMp;
+
+        $sorok = \Illuminate\Database\Capsule\Manager::table('external_calendars AS c')
+            ->leftJoin('templomok AS t', 't.id', '=', 'c.church_id')
+            ->where('c.active', 1)
+            ->orderByRaw('c.last_error IS NULL')
+            ->orderByRaw('c.last_import_at IS NOT NULL')
+            ->orderBy('c.last_import_at')
+            ->orderBy('c.id')
+            ->get(['c.id', 'c.church_id', 't.nev AS church_name', 'c.name', 'c.last_import_at',
+                   'c.last_error', 'c.last_error_at', 'c.created_at']);
+
+        $lista = [];
+        foreach ($sorok as $sor) {
+            $elavult = self::staleReason($sor->last_import_at, $sor->created_at, $hatar, $now);
+            if ($sor->last_error === null && $elavult === null) {
+                continue;
+            }
+            $lista[] = (array) $sor + ['stale_reason' => $elavult];
+        }
+
+        return $lista;
+    }
+
+    private static function staleReason(?string $lastImportAt, ?string $createdAt, int $hatar, int $now): ?string {
+        if ($lastImportAt === null || trim($lastImportAt) === '' || str_starts_with($lastImportAt, '0000-00-00')) {
+            $felveve = strtotime((string) $createdAt);
+            if ($felveve === false || $felveve >= $hatar) {
+                return null;
+            }
+            return 'soha nem volt sikeres importja (' . (int) floor(($now - $felveve) / 86400) . ' napja van felvéve)';
+        }
+
+        $utolso = strtotime($lastImportAt);
+        if ($utolso === false || $utolso >= $hatar) {
+            return null;
+        }
+        return (int) floor(($now - $utolso) / 86400) . ' napja nincs sikeres importja';
+    }
+
+    /** A naptár-import cronjának gyakorisága az adatbázisból — élesben kézzel hangolt is lehet. */
+    private static function cronFrequency(): string {
+        $frequency = \Eloquent\Cron::whereIn('class', [self::CRON_CLASS, self::class])
+            ->where('function', 'importAllExternalCalendars')
+            ->value('frequency');
+
+        return trim((string) $frequency) !== '' ? (string) $frequency : '1 day';
     }
 
     /*
@@ -82,24 +234,12 @@ class ExternalCalendarImporter {
         $icsContent = self::downloadIcsFromUrl($url);
         
         if (empty($icsContent)) {
-            throw new \Exception("Failed to download iCalendar from URL: " . substr($url, 0, 50) . "...");
+            // #959: az URL eleje is hordozhat tokent; a hoszt elég.
+            throw new \Exception("Failed to download iCalendar from " . self::urlHost((string) $url));
         }
         
-        /*
-         * #157: a naptár NEVE magából a feedből.
-         *
-         * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
-         * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
-         * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
-         * kézzel adottat nem írjuk felül.
-         */
         if ($calendar !== null) {
-            $feedNev = self::calendarNameFromIcs($icsContent);
-            if ($feedNev !== null && preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
-                $calendar->name = $feedNev;
-                $calendar->save();
-                echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
-            }
+            self::applyFeedName($calendar, $icsContent);
         }
 
         // 2-3. Parse the complete feed, then replace only earlier imported masses atomically.
@@ -126,6 +266,53 @@ class ExternalCalendarImporter {
     }
 
     /**
+     * #157: a naptár NEVE magából a feedből.
+     *
+     * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
+     * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
+     * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
+     * kézzel adottat nem írjuk felül.
+     *
+     * #959: ha a feed neve már a templom egy másik naptáráé (akár kikapcsolté, pl. egy
+     * URL-csere után), marad az ideiglenes név. Különben a mentés az egyedi kulcson minden
+     * futáskor elhasalna, és a naptár soha többé nem importálna.
+     *
+     * @return string|null az új név, vagy null, ha nem neveztük át
+     */
+    public static function applyFeedName(\Eloquent\ExternalCalendar $calendar, string $icsContent): ?string {
+        $feedNev = self::calendarNameFromIcs($icsContent);
+        if ($feedNev === null || !preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
+            return null;
+        }
+
+        if (self::isCalendarNameTaken((int) $calendar->church_id, $feedNev, (int) $calendar->id)) {
+            echo "  A feed neve („" . htmlspecialchars($feedNev) . "”) a templom másik naptáráé, marad: "
+                . htmlspecialchars((string) $calendar->name) . "<br>\n";
+            return null;
+        }
+
+        $calendar->name = $feedNev;
+        $calendar->save();
+        echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
+
+        return $feedNev;
+    }
+
+    /**
+     * #959: foglalt-e a név a templom naptárai közt — a kikapcsoltakat is beleértve.
+     *
+     * A `unique_church_external` kulcs a (church_id, name) párra szól, az `active`-ot nem
+     * nézi. Az összevetés az oszlop kollációjával megy (kis- és nagybetűre, ékezetre nem
+     * érzékeny), tehát pontosan azt találja foglaltnak, amit a kulcs visszautasítana.
+     */
+    private static function isCalendarNameTaken(int $churchId, string $name, ?int $exceptId = null): bool {
+        return \Eloquent\ExternalCalendar::where('church_id', $churchId)
+            ->where('name', $name)
+            ->when($exceptId !== null, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->exists();
+    }
+
+    /**
      * Parse a complete iCalendar feed and atomically replace this church's earlier import.
      * Manually entered one-off masses also have a null period_id, so ownership is identified
      * exclusively by IMPORT_MARKER.
@@ -138,9 +325,9 @@ class ExternalCalendarImporter {
         $events = self::parseIcsEvents($icsContent);
         $masses = [];
         foreach ($events as $event) {
-            $mass = self::createCalMassFromEvent($event, $churchId, $calendarId);
-            // #157: az elmaradást jelző bejegyzésből nem lesz mise.
-            if ($mass !== null) {
+            // #157: az elmaradást jelző bejegyzésből nem lesz mise. Több szabályra bontott
+            // ismétlődésből viszont több (l. normalizeRRule()).
+            foreach (self::createCalMassesFromEvent($event, $churchId, $calendarId) as $mass) {
                 $masses[] = $mass;
             }
         }
@@ -284,11 +471,19 @@ class ExternalCalendarImporter {
 
     /**
      * Download ICS content from URL using ExternalApi
+     *
+     * @param array|null $resolvedIps teszthez: a feloldott IP-k, hálózat nélkül
      */
-    private static function downloadIcsFromUrl($url) {
+    private static function downloadIcsFromUrl($url, ?array $resolvedIps = null) {
         try {
             $host = parse_url($url, PHP_URL_HOST);
-            $ips = self::resolveHostIps((string)$host);
+            $ips = $resolvedIps ?? self::resolveHostIps((string)$host);
+            // #959: a DNS-hiba nem URL-szabálysértés. A /health a valódi okot mutassa, ne
+            // az URL-ben keresse a hibát a karbantartó. A gethostbynamel() csak IPv4-et ad,
+            // ezért a csak AAAA-rekordos hoszt is ide fut.
+            if ((string)$host !== '' && $ips === []) {
+                throw new \Exception('a(z) ' . $host . ' nem oldható fel IPv4-címre (DNS)');
+            }
             if (!self::isAllowedCalendarUrl($url, $ips)) {
                 throw new \Exception('Only public HTTPS iCalendar URLs are allowed.');
             }
@@ -309,7 +504,9 @@ class ExternalCalendarImporter {
             curl_close($ch);
             
             if ($httpCode !== 200 || empty($content)) {
-                throw new \Exception("HTTP $httpCode: Failed to download from $url" . ($curlError ? " ($curlError)" : ''));
+                // #959: a teljes URL helyett csak a hoszt. Az üzenet a naplóba és a /health-re
+                // is kikerül, a Google privát iCal-címe pedig titkos tokent hordoz.
+                throw new \Exception("HTTP $httpCode: Failed to download from $host" . ($curlError ? " ($curlError)" : ''));
             }
             
             return $content;
@@ -406,6 +603,10 @@ class ExternalCalendarImporter {
      * A meglévőét nem írjuk felül (az importból már lehet valódi neve), újnál pedig
      * ideiglenes sorszámot adunk — az első sikeres import cseréli le a feed
      * `X-WR-CALNAME` értékére.
+     *
+     * #959: az első SZABAD sorszámot. Ha egy sosem importált (pl. rossz) URL-t cserél a
+     * szerkesztő, a régi sor kikapcsolva is megtartja a „Naptár 1" nevet; az új sor
+     * ugyanezzel a névvel az egyedi kulcson elhasalt, és vele a templom mentése is.
      */
     private static function calendarNameFor(int $churchId, string $url, int $index): string {
         $meglevo = \Eloquent\ExternalCalendar::where('church_id', $churchId)->where('url', $url)->first();
@@ -413,7 +614,12 @@ class ExternalCalendarImporter {
             return $meglevo->name;
         }
 
-        return 'Naptár ' . ($index + 1);
+        $sorszam = $index + 1;
+        while (self::isCalendarNameTaken($churchId, 'Naptár ' . $sorszam, $meglevo?->id)) {
+            $sorszam++;
+        }
+
+        return 'Naptár ' . $sorszam;
     }
 
     /**
@@ -478,11 +684,23 @@ class ExternalCalendarImporter {
                 'STATUS' => null,
             ];
             
-            // Parse EXDATE (capture the full parameter+value part, e.g. ;TZID=Europe/Budapest:20241222T183000)
-            if (preg_match_all('/^EXDATE\;\b(.*)$/im', $eventData, $exdateMatches)) {
-                foreach ($exdateMatches[1] as $exdate) {
-                    // Store the whole right-hand side (including parameters and the ':' + datetime)
-                    $event->EXDATE[] = trim($exdate);
+            /*
+             * EXDATE: paraméter nélkül is jöhet (`EXDATE:20260104T090000Z`), és egy sorban
+             * több értéket is hozhat, vesszővel (RFC 5545 3.8.5.1). Eddig csak a
+             * paraméteres sor jött át: a paraméter nélkülit a minta nem fogta meg, a
+             * vesszős értéklistát pedig az `extractExDates()` egy dátumnak olvasta, és a
+             * kivétele az egész naptár importját leállította. Értékenként egy elemet adok
+             * tovább, a sor paramétereivel (`TZID=Europe/Budapest:20241222T183000`).
+             */
+            if (preg_match_all('/^EXDATE((?:;(?:"[^"\r\n]*"|[^":\r\n])*)?):(.*)$/im', $eventData, $exdateMatches, PREG_SET_ORDER)) {
+                foreach ($exdateMatches as $m) {
+                    $parameterek = ltrim($m[1], ';');
+                    foreach (explode(',', $m[2]) as $ertek) {
+                        $ertek = trim($ertek);
+                        if ($ertek !== '') {
+                            $event->EXDATE[] = $parameterek !== '' ? $parameterek . ':' . $ertek : $ertek;
+                        }
+                    }
                 }
             }
 
@@ -555,45 +773,233 @@ class ExternalCalendarImporter {
      *   `SU,MO`      → minden vasárnap és hétfő
      *   `2SU`        → minden hónap 2. vasárnapja
      *   `-1FR`       → a hónap utolsó péntekje
+     *   `1FR,1SA`    → a hónap első péntekje ÉS első szombatja
      *
-     * A `byweekday` MINDIG tömb — ez volt a hiba forrása: a sorszámos ág korábban
-     * stringet adott, és a SimpleRRule típus-kikötése elhasalt rajta.
+     * Elemenként adom vissza a napot és a sorszámát. Az elemek sorszáma eltérhet
+     * (`2TH,4TH`), a tárolható alakra a normalizeRRule() hozza őket.
      *
-     * A sorszám a `bysetpos`-ba megy. Több, KÜLÖNBÖZŐ sorszámot (pl. `1SU,3SU`) nem
-     * tudunk leképezni erre az egy mezőre, ezért azt inkább elutasítjuk — a néma,
-     * fél-jó ismétlődés rosszabb, mint a kihagyott szabály.
-     *
-     * @return array{byweekday: string[], bysetpos: int|null}|null null: nem értelmezhető
+     * @return array<int, array{nap: string, sorszam: int|null}>|null null: nem értelmezhető
      */
     public static function parseByDay(string $value): ?array
     {
-        $napok = [];
-        $sorszamok = [];
+        $elemek = [];
 
         foreach (explode(',', $value) as $elem) {
             $elem = trim($elem);
             if ($elem === '' || !preg_match('/^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/i', $elem, $m)) {
                 return null;
             }
-            $napok[] = strtoupper($m[2]);
-            if (($m[1] ?? '') !== '') {
-                $sorszamok[] = (int) $m[1];
+            $par = [
+                'nap' => strtoupper($m[2]),
+                'sorszam' => ($m[1] ?? '') !== '' ? (int) $m[1] : null,
+            ];
+            if (!in_array($par, $elemek, true)) {
+                $elemek[] = $par;
             }
         }
 
+        return $elemek === [] ? null : $elemek;
+    }
+
+    /** A hét napjai hétfőtől, ahogy a szerver (ISO-hét) számolja őket. */
+    private const HET_NAPJAI = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+
+    /** A hónap n-edik napjai, amiket a SimpleRRule ismer (a többinél kivételt dob). */
+    private const HAVI_SORSZAMOK = [1, 2, 3, 4, 5, -1];
+
+    /**
+     * #990: a külső naptár szabálya olyan alakban, amit a szerver és a naptár UGYANÚGY bont ki.
+     *
+     * A tárolt szabályt a szerveren a `SimpleRRule` bontja ki (misék indexe, keresés, API), a
+     * weboldal naptárában az rrule.js, az iCal- és az sqlite-exportét pedig a fogyasztó, mindkettő
+     * az RFC 5545 szerint. A kettő a szerkesztő alakjain egyezik: heti napok, illetve a hónap
+     * n-edik X napja (`byweekday` EGY nappal és `bysetpos`). Az import eddig ezen kívül is
+     * nyersen tárolt, és a két oldal mást mutatott:
+     *  - `BYDAY=1FR,1SA` (első péntek és első szombat) `bysetpos: 1, byweekday: [FR, SA]` lett;
+     *    a szerver naponként veszi az elsőt (havonta kettő), az rrule.js a két nap közül a
+     *    hónap legelsőjét (havonta egy);
+     *  - a `BYDAY=2TH,4TH`-t elutasította, a sorozatból egy alkalom maradt;
+     *  - `FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU` (október utolsó vasárnapja): a szerver éves ága a
+     *    BYDAY-t nem nézi, a napot a kezdésből veszi, és csak a kezdéstől számított három évet
+     *    bontja ki, így a régi éves bejegyzésből idén semmi sem lesz;
+     *  - a `BYMONTH` és a `BYSETPOS` stringként ment: a `"10"` hónapra az rrule.js semmit nem
+     *    talál, a `"-1"` pozíción elhasal; a `-2`-es pozíción a SimpleRRule dob kivételt.
+     *
+     * Ami pontos megfelelővel átírható, azt átírom: a több napos vagy több sorszámos havi
+     * szabályt napra és sorszámra bontom (egy eseményből több mise lesz), az éves szabályt
+     * 12 havonta ismétlődő havira cserélem. Amire nincs pontos megfelelő, azt elutasítom.
+     *
+     * @param string $rrule   az RRULE értéke, pl. `FREQ=MONTHLY;BYDAY=1FR,1SA`
+     * @param string $dtstart a kezdés ISO alakban (`parseIcsDateTime()`)
+     * @return array<int, array<string, mixed>> a tárolandó szabályok, legalább egy
+     * @throws \InvalidArgumentException ha nincs pontos megfelelő; az üzenet az ok
+     */
+    public static function normalizeRRule(string $rrule, string $dtstart): array
+    {
+        $reszek = [];
+        foreach (explode(';', trim($rrule)) as $resz) {
+            if (trim($resz) === '') {
+                continue;
+            }
+            $kulcsErtek = explode('=', $resz, 2);
+            if (count($kulcsErtek) !== 2 || trim($kulcsErtek[1]) === '') {
+                throw new \InvalidArgumentException("értelmezhetetlen rész: $resz");
+            }
+            $reszek[strtoupper(trim($kulcsErtek[0]))] = strtoupper(trim($kulcsErtek[1]));
+        }
+
+        // BYMONTHDAY, BYWEEKNO, BYYEARDAY, BYHOUR…: a szerver vagy nem nézi, vagy elhasal rajta.
+        $ismeretlen = array_diff(array_keys($reszek), ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTH', 'BYSETPOS', 'WKST']);
+        if ($ismeretlen !== []) {
+            throw new \InvalidArgumentException('nem támogatott rész: ' . implode(', ', $ismeretlen));
+        }
+
+        $freq = strtolower($reszek['FREQ'] ?? '');
+        if (!in_array($freq, ['daily', 'weekly', 'monthly', 'yearly'], true)) {
+            throw new \InvalidArgumentException('nem támogatott gyakoriság: ' . ($reszek['FREQ'] ?? 'nincs'));
+        }
+
+        $interval = isset($reszek['INTERVAL']) ? self::pozitivEgesz($reszek['INTERVAL'], 'INTERVAL') : 1;
+        $count = isset($reszek['COUNT']) ? self::pozitivEgesz($reszek['COUNT'], 'COUNT') : null;
+        $honapok = isset($reszek['BYMONTH']) ? self::egeszLista($reszek['BYMONTH'], 'BYMONTH') : [];
+        $poziciok = isset($reszek['BYSETPOS']) ? self::egeszLista($reszek['BYSETPOS'], 'BYSETPOS') : [];
+        $napok = [];
+        if (isset($reszek['BYDAY'])) {
+            $napok = self::parseByDay($reszek['BYDAY']);
+            if ($napok === null) {
+                throw new \InvalidArgumentException('értelmezhetetlen BYDAY: ' . $reszek['BYDAY']);
+            }
+        }
+
+        // Egész számok, nem stringek: az rrule.js a `"10"` hónapot és a `"-1"` pozíciót nem érti.
+        $alap = ['freq' => $freq];
+        if ($interval > 1) {
+            $alap['interval'] = $interval;
+        }
+        if ($count !== null) {
+            $alap['count'] = $count;
+        }
+        if (isset($reszek['UNTIL'])) {
+            $alap['until'] = self::parseIcsDateTime($reszek['UNTIL']);
+        }
+
+        if ($freq === 'daily' || $freq === 'weekly') {
+            if ($honapok !== [] || $poziciok !== []) {
+                throw new \InvalidArgumentException('a napi és a heti szabály BYMONTH-ját és BYSETPOS-át a szerver nem nézi');
+            }
+            if (array_filter($napok, static fn(array $n): bool => $n['sorszam'] !== null) !== []) {
+                throw new \InvalidArgumentException('sorszámos nap napi vagy heti szabályban');
+            }
+            if ($napok !== []) {
+                // Hétfőtől vasárnapig: a szerver ebben a sorrendben számolja a COUNT-ot a héten belül.
+                $kodok = array_column($napok, 'nap');
+                usort($kodok, static fn(string $a, string $b): int =>
+                    array_search($a, self::HET_NAPJAI, true) <=> array_search($b, self::HET_NAPJAI, true));
+                $alap['byweekday'] = $kodok;
+            }
+            // A hét kezdete csak a több hetente, több napon ismétlődő szabálynál számít. A szerver
+            // hétfőtől számol; a naptárnak megmondjuk, különben a saját (vasárnapi) hétkezdetét veszi.
+            if ($freq === 'weekly' && $interval > 1 && count($napok) > 1) {
+                $wkst = $reszek['WKST'] ?? 'MO';
+                // Vasárnapi hétkezdet csak akkor ad más hetet, ha a vasárnap is a napok közt van.
+                if ($wkst !== 'MO' && !($wkst === 'SU' && !in_array('SU', $kodok, true))) {
+                    throw new \InvalidArgumentException("WKST=$wkst: a szerver a hetet hétfőtől számolja");
+                }
+                $alap['wkst'] = 'MO';
+            }
+            $alap['dtstart'] = $dtstart;
+
+            return [$alap];
+        }
+
+        if ($freq === 'yearly') {
+            // Az éves szabály 12 havonta ismétlődő havi lesz, a kezdés hónapjában. A szerver havi
+            // ága minden évre kibontja, és ismeri a hónap n-edik napját; az éves nem.
+            $honap = (int) \Carbon\Carbon::parse($dtstart)->month;
+            if ($honapok !== [] && $honapok !== [$honap]) {
+                throw new \InvalidArgumentException('az éves szabály hónapja (BYMONTH) nem a kezdés hónapja');
+            }
+            if ($napok !== [] && $honapok === []) {
+                throw new \InvalidArgumentException('éves szabály BYDAY-jel, BYMONTH nélkül (az év n-edik napja)');
+            }
+            $alap['freq'] = 'monthly';
+            $alap['interval'] = 12 * $interval;
+            $alap['bymonth'] = [$honap];
+        } elseif ($honapok !== []) {
+            throw new \InvalidArgumentException('a havi szabály BYMONTH-ját a szerver nem nézi');
+        }
+
         if ($napok === []) {
-            return null;
+            if ($poziciok !== []) {
+                throw new \InvalidArgumentException('BYSETPOS BYDAY nélkül');
+            }
+            $alap['dtstart'] = $dtstart;
+
+            return [$alap];
         }
 
-        $sorszamok = array_values(array_unique($sorszamok));
-        if (count($sorszamok) > 1) {
-            return null;
+        $sorszamos = array_filter($napok, static fn(array $n): bool => $n['sorszam'] !== null);
+        if (count($sorszamos) === count($napok)) {
+            if ($poziciok !== []) {
+                throw new \InvalidArgumentException('BYSETPOS sorszámos BYDAY mellett');
+            }
+            $parok = $napok;
+        } elseif ($sorszamos === []) {
+            if ($poziciok === []) {
+                throw new \InvalidArgumentException('a hónap minden ' . implode(', ', array_column($napok, 'nap')) . ' napja');
+            }
+            if (count($napok) > 1) {
+                // Pl. `BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1`: a hónap utolsó hétköznapja. A szerver
+                // naponként venné az utolsót, ennek nincs napokra bontott megfelelője.
+                throw new \InvalidArgumentException('BYSETPOS több nap közös sorából');
+            }
+            $parok = array_map(static fn(int $p): array => ['nap' => $napok[0]['nap'], 'sorszam' => $p], $poziciok);
+        } else {
+            throw new \InvalidArgumentException('sorszámos és sorszám nélküli nap vegyesen');
         }
 
-        return [
-            'byweekday' => $napok,
-            'bysetpos' => $sorszamok === [] ? null : $sorszamok[0],
-        ];
+        foreach ($parok as $par) {
+            if (!in_array($par['sorszam'], self::HAVI_SORSZAMOK, true)) {
+                throw new \InvalidArgumentException('a hónap ' . $par['sorszam'] . '. ' . $par['nap'] . ' napja: a szerver csak az 1–5. és az utolsót ismeri');
+            }
+        }
+        if (count($parok) > 1 && $count !== null) {
+            throw new \InvalidArgumentException('COUNT mellett nem bonthatom több szabályra');
+        }
+
+        $szabalyok = [];
+        foreach ($parok as $par) {
+            $szabalyok[] = $alap + [
+                'byweekday' => [$par['nap']],
+                'bysetpos' => $par['sorszam'],
+                'dtstart' => $dtstart,
+            ];
+        }
+
+        return $szabalyok;
+    }
+
+    private static function pozitivEgesz(string $ertek, string $kulcs): int
+    {
+        if (!preg_match('/^\d{1,4}$/', $ertek) || (int) $ertek < 1) {
+            throw new \InvalidArgumentException("$kulcs nem pozitív egész: $ertek");
+        }
+
+        return (int) $ertek;
+    }
+
+    /** @return int[] */
+    private static function egeszLista(string $ertek, string $kulcs): array
+    {
+        $lista = [];
+        foreach (explode(',', $ertek) as $elem) {
+            if (!preg_match('/^[+-]?\d{1,3}$/', trim($elem))) {
+                throw new \InvalidArgumentException("$kulcs nem egész szám: $ertek");
+            }
+            $lista[] = (int) trim($elem);
+        }
+
+        return array_values(array_unique($lista));
     }
 
     /**
@@ -630,10 +1036,16 @@ class ExternalCalendarImporter {
     }
 
     /**
-     * Convert iCalendar VEVENT to CalMass object
+     * Convert iCalendar VEVENT to CalMass objects
+     *
+     * Egy eseményből általában egy mise lesz. Ha az ismétlődését több szabályra kell
+     * bontani (l. normalizeRRule()), akkor szabályonként egy, minden más mezőjük azonos.
+     * Az elmaradást jelző eseményből egy sem.
+     *
+     * @return \Eloquent\CalMass[]
      */
-    private static function createCalMassFromEvent($event, $churchId, ?int $calendarId = null) {
-        
+    private static function createCalMassesFromEvent($event, $churchId, ?int $calendarId = null): array {
+
         $summary = isset($event->SUMMARY) ? (string)$event->SUMMARY : 'External Calendar Event';
 
         /*
@@ -645,22 +1057,31 @@ class ExternalCalendarImporter {
          * hívő hiába megy el.
          */
         if (\IcalEventProperties::isCancelled($summary, $event->STATUS ?? null)) {
-            return null;
+            return [];
         }
-        $startDate = self::extractStartDate($event);        
+        $startDate = self::extractStartDate($event);
         $duration = self::extractDuration($event);
-        $rrule = null;
+        $rrules = [null];
 
         if($event->RRULE) {
-            $rrule = self::extractRRule($event);
-            $rruleString = $rrule ? json_encode($rrule) : 'none';
-            if($rrule and !isset($rrule['dtstart'])) {
-                echo "  ⚠ Warning: RRULE is missing DTSTART reference, skipping RRULE: " . json_encode($rrule) . "<br>\n";    
-                $rrule = null;
+            try {
+                $rrules = self::normalizeRRule((string) $event->RRULE, $startDate);
+            } catch (\Exception $e) {
+                /*
+                 * #990: a nem átvehető szabályból nem lesz rossz napokra eső sorozat. Az
+                 * esemény az első alkalmával kerül be, ahogy eddig is minden elutasított
+                 * szabálynál. A kimenet a hosztról ütemezett cronnál elvész, ezért a
+                 * szerver-naplóba is írom.
+                 */
+                $uzenet = "templom #$churchId, „" . self::trimSummary($summary) . "”: az ismétlődést nem veszem át ("
+                    . $e->getMessage() . '), csak az első alkalmat. RRULE:' . $event->RRULE;
+                echo "  ⚠ " . htmlspecialchars($uzenet) . "<br>\n";
+                error_log('[miserend] ExternalCalendarImporter: ' . $uzenet);
+                $rrules = [null];
             }
         }
-    
-        if(!empty($event->EXDATE)) {            
+
+        if(!empty($event->EXDATE)) {
             $exdates = self::extractExDates($event);
         }
 
@@ -673,12 +1094,11 @@ class ExternalCalendarImporter {
 
         $geo = \IcalEventProperties::parseGeo($event->GEO ?? null);
 
-        $calMass = \Eloquent\CalMass::make([
+        $mezok = [
             'church_id' => $churchId,
             'external_calendar_id' => $calendarId,
             'title' => $title,
             'start_date' => $startDate,
-            'rrule' => $rrule,
             'exdate' => !empty($exdates) ? $exdates : null,
             'duration' => $duration,
             // #157: eddig mindkettő be volt drótozva. A nyelvet a szabványos
@@ -702,9 +1122,12 @@ class ExternalCalendarImporter {
             'location_name' => ($event->LOCATION ?? '') !== '' ? $event->LOCATION : null,
             'location_lat' => $geo['lat'] ?? null,
             'location_lon' => $geo['lon'] ?? null,
-        ]);
+        ];
 
-        return $calMass;
+        return array_map(
+            static fn(?array $rrule): \Eloquent\CalMass => \Eloquent\CalMass::make(['rrule' => $rrule] + $mezok),
+            $rrules
+        );
     }
 
     /**
@@ -815,72 +1238,6 @@ class ExternalCalendarImporter {
         } catch (\Exception $e) {
             // On any duration parsing error, default to 1 hour
             return ['hours' => 1, 'minutes' => 0];
-        }
-    }
-
-    /**
-     * Extract RRULE from iCalendar event
-     * Returns JSON: {"rule": "FREQ=WEEKLY;BYDAY=SU,MO;..."}
-     */
-    private static function extractRRule($event) {
-        if (!isset($event->RRULE)) {
-            return null;
-        }
-        
-        try {
-            $ruleArray = [];
-            $rrule = (string)$event->RRULE;
-            $rules = explode(';', $rrule);
-            foreach ($rules as $rule) {
-                [$key, $value] = explode('=', $rule);
-                if ($value) {
-                    if($key == 'FREQ') $value = strtolower($value);
-                    
-                    if ($key === 'BYDAY') {
-                        /*
-                         * #765: a BYDAY kétféle alakja eddig KÉTFÉLE TÍPUST adott:
-                         * a `SU,MO` tömböt, a `2SU` viszont sima stringet. A SimpleRRule
-                         * tömböt vár, ezért a második alak TypeError-ral megölte az egész
-                         * import futását (templom/281).
-                         *
-                         * A régi minta ráadásul némán veszített adatot: a
-                         * `(SU|MO|…)*` ismétlődő csoportból csak az UTOLSÓ találat
-                         * maradt meg, tehát egy `2SU,2MO` alakból a vasárnap eltűnt.
-                         *
-                         * Most az RFC 5545 szerint bontunk: vesszős lista, elemenként
-                         * opcionális előjeles sorszámmal.
-                         */
-                        $parsed = self::parseByDay($value);
-                        if ($parsed === null) {
-                            throw new \Exception("Unsupported RRULE parameter: $key - skipping RRULE: ". $rrule);
-                        }
-                        $ruleArray['byweekday'] = $parsed['byweekday'];
-                        if ($parsed['bysetpos'] !== null) {
-                            $ruleArray['bysetpos'] = $parsed['bysetpos'];
-                        }
-                    }
-                    else {
-                        
-                        if($key == "BYMONTHDAY") {
-                        throw new \Exception("Unsupported RRULE parameter: $key - skipping RRULE: ". $rrule);
-                        }
-
-                        $ruleArray[strtolower($key)] = $value;                
-                    }
-                }
-            }
-            if(!empty($ruleArray)) {
-                $ruleArray['dtstart'] = self::parseIcsDateTime($event->DTSTART);  // Include DTSTART for reference
-            }
-
-            // Convert dtstart and until FROM 20220913T183000 or 20220913T183000 TO 2026-12-23T23:59:00            
-            if(isset($ruleArray['until'])) {
-                $ruleArray['until'] = self::parseIcsDateTime($ruleArray['until']);
-            }
-            return $ruleArray;
-        } catch (\Exception $e) {
-            echo "  ⚠ Failed to parse RRULE: " . $e->getMessage() . "<br>\n";
-            return null;
         }
     }
 

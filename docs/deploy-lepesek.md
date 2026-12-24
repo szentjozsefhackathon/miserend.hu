@@ -72,6 +72,27 @@ SELECT COUNT(*) FROM information_schema.TABLES
 -- 1 -> még kell
 ```
 
+### `1000-egyszeri-alkalom-idoszak.sql`
+
+Az egyszeri alkalomról leveszi a régi időszakot és kizárásokat (#1000). Az ismétlődőből
+egyszerire átírt mise megtartotta őket, és az időszak-példányok első napjára került, a
+saját napján nem jelent meg. A dátumhoz nem nyúl. A kódtól független, a deploy előtt is
+futtatható; újrafuttatható. Az `updated_at` a mai budapesti nap lesz, így a következő
+`updateMasses` teljes újraindexelést indít.
+
+Előbb kilistázza, amit átír. Ahol az `idoszak_elejen` 1, ott a mise napja egy
+időszak-példány első napja: azt a régi szerkesztő újramentése odatolhatta, az eredeti
+napot kézzel kell megnézni.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE (period_id IS NOT NULL OR experiod IS NOT NULL OR manual_experiod IS NOT NULL)
+   AND (rrule IS NULL OR JSON_TYPE(rrule) NOT IN ('OBJECT', 'ARRAY') OR JSON_LENGTH(rrule) = 0
+        OR (JSON_VALUE(rrule, '$.freq') = 'daily' AND JSON_VALUE(rrule, '$.count') = 1));
+-- >0 -> még kell
+```
+
 ### `431-alkalom-sajat-helyszin.sql`
 
 Három oszlop a `cal_masses`-re: az alkalom saját helyszíne, ha nem a templomban van
@@ -146,6 +167,20 @@ SELECT COUNT(*) FROM cal_suggestions s
 megnyitott szerkesztőlap a régi listát küldheti vissza, mentéskor vagy javaslatként. Ha a
 „Kell-e még?” bármelyik száma >0, futtasd újra a `957-53-het.sql`-t, utána az
 `updateMasses()`-t és az `\Api\Sqlite::cron()`-t, mint fent.
+
+### `959-naptar-import-hiba.sql`
+
+Két oszlop az `external_calendars`-ra: a naptár legutóbbi importhibája és ideje (#959). Csak
+hozzáad. **A kóddal együtt, vagy előtte kell lefutnia**: enélkül minden naptár mentése
+`Unknown column` hibával elhasal, a cron piros marad, a /health pedig a naptár-lista helyén
+ezt a hibát írja ki.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='external_calendars' AND COLUMN_NAME='last_error';
+-- 0 -> még kell
+```
 
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
@@ -224,6 +259,46 @@ SELECT COUNT(*) FROM cal_masses
 -- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
 ```
 
+### `979-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
+
+A 2026. januári átállásból maradt három szabály-alakot javítja a `cal_masses`-ban, amit a
+weboldal naptára és az iCal/sqlite-ot olvasó kliensek másképp bontanak ki, mint a
+keresés és az API (éves szabály hét-nappal, időszak nélküli éves szabály záródátummal,
+több hét-nap a hónap n. napján). Nélküle az újévi misék egy része jan. 1-jén hiányzik a
+templom naptárából. A részletek a fájl fejlécében.
+
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/979-ismetlodesi-szabalyok.sql
+```
+
+Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API ugyanazokat a
+napokat adja. Szándékosan változik az iCal és az sqlite v5 szabálya, a horariosdemisa-export
+(`service_times`) pedig az éves szabályú misénél a dátum napját írja ki, nem a régi
+hét-napot. A „hónap n. napja" szabályokat naponként külön misére bontja, ezek új
+azonosítót kapnak. A módosított sorok `updated_at`-ja miatt a misék indexét a következő
+cron-futás teljesen újraépíti, ehhez nincs teendő.
+
+A kimenet elején lista áll azokról az éves misékről, amelyeken a hét-nap nem a dátum
+napja. Az átállás ezeket jan. 1-jére tette, a valódi dátumuk a régi `misek` mentéséből
+vagy a templomtól tudható. A futtatás után a hét-nap sem marad meg: a listát mentsd el,
+és a misét kézzel javítsd.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE external_calendar_id IS NULL
+   AND ((LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'yearly'
+         AND (JSON_CONTAINS_PATH(rrule, 'one', '$.byweekday')
+              OR (period_id IS NULL AND JSON_CONTAINS_PATH(rrule, 'one', '$.until')
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonth')) = 'ARRAY'
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonthday')) = 'ARRAY')))
+     OR (LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'monthly'
+         AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bysetpos')) IN ('INTEGER', 'DOUBLE', 'STRING')
+         AND JSON_LENGTH(JSON_EXTRACT(rrule, '$.byweekday')) > 1));
+-- >0 -> kell futtatni
+```
+
 ---
 
 ## Nem SQL, de deploy után kell
@@ -240,6 +315,67 @@ ez nem, a /health „a referencia elavult"-at mond, és az összevetés eredmén
 ```bash
 docker exec <konténer> php /miserend/webapp/tools/schema-reference.php
 ```
+
+### Képek: metaadat-tisztítás (#947) és tájolás (#945)
+
+A #947 előtt az 1200×800-nál kisebb kép bájtra pontosan, minden metaadatával került ki a
+nyilvános címére (gépmodell, készítés ideje, XMP, akár GPS), a törölt képek fájljai pedig a
+lemezen és a régi URL-jükön maradtak. Az új feltöltések már tiszták; a meglévőket a
+`tools/photo-metadata-clean.php` nézi át. **Alapból csak számol**, és metaadat-értéket
+(koordinátát, nevet) soha nem ír ki.
+
+A parancsok bármelyik könyvtárból futnak. A konténer élesben `miserend-prod-miserend-1`,
+fejlesztőin `miserend-miserend-1`; a `docker exec` `www-data`-ként fut (a compose így
+indítja), ugyanazzal a joggal, mint a feltöltés.
+
+```bash
+K=miserend-prod-miserend-1
+T=/miserend/webapp/tools/photo-metadata-clean.php
+
+# 0. írhatók-e a templomok könyvtárai, és megvan-e mindenhol a kicsi/ (#893)
+docker exec $K php /miserend/webapp/tools/photo-dir-check.php
+#    0: rendben. 1: előbb a kiírt paranccsal javítsd — a nem írható könyvtárat és a
+#    kicsi/ nélküli templom forgatandó képét a tisztító kihagyja, és hibaként jelenti.
+
+# 1. felmérés — semmit nem ír
+docker exec $K php $T
+#    1: van tennivaló (ez a várt). 0: nincs. 2: nincs meg a képkönyvtár.
+
+# 2. mentés a hosztra, a konténerből kiolvasva; előtte: elfér-e
+docker exec $K du -sh /miserend/webapp/kepek/templomok
+df -h ~
+M=~/kepek-$(date +%F).tgz
+docker exec $K tar czf - -C /miserend/webapp/kepek templomok > "$M" \
+    && tar tzf "$M" > /dev/null && echo "mentés rendben: $M"
+#    Ha nem írja ki, hogy rendben, NE menj tovább.
+
+# 3. próba 20 fájlon; a listából pár képet nézz meg böngészőben
+docker exec $K php $T --apply --limit=20 --list
+#    1 a várt (maradt tennivaló), de a HIBA-blokk legyen üres.
+
+# 4. teljes futás — újrafuttatható
+docker exec $K php $T --apply
+#    0: kész. 1: a HIBA-blokk mondja meg, mi maradt. A memóriakorlátba nem férő régi,
+#    nagy képekhez:  docker exec $K php -d memory_limit=1G $T --apply
+
+# 5. a törölt képek kint maradt fájljai: előbb átnézni, aztán törölni
+docker exec $K php $T --list
+docker exec $K php $T --delete-orphans
+#    0: kész. 1: maradt árva kép. Az egy óránál fiatalabbat nem törli (lehet, hogy épp
+#    most töltik fel): ha csak ilyen maradt, egy óra múlva futtasd újra.
+```
+
+Élő oldal mellett is futtatható: a friss árvát nem törli, a futás közben törölt képet nem
+hozza vissza. A nem kép árva fájlt (pl. `.txt`) nem törli, és a kilépési kódot sem rontja:
+azt a `tools/photo-audit.php` mutatja meg.
+
+**A mentés ugyanazokat a metaadatokat tartalmazza**, amiket eltávolítunk: az ellenőrzés
+után töröld (`rm "$M"`). A fájlnevek nem változnak, tehát az URL-ek, az API és az
+sqlite-export sem. Visszaállítás a mentésből:
+`docker exec -i $K tar xzf - -C /miserend/webapp/kepek < "$M"`.
+
+Amit a szkript nem tud megjavítani: az 1200×800 fölötti képeket eddig is újrakódoltuk, és
+közben a tájolásjelző elveszett — ami így oldalra fordult, azt újra kell tölteni.
 
 ### `157-mise-kulso-naptar.sql`
 
@@ -272,20 +408,22 @@ gazdagodnak — külön teendő nélkül.
 
 ### `LORAWAN_TOKEN`
 
-A szenzoros végpont (gyóntatás-érzékelő) enélkül nem fogad adatot. Környezeti változó,
-nem migráció.
+Enélkül a szenzoros végpont (gyóntatás-érzékelő) azonosítás nélkül fogad adatot, és csak
+figyelmeztetést ír a naplóba (`[miserend] LoRaWAN: nincs beállítva LORAWAN_TOKEN`). Élesben
+állítsd be. Környezeti változó, nem migráció.
 
 ### Elasticsearch
 
 Ezekhez **nincs teendő**: a `reindexMissingMasses` és — a #826 óta — a
 `reindexChurchesWithoutLocation` cron magától pótolja a kimaradt dokumentumokat.
 
-Teljes újraépítés csak akkor kell, ha a **mapping** változik:
+Teljes újraépítés csak akkor kell, ha a **mapping** változik. Indítása a `/health`
+„Időzített feladatok” táblájából, a sor nevére kattintva:
 
-```
-/index.php?q=cron&cron_id=38   # templomok
-/index.php?q=cron&cron_id=39   # misék — 30+ perc, 500e+ esemény
-```
+- `\ExternalApi\ElasticsearchApi::updateChurches()` — templomok
+- `\ExternalApi\ElasticsearchApi::updateMasses()` — misék, 30+ perc, 500e+ esemény
+
+A `cron_id` környezetenként más: élesben a 39-es a szentségimádás-cron, nem a misék.
 
 Vigyázat: a „templomok `location` nélkül" szám **nem** feltétlenül újraindexelést kíván.
 Akinek nincs koordinátája az adatbázisban, azon az újraindexelés nem segít — a /health

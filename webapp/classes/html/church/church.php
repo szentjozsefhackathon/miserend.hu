@@ -221,9 +221,9 @@ class Church extends \Html\Html {
           $cim .= "<br/>";
          */
                 
-        $this->photos;
-        if (isset($this->photos[0])) {
-            $this->addExtraMeta("og:image", "/kepek/templomok/" . $tid . "/" . $this->photos[0]->fajlnev);
+        $ogKep = self::ogImagePhoto($this->photos ?? []);
+        if ($ogKep !== null) {
+            $this->addExtraMeta("og:image", self::ogImage($ogKep));
         }
 
         if ($user->checkFavorite($tid)) {
@@ -325,6 +325,49 @@ class Church extends \Html\Html {
         // JSON_HEX_TAG: a <script> blokkot egy név sem zárhatja le.
         return json_encode($adat, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
             | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * Ennél kisebb képet a Facebook nem fogad el megosztási előnézetnek (og:image).
+     */
+    const OG_IMAGE_MIN_PX = 200;
+
+    /**
+     * Melyik kép kerüljön a megosztási előnézetbe?
+     *
+     * Az első, az oldal sorrendjében, amelyik legalább 200×200-as. A sorrend az álló
+     * képeket veszi előre, és a régi, kézzel feltöltött álló képek gyakran 200 pontnál
+     * keskenyebbek (pl. 197×300): a fejlesztői adatban 4303 képes, nyilvános templomból
+     * 440-nél ilyen az első kép, és 347-nél van mellette elég nagy is. Ha egyik kép sem
+     * ismerten elég nagy, marad az első: kis kép is jobb, mint a semmi.
+     *
+     * @param iterable<\Eloquent\Photo> $photos a templom képei, az oldal sorrendjében
+     */
+    static function ogImagePhoto(iterable $photos): ?\Eloquent\Photo {
+        $elso = null;
+        foreach ($photos as $photo) {
+            $elso ??= $photo;
+            if ((int) $photo->width >= self::OG_IMAGE_MIN_PX && (int) $photo->height >= self::OG_IMAGE_MIN_PX) {
+                return $photo;
+            }
+        }
+        return $elso;
+    }
+
+    /**
+     * A megosztási előnézet (og:image) képének abszolút címe.
+     *
+     * Eddig egy nem létező `fajlnev` mezőt olvastunk. Az Eloquent erre hiba helyett
+     * null-t ad, így az og:image a templom képkönyvtára lett (`/kepek/templomok/<id>/`,
+     * amire 403 jön), ráadásul relatív címmel: a megosztott templomoldal előnézetében
+     * soha nem volt kép. A címet a megosztó oldal (Facebook, Messenger stb.) tölti le,
+     * nem a böngésző, ezért abszolút — ahogy az sqlite-export `kep` mezőjében is.
+     *
+     * A fájlnevet kódoljuk: a régi, kézzel feltöltött képek között van szóközös, ékezetes
+     * és szögletes zárójeles név is, és a meta-tag tartalmát az addExtraMeta() nem escape-eli.
+     */
+    static function ogImage(\Eloquent\Photo $photo): string {
+        return DOMAIN . '/kepek/templomok/' . $photo->church_id . '/' . rawurlencode((string) $photo->filename);
     }
 
     static function factory($path) {

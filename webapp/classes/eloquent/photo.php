@@ -31,8 +31,13 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
                 });
     }
 
+    /*
+     * Álló kép: magasabb, mint széles. A `where('height', '>', 'width')` a „width"-et
+     * szövegként kötötte be, az adatbázis 0-ra alakította, és a feltétel `height > 0`
+     * lett: minden méretes kép „álló" volt. Oszlopot oszloppal a whereColumn() vet össze.
+     */
     public function scopeVertical($query) {
-        return $query->where('height', '>', 'width');
+        return $query->whereColumn('height', '>', 'width');
     }
 
     public function getUrlAttribute($value) {
@@ -47,18 +52,38 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         return $this->urlToPhotos . "/" . $this->church_id . "/kicsi/" . $this->filename;
     }
 
+    /**
+     * #947: a törölt kép fájljai is tűnjenek el.
+     *
+     * Eddig itt `unset($file)` állt `unlink()` helyett: a sor törlődött, a nagy kép és a
+     * bélyegkép viszont a lemezen maradt, és a régi URL-jén továbbra is bárki letölthette.
+     * A szerkesztő közben azt írja, hogy a törlés „visszavonhatatlan".
+     *
+     * A fájlt csak akkor töröljük, ha más sor nem hivatkozik rá: a régi adatban három
+     * templom+fájlnév pár van, amire két sor mutat.
+     *
+     * Az összevetés bájtra pontos. A `filename` oszlop illesztése (utf8mb4_unicode_ci) a kis-
+     * és nagybetűt, az ékezetet nem különbözteti meg, a lemez viszont igen: a régi adatban öt
+     * templom+fájlnév pár csak a betű méretében tér el (pl. `veroce2.jpg` és `veroce2.JPG`),
+     * és ezek külön fájlok. Az illesztés szerint a törölt kép fájlja „használatban" maradt.
+     */
     public function delete() {
-        if ($this->attributes['filename']) {
-            $file = $this->pathToPhotos . "/" . $this->church_id . "/" . $this->filename;
-            if (file_exists($file)) {
-                unset($file);
-            }
-            $file = $this->pathToPhotos . "/" . $this->church_id . "/kicsi/" . $this->filename;
-            if (file_exists($file)) {
-                unset($file);
+        $fajlnev = (string) ($this->attributes['filename'] ?? '');
+        $torolve = parent::delete();
+
+        // A basename-összevetés a régi, kézzel bevitt soroknak szól: a fájlnév ne
+        // vezethessen ki a templom könyvtárából.
+        if ($torolve && $fajlnev !== '' && $fajlnev === basename($fajlnev)
+                && !self::where('church_id', $this->church_id)->whereRaw('BINARY `filename` = ?', [$fajlnev])->exists()) {
+            $konyvtar = $this->pathToPhotos . "/" . $this->church_id;
+            foreach ([$konyvtar . "/" . $fajlnev, $konyvtar . "/kicsi/" . $fajlnev] as $fajl) {
+                if (is_file($fajl) && !@\unlink($fajl)) {
+                    error_log('[miserend] a törölt kép fájlja nem törölhető: ' . $fajl);
+                }
             }
         }
-        parent::delete();
+
+        return $torolve;
     }
 
     /*/
@@ -222,11 +247,27 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
             if ($info === false) {
                 throw new \Exception("A feltöltött fájl mégsem olvasható képként.");
             }
-            $this->width = $info[0];
-            $this->height = $info[1];
 
-            if ($this->width > 1200 or $this->height > 800)
-                $this->kicsinyites($kimenet, $kimenet, 1200);
+            /*
+             * #945: a telefon az álló képet fekvő pixelekkel és egy EXIF-tájolásjelzővel
+             * menti. A getimagesize() a nyers (fekvő) méretet adja; az adatbázisba az
+             * eredeti méret kerül, de már a látható tájolás szerint.
+             */
+            $tajolas = $info[2] === IMAGETYPE_JPEG ? self::exifOrientation($kimenet) : 1;
+            [$this->width, $this->height] = $tajolas >= 5 ? [$info[1], $info[0]] : [$info[0], $info[1]];
+
+            /*
+             * #945/#947: a nagy képet is MINDIG újrakódoljuk, nem csak 1200×800 fölött.
+             *
+             * Eddig a kisebb kép bájtra pontosan került ki a nyilvános címére, minden
+             * metaadatával (gépmodell, készítés ideje, MakerNote, XMP, akár GPS). Az
+             * újrakódolás közben a tájolást is alkalmazzuk, és a GD semmilyen metaadatot
+             * nem ír vissza. Kicsinyíteni továbbra is csak 1200 fölött kell.
+             *
+             * A bélyegkép már a megtisztított, álló nagy képből készül — azon nincs
+             * tájolásjelző, tehát nem forgatjuk kétszer.
+             */
+            $this->kicsinyites($kimenet, $kimenet, 1200);
             $this->kicsinyites($kimenet, $kimenet1, 120);
 
             // Save the photo record to the database
@@ -320,8 +361,18 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
      * Mostantól a forrás TÉNYLEGES típusa dönti el az olvasót, és ugyanabban a
      * formátumban írunk vissza — különben JPEG-tartalom kerülne .gif nevű
      * fájlba. A PNG átlátszóságát megtartjuk.
+     *
+     * #945: a JPEG EXIF-tájolását alkalmazzuk. A GD a jelzőt nem olvassa, és
+     * metaadatot sem ír vissza, ezért eddig minden újrakódolás véglegesen oldalra
+     * fordította az álló telefonos képet. Előbb kicsinyítünk, utána forgatunk: így
+     * a memóriaigény a mai szinten marad (12 MP-nél kimérve 62 MB, fordított
+     * sorrendben 102 MB a 128 MB-os korláthoz).
+     *
+     * #947: a kimenet friss GD-kódolás: nincs rajta EXIF, GPS, XMP, IPTC, színprofil
+     * vagy idegen megjegyzés. A JPEG minősége eddig a GD alapértéke (75) volt; mivel
+     * mostantól a kis képek is átmennek rajta, 85-öt adunk meg.
      */
-    static function kicsinyites($forras, $kimenet, $max) {
+    static function kicsinyites($forras, $kimenet, $max, int $minoseg = 85) {
 
         if (!isset($max))
             $max = 120;# maximum size of 1 side of the picture.
@@ -330,6 +381,9 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         if ($info === false) {
             throw new \Exception("A kép nem olvasható: " . basename($forras));
         }
+
+        // A jelzőt a dekódolás ELŐTT olvassuk ki — a $forras és a $kimenet lehet ugyanaz.
+        $tajolas = $info[2] === IMAGETYPE_JPEG ? self::exifOrientation($forras) : 1;
 
         switch ($info[2]) {
             case IMAGETYPE_JPEG: $src_img = @\imagecreatefromjpeg($forras); break;
@@ -355,6 +409,11 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
             $new_w = $new_h / $r;
         }
 
+        // A tört méretet eddig a PHP csonkolta, „elveszíti a pontosságot" figyelmeztetéssel.
+        // Ugyanígy csonkolunk, csak kimondva — és a nagyon keskeny kép se legyen 0 széles.
+        $new_w = max(1, (int) $new_w);
+        $new_h = max(1, (int) $new_h);
+
         // note TrueColor does 256 and not.. 8
         $dst_img = \imagecreatetruecolor($new_w, $new_h);
 
@@ -365,6 +424,11 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         }
 
         \imagecopyresampled($dst_img, $src_img, 0, 0, 0, 0, $new_w, $new_h, \imagesx($src_img), \imagesy($src_img));
+        // A forrást a forgatás előtt elengedjük, így egyszerre legfeljebb két kép él.
+        // (PHP 8 óta az unset() szabadít fel; az imagedestroy() hatástalan.)
+        unset($src_img);
+
+        $dst_img = self::applyOrientation($dst_img, $tajolas);
 
         // Ugyanabban a formátumban írunk vissza, amilyen a forrás volt.
         //
@@ -374,16 +438,58 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         switch ($info[2]) {
             case IMAGETYPE_PNG: $sikerult = \imagepng($dst_img, "$kimenet");  break;
             case IMAGETYPE_GIF: $sikerult = \imagegif($dst_img, "$kimenet");  break;
-            default:            $sikerult = \imagejpeg($dst_img, "$kimenet"); break;
+            default:            $sikerult = \imagejpeg($dst_img, "$kimenet", $minoseg); break;
         }
 
         // Free up memory
-        \imagedestroy($src_img);
         \imagedestroy($dst_img);
 
         if ($sikerult !== true) {
             throw new \Exception("A képet nem sikerült kiírni: " . basename($kimenet));
         }
+    }
+
+    /**
+     * #945: a JPEG EXIF-tájolása (1..8); 1, ha nincs vagy nem értelmezhető.
+     *
+     * Mindig a saját olvasó dönt (\PhotoMetadata::orientation()), az `exif` bővítmény nem: a
+     * kettő a hibás címkéken (LONG típus, kételemű vagy kétszer szereplő címke) eltér, és a
+     * saját olvasó úgy dönt, ahogy a böngésző. Ha élesben a bővítmény forgatna, a fejlesztői
+     * és a CI-környezetben pedig a saját olvasó, a tesztek nem azt mérnék, ami élesben fut.
+     * A tisztító is ezzel az olvasóval jelöli meg a forgatandó képet.
+     */
+    static function exifOrientation(string $ut): int {
+        return \PhotoMetadata::orientation($ut);
+    }
+
+    /**
+     * #945: az EXIF-tájolás alkalmazása a képre, hogy a pixelek álljanak úgy, ahogy a
+     * képet látni kell. A GD imagerotate() szöge az óramutatóval ELLENTÉTES.
+     *
+     *   2: tükrözés vízszintesen      6: 90° jobbra
+     *   3: 180°                       7: 90° balra + tükrözés
+     *   4: tükrözés függőlegesen      8: 90° balra
+     *   5: 90° jobbra + tükrözés      egyéb: változatlan
+     */
+    static function applyOrientation(\GdImage $kep, int $tajolas): \GdImage {
+        switch ($tajolas) {
+            case 2: \imageflip($kep, IMG_FLIP_HORIZONTAL); return $kep;
+            case 3: return self::forgat($kep, 180);
+            case 4: \imageflip($kep, IMG_FLIP_VERTICAL); return $kep;
+            case 5: $kep = self::forgat($kep, 270); \imageflip($kep, IMG_FLIP_HORIZONTAL); return $kep;
+            case 6: return self::forgat($kep, 270);
+            case 7: $kep = self::forgat($kep, 90); \imageflip($kep, IMG_FLIP_HORIZONTAL); return $kep;
+            case 8: return self::forgat($kep, 90);
+            default: return $kep;
+        }
+    }
+
+    private static function forgat(\GdImage $kep, int $fok): \GdImage {
+        $elforgatott = \imagerotate($kep, $fok, 0);
+        if ($elforgatott === false) {
+            throw new \Exception("A képet nem sikerült elforgatni.");
+        }
+        return $elforgatott;
     }
 
     /**

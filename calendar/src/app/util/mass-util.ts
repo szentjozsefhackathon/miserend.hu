@@ -1,3 +1,5 @@
+import {EventInput} from '@fullcalendar/core';
+import {DateTime} from 'luxon';
 import {Renum} from '../enum/recurrence';
 import {DateTimeUtil} from './date-time-util';
 import {Mass} from '../model/mass';
@@ -61,6 +63,21 @@ export class MassUtil {
 
   public static createMass(calendarEvent: CalendarEvent, dialogEvent: DialogEvent, church: Church, massId: number): Mass {
     return {
+      /*
+       * Meglévő misénél a kiüríthető mezők akkor is mennek, ha üresek: kifejezett null-lal.
+       * A szerver csak a kapott kulcsokat írja, hiányzó kulccsal a régi érték maradna (az
+       * utolsó kivett alkalom, a régi helyszín, a 2 órás hossz, a kézi kizárás). Ha van
+       * értékük, a lenti sorok felülírják. A null hossz az alapértelmezett 1 óra, ahogy új
+       * misénél is. Új misénél (negatív azonosító) a hiányzó kulcs is NULL, ott nem kell.
+       */
+      ...(massId > 0 && {
+        duration: null,
+        exdate: null,
+        manualExperiod: null,
+        locationLat: null,
+        locationLon: null,
+        locationName: null,
+      }),
       id: massId,
       churchId: church.id,
       ...(dialogEvent.period?.periodId && {periodId: dialogEvent.period?.periodId}),
@@ -120,7 +137,7 @@ export class MassUtil {
         const calEvent: CalendarEvent = {
           //id: mass.id!.toString(),
           title: mass.title,
-          rrule: ScriptUtil.clone(mass.rrule!),
+          rrule: MassUtil.calendarRRule(mass.rrule!),
           ...(mass.duration && {duration: mass.duration}),
           ...(mass.exdate && {exdate: mass.exdate}),
           ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -153,7 +170,7 @@ export class MassUtil {
       const calEvent: CalendarEvent = {
         //id: mass.id!.toString(),
         title: mass.title,
-        rrule: ScriptUtil.clone(mass.rrule!),
+        rrule: MassUtil.calendarRRule(mass.rrule!),
         ...(mass.duration && {duration: mass.duration}),
         ...(mass.exdate && {exdate: mass.exdate}),
         ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -187,6 +204,22 @@ export class MassUtil {
       calEvents.push(calEvent);
     }
     return calEvents;
+  }
+
+  /**
+   * #979: a tárolt szabály másolata a naptárnak, hétfői hétkezdettel (WKST=MO).
+   *
+   * Ha a szabály nem mondja meg, a FullCalendar rrule-pluginja a naptár `firstDay`-éből
+   * számolja a hét kezdetét. Nálunk ez vasárnap (`firstDay: 7`), így a naptár a hetet
+   * vasárnaptól számozta, a szerver, az iCal és az app pedig ISO-hét szerint, hétfőtől.
+   * A páros és páratlan heti alkalmak emiatt a naptárban a szomszédos hétre kerültek:
+   * 2026-ban a hétköznapiak, 2025-ben és 2027-ben a vasárnapiak. A WKST csak a hétszámos
+   * (`byweekno`) és a több hetente ismétlődő szabályt érinti.
+   *
+   * A mentett szabályba nem kerül bele: ez csak a megjelenítésnek szól.
+   */
+  private static calendarRRule(rrule: RecurrenceRule): RecurrenceRule {
+    return {...ScriptUtil.clone(rrule), wkst: Day.MO};
   }
 
   /**
@@ -227,6 +260,27 @@ export class MassUtil {
       calEvents.push(...calendarEvents);
     });
     return calEvents;
+  }
+
+  /**
+   * Események a szerver időpontjaival. A cím, a szín és a hossz a szabályból készült eseményé,
+   * a napokat a szerver mondja meg.
+   */
+  public static createEventsFromStarts(ruleEvents: CalendarEvent[], starts: Record<string, string[]>): EventInput[] {
+    // Egy misének időszak-példányonként külön eseménye van, mintának az első elég.
+    const templates = new Map<number, CalendarEvent>();
+    for (const event of ruleEvents) {
+      const massId = event.extendedProps.massId!;
+      if (!templates.has(massId)) {
+        templates.set(massId, event);
+      }
+    }
+
+    return [...templates].flatMap(([massId, {title, color, duration, extendedProps}]) =>
+      (starts[massId] ?? []).map(start => ({
+        title, color, extendedProps, start,
+        ...(duration && {end: DateTime.fromISO(start).plus(duration).toFormat("yyyy-MM-dd'T'HH:mm")}),
+      })));
   }
 
   public static createEventByPeriods(event: CalendarEvent, periods: GeneratedPeriod[]): CalendarEvent[] {
@@ -270,7 +324,8 @@ export class MassUtil {
             title: event.title,
             ...(this.getDuration(event)),
             rrule: {
-              dtstart: dtstart,
+              // #1000: az egyszeri alkalom a saját napján van, nem az időszak elején.
+              dtstart: DateTimeUtil.getIsoString(event.start),
               freq: 'daily',
               count: 1,
             },

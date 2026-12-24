@@ -215,29 +215,7 @@ class ExternalCalendarImporterTest extends TestCase
         $this->assertSame('2026-12-24T00:59:00', $mass->rrule['until']);
     }
 
-    public function testCronReportsFailedCalendarInsteadOfMarkingTheRunSuccessful(): void
-    {
-        $calendar = Eloquent\ExternalCalendar::create([
-            'church_id' => 1,
-            'name' => 'Hibás tesztnaptár',
-            'url' => 'https://calendar.example.test/masses.ics',
-            'active' => 1,
-        ]);
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Church #1');
-
-        try {
-            ExternalCalendarImporter::importAllExternalCalendars(
-                static function (): void {
-                    throw new RuntimeException('A külső naptár nem érhető el.');
-                }
-            );
-        } finally {
-            $calendar->refresh();
-            $this->assertNull($calendar->last_import_at);
-        }
-    }
+    // #959: a cron hibakezelésének tesztjei az ExternalCalendarImportFailureTest-ben vannak.
 
     /**
      * #157: az azonos URL-t visszakapcsoljuk, nem hozunk létre másodpéldányt.
@@ -284,6 +262,28 @@ class ExternalCalendarImporterTest extends TestCase
         $regi->refresh();
         $this->assertSame(0, $regi->active, 'a régi naptár elalszik');
         $this->assertSame(1, Eloquent\ExternalCalendar::where('church_id', 1)->where('active', 1)->count());
+    }
+
+    /**
+     * #959: egy sosem importált (rossz) URL cseréje.
+     *
+     * A régi sor kikapcsolva is megtartja a „Naptár 1" nevet. Az új sor eddig ugyanezt
+     * kapta, az egyedi kulcson elhasalt, és vele a templom mentése is: a rossz URL-t nem
+     * lehetett kijavítani.
+     */
+    public function testASosemImportaltUrlCserelheto(): void
+    {
+        $rossz = 'https://calendar.google.com/calendar/ical/rossz/public/basic.ics';
+        $jo = 'https://calendar.google.com/calendar/ical/jo/public/basic.ics';
+
+        ExternalCalendarImporter::saveCalendarUrls(1, $rossz, ['142.250.74.78']);
+        ExternalCalendarImporter::saveCalendarUrls(1, $jo, ['142.250.74.78']);
+
+        $aktiv = Eloquent\ExternalCalendar::where('church_id', 1)->where('active', 1)->get();
+        $this->assertSame([$jo], $aktiv->pluck('url')->all());
+        $this->assertSame(['Naptár 2'], $aktiv->pluck('name')->all(), 'az első szabad sorszám');
+        $this->assertSame('Naptár 1',
+            Eloquent\ExternalCalendar::where('church_id', 1)->where('url', $rossz)->value('name'));
     }
 
     /**

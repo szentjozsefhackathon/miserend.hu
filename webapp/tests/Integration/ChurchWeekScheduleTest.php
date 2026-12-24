@@ -319,8 +319,8 @@ final class ChurchWeekScheduleTest extends TestCase {
         }
     }
 
-    /** #974: a páros és páratlan heteket a naptár és a szerver ma másképp számolja. */
-    public function testParosVagyParatlanHetiMisenelNincsLista(): void {
+    /** A naptár is a szerver időpontjait mutatja, ezért a páratlan heti mise a listában is lehet. */
+    public function testParosVagyParatlanHetiMisenelIsVanLista(): void {
         $GLOBALS['_tidsToWorkWith'] = [];
         $mise = \Eloquent\CalMass::where('church_id', self::SZEGED)->get()
             ->first(static fn($m) => ($m->rrule['freq'] ?? '') === 'weekly');

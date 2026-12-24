@@ -91,7 +91,7 @@ Az alkalmazás keresőmotorját az Elasticsearch adja. A fent leírt standard ko
 
 #### Ezeket kézileg is lehet frissíteni:
 
-A templom kereső frissítéséhez az `Externalapi\ElasticsearchApi::updateChurches()` függvényt, a szentmisék keresésének frissítéséhez az `Externalapi\ElasticsearchApi::updateMasses()` függvényt kell futtatni. Legkönnyebb a [/index.php?q=cron&cron_id=38](http:/localhost:8000/index.php?q=cron&cron_id=38) és [/index.php?q=cron&cron_id=39](http:/localhost:8000/index.php?q=cron&cron_id=39) cron oldalak betöltése révén.
+A templom kereső frissítéséhez az `Externalapi\ElasticsearchApi::updateChurches()` függvényt, a szentmisék keresésének frissítéséhez az `Externalapi\ElasticsearchApi::updateMasses()` függvényt kell futtatni. Legkönnyebb a `/health` oldal „Időzített feladatok” táblájából: a sor neve a futtató link (`/index.php?q=cron&cron_id=<id>`). Az azonosító környezetenként más — élesben például a 39-es a szentségimádás-cron.
 
 Vigyázat! Az 5000 misézőhelyhez évente több mint 500 ezer (!) konkrét liturgikus esemény tartozik, így az updateMass() eltarthat fél óráig is! 
 
@@ -206,7 +206,7 @@ A [compose.yml](docker/compose.yml) a `miserend` service-t a `localhost/miserend
 
 ## 🗃️ Dump készítés
 
-Ha dump-ot szeretnénk készíteni az adatbázisról fejlesztési célra, a kényes adatok eltávolításáról gondoskodni kell, erre a `docker/mysql/dump.sh` szkript szolgál. A fájl elején lévő változóktat környezeti változóként lehet felülbírálni.
+A `docker/mysql/dump.sh` egy adatbázisból újragenerálja a nyilvános fejlesztői seedet (`docker/mysql/initdb.d`). Csak a szkriptben felsorolt táblák adatát írja ki, a személyes és titkos oszlopokat kitakarítva; a forrás-adatbázist csak olvassa. Nem mentés: mentéshez `mariadb-dump` kell. A kapcsolat adatait (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB`) környezeti változóként lehet megadni. Eldobható konténerekben futó próbája: `docker/mysql/dump-test.sh`.
 
 
 ## Windows 
