@@ -1,11 +1,16 @@
 -- #706: a /health séma-ellenőrzése két eltérést jelez az éles adatbázison.
 -- Mindkettő az évek során felgyűlt maradék, nem mostani hiba.
 --
--- !!! ELŐTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-706.sql
+-- !!! ELŐTTE BACKUP. A pipefail nélkül a hibás mentés is 0-val lép ki (a gzip kódjával);
+--     a tail-nek `-- Dump completed on …` sort kell kiírnia:
+--    set -o pipefail
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
+--      | gzip > ~/backup-PRE-706.sql.gz
+--    gunzip -c ~/backup-PRE-706.sql.gz | tail -n 1
 --    (A deploy amúgy is készít teljes mysqldumpot minden futásnál.)
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/706-sema-elteresek.sql
 
 USE miserend;
@@ -29,10 +34,16 @@ USE miserend;
 --
 -- Óvatosságból előbb mentsük külön ezt az egy táblát — a fenti teljes backup
 -- mellett is olcsó, és így visszatölthető marad anélkül, hogy az egészet
--- vissza kellene állítani:
+-- vissza kellene állítani. Csak addig van mit menteni, amíg a tábla megvan: a
+-- docs/deploy-lepesek.md 706-os „Kell-e még?” lekérdezése 1-et ad. A fejlesztői
+-- adatbázisban nincs meg (a seed nem hozza létre). Ha nincs, a mentés
+-- `Couldn't find table: "misek"` hibával, 6-os kóddal kilép, a tail pedig nem
+-- `-- Dump completed`-et ír: ezt a lépést hagyd ki, a DROP ... IF EXISTS átlépi.
 --
---    docker exec miserend-prod-mysql-1 mariadb-dump -uuser -p"$MYSQL_PASSWORD" \
---      miserend misek | gzip > misek-2026-08.sql.gz
+--    set -o pipefail
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" miserend misek' \
+--      | gzip > ~/misek-2026-08.sql.gz
+--    gunzip -c ~/misek-2026-08.sql.gz | tail -n 1
 --
 -- Ha ez megvan, jöhet:
 

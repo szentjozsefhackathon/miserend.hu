@@ -6,15 +6,74 @@ class Cron extends \Illuminate\Database\Eloquent\Model {
 
     protected $fillable = array('class', 'function');
 
-    public function success() {
+    /** @param int|null $now  időbélyeg (teszthez); null = most */
+    public function success(?int $now = null) {
+        $now = $now ?? time();
         $this->attempts = 0;
-        $this->lastsuccess_at = date('Y-m-d H:i:s');
-        $this->renewDeadline();
+        $this->lastsuccess_at = date('Y-m-d H:i:s', $now);
+        $this->renewDeadline($now);
         $this->save();
     }
 
-    public function renewDeadline() {
-        $this->deadline_at = date('Y-m-d H:i:s', strtotime('now +' . $this->frequency));
+    /** @param int|null $now  időbélyeg (teszthez); null = most */
+    public function renewDeadline(?int $now = null) {
+        $this->deadline_at = self::nextDeadline(
+            (string) $this->frequency,
+            $this->from,
+            $this->until,
+            $now ?? time()
+        );
+    }
+
+    /**
+     * A következő esedékesség egy most (`$now`) véget ért futás után.
+     *
+     * Ablak nélkül, és a napnál sűrűbb munkánál marad a „most + gyakoriság".
+     *
+     * A legalább napi, ABLAKOS munkánál viszont ez kúszott. A futtató ötpercenként
+     * kopogtat, körönként egy munkát indít, a határidőt pedig a futás VÉGÉHEZ mértük.
+     * A munka így mindig legalább egy kopogással a határideje után futott, a határidő
+     * naponta legalább öt percet késett, és visszafelé soha nem mozdult. Amikor az ablak
+     * végére ért, a munka kihagyott egy napot: élesben a szentségimádás-cron (2–5 óra)
+     * határideje 04:52-re csúszott, és aznap nem futott le. A pontos napra célzó
+     * emlékeztetők (búcsú 21, ünnep 14 nappal előtte) a kihagyott napon elvesznek.
+     *
+     * Ezért az ilyen munka a következő ablak ELEJÉRE kerül. A futás ahhoz az ablakhoz
+     * tartozik, amelyik utoljára kezdődött (kézi futtatásnál is); a következő
+     * esedékesség a gyakoriság utáni nap ablakának kezdete. Így a sorban állásra egész
+     * ablaknyi idő marad, és a délutáni kézi futtatás sem tolja át a munkát a következő
+     * éjszakán.
+     *
+     * Tiszta függvény, hogy rögzített órával tesztelhető legyen.
+     */
+    public static function nextDeadline(string $frequency, ?string $from, ?string $until, int $now): string {
+        $mostPlusz = date('Y-m-d H:i:s', strtotime('+' . $frequency, $now));
+        if (!self::hasWindow($from, $until)) {
+            return $mostPlusz;
+        }
+
+        // Az ablak, amelyikhez ez a futás tartozik: amelyik utoljára kezdődött.
+        $kezdet = strtotime(date('Y-m-d', $now) . ' ' . $from);
+        if ($kezdet !== false && $kezdet > $now) {
+            $kezdet = strtotime(date('Y-m-d', strtotime('-1 day', $now)) . ' ' . $from);
+        }
+        if ($kezdet === false) {
+            return $mostPlusz;
+        }
+        $ablakNapja = strtotime(date('Y-m-d', $kezdet));
+
+        // A napnál sűrűbb munka (15-20 perc) egy ablakban többször is fut; neki a
+        // „most + gyakoriság" a jó ritmus, az ablak vége nem vesz el tőle napot.
+        $celNap = strtotime('+' . $frequency, $ablakNapja);
+        if ($celNap === false || $celNap < strtotime('+1 day', $ablakNapja)) {
+            return $mostPlusz;
+        }
+
+        $horgony = strtotime(date('Y-m-d', $celNap) . ' ' . $from);
+        if ($horgony === false || $horgony <= $now) {
+            return $mostPlusz;
+        }
+        return date('Y-m-d H:i:s', $horgony);
     }
 
     /**
@@ -30,13 +89,61 @@ class Cron extends \Illuminate\Database\Eloquent\Model {
      * Az attempts már csak holtverseny-döntő: azonos esedékességnél a kevesebbszer
      * bukott munka megy előbb.
      */
-    public function scopeNextJobs($query) {
-        return $query->where('deadline_at', '<', date('Y-m-d H:i:s'))
-                        ->where(function($query) {
+    public function scopeNextJobs($query, ?int $now = null) {
+        $now = $now ?? time();
+        return $query->where('deadline_at', '<', date('Y-m-d H:i:s', $now))
+                        ->where(function($query) use ($now) {
                             $query->where('attempts', '<', 10)
-                            ->orWhere('updated_at', '<', date('Y-m-d H:i:s', strtotime('-12 hour')));
+                            ->orWhere('updated_at', '<', date('Y-m-d H:i:s', strtotime('-12 hour', $now)));
                         })
                         ->orderBy('deadline_at', 'ASC')->orderBy('attempts', 'ASC');
+    }
+
+    /**
+     * A következő futtatandó munka: a legrégebben esedékes azok közül, amelyeknek most
+     * nyitva van az ablaka.
+     *
+     * Az ablakon kívül esedékessé vált munka (pl. 04:52-es határidő egy 5-kor záró
+     * ablakban, ha addig nem jutott rá kopogás) esedékes marad, és a következő ablak
+     * nyitásakor a régi határidejével kerül sorra. Nem marad ki végleg.
+     *
+     * Eddig a futtatóban (\Html\Cron) élt. Az óra azért paraméter, hogy rögzített
+     * idővel tesztelhető legyen.
+     */
+    public static function nextDue(?int $now = null): ?self {
+        $now = $now ?? time();
+        foreach (self::nextJobs($now)->get() as $job) {
+            if (self::isWithinWindow($job->from, $job->until, $now)) {
+                return $job;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Nyitva van-e most a munka napi ablaka? Ablak nélkül mindig.
+     *
+     * A futtató régi feltétele (`strtotime($from) < time() && time() < strtotime($until)`)
+     * az éjfélen átnyúló ablakot (pl. 22:00–02:00) soha nem találta nyitva, az ilyen
+     * munka tehát soha nem futott. A /health elakadás-számítása (eligibleSecondsBetween)
+     * már eddig is kezelte; a futtató most ugyanígy érti az ablakot. Fél ablak (csak
+     * `from` vagy csak `until`) ott sem számít ablaknak.
+     */
+    public static function isWithinWindow(?string $from, ?string $until, int $now): bool {
+        if (!self::hasWindow($from, $until)) {
+            return true;
+        }
+        $nap = date('Y-m-d', $now);
+        $kezd = strtotime($nap . ' ' . $from);
+        $veg = strtotime($nap . ' ' . $until);
+        if ($kezd === false || $veg === false) {
+            return false;
+        }
+        if ($kezd < $veg) {
+            return $kezd < $now && $now < $veg;
+        }
+        // Éjfélen átnyúló ablak: este a kezdet után, vagy hajnalban a vég előtt.
+        return $kezd < $now || $now < $veg;
     }
 
     /**
@@ -48,8 +155,8 @@ class Cron extends \Illuminate\Database\Eloquent\Model {
      * mellett ráadásul minden mást maga elé engedett volna — egy tartósan hibás munka
      * megbénította volna a többit.
      */
-    public function backOff(): void {
-        $this->renewDeadline();
+    public function backOff(?int $now = null): void {
+        $this->renewDeadline($now);
         $this->save();
     }
 

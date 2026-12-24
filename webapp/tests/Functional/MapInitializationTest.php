@@ -100,6 +100,70 @@ final class MapInitializationTest extends FunctionalTestCase {
     }
 
     /*
+     * Az első nézetbeállítás több eseményt is küld, és korábban mindegyik külön töltött:
+     * induláskor négyszer kértük le ugyanazt a területet.
+     */
+    public function testOpeningTheMapAsksForTheAreaOnce(): void {
+        $client = $this->client();
+        $client->request('GET', '/terkep?map=13/47.4979/19.0402');
+
+        $this->scrollToMapAndWait($client);
+        $client->wait(15)->until(static function ($driver) {
+            return $driver->executeScript(
+                'return document.querySelectorAll(".leaflet-marker-icon").length > 0;'
+            );
+        });
+        usleep(1000000); // egy fölösleges második kérésnek is legyen ideje elindulni
+
+        $requests = (int) $client->executeScript(
+            'return performance.getEntriesByType("resource").filter(function (r) {'
+            . ' return r.name.indexOf("/ajax/churchesinbbox") !== -1; }).length;'
+        );
+        self::assertSame(1, $requests);
+    }
+
+    /** A hétvégi misék csak a megnyitott templomhoz jönnek le. */
+    public function testWeekendMassesArriveWhenAChurchIsOpened(): void {
+        $client = $this->client();
+        $client->request('GET', '/terkep?map=13/47.4979/19.0402');
+
+        $this->scrollToMapAndWait($client);
+        $client->wait(15)->until(static function ($driver) {
+            return $driver->executeScript(
+                'return document.querySelectorAll(".leaflet-marker-icon").length > 0;'
+            );
+        });
+
+        $client->executeScript(<<<'JS'
+            var get = $.getJSON;
+            $.getJSON = function (url) {
+                if (url.indexOf('/ajax/weekendmasses') === -1) { return get.apply(this, arguments); }
+                window.__weekendUrl = url;
+                return $.Deferred().resolve({
+                    saturday: [{time: '18:00', date: '2026-12-26', title: 'Szentmise'}], sunday: []
+                }).promise();
+            };
+            var first = null;
+            window.mymap.eachLayer(function (l) { if (!first && l._churchId) { first = l; } });
+            first.openPopup();
+            JS);
+
+        $popup = $client->executeScript(<<<'JS'
+            var badge = document.querySelector('.leaflet-popup .mass-badge.saturday');
+            return {
+                url: window.__weekendUrl,
+                label: document.querySelector('.leaflet-popup .day-label').textContent,
+                time: badge.textContent,
+                title: badge.title,
+                days: document.querySelectorAll('.leaflet-popup .mass-day').length
+            };
+            JS);
+        self::assertMatchesRegularExpression('#^/ajax/weekendmasses\?id=\d+$#', $popup['url']);
+        self::assertSame(['Szombat - 12. 26.', '18:00', 'Szentmise', 1],
+            [$popup['label'], $popup['time'], $popup['title'], $popup['days']]);
+    }
+
+    /*
      * #653: a lusta indítás lényege — aki csak a miserendet nézi meg és sosem görget le
      * a térképig, annál a Leaflet el se induljon. Ezt a templom-adatlapon tudjuk mérni,
      * ahol a térkép a hajtás alatt van.

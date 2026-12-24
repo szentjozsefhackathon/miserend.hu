@@ -109,7 +109,7 @@ services:
     # #668: a jelszavak eddig ide voltak égetve. Az alapértelmezés a régi érték, tehát
     # `.env` nélkül minden ugyanúgy megy; egyedit az .env-ben lehet adni.
     # A MYSQL_USER/MYSQL_PASSWORD párost maga az image hozza létre, a miserend
-    # adatbázisra korlátozott jogokkal (ezt használja a kézi restore, l. server.md).
+    # adatbázisra korlátozott jogokkal (ezt használja a healthcheck).
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-pw}
       MYSQL_DATABASE: miserend

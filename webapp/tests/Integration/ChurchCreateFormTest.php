@@ -29,6 +29,7 @@ class ChurchCreateFormTest extends TestCase {
 
     protected function tearDown(): void {
         DB::table('templomok')->where('nev', 'LIKE', self::NEV_ELOTAG . '%')->delete();
+        $this->client->tokentTorol();
     }
 
     /**
