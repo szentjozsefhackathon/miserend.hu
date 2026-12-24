@@ -695,7 +695,8 @@ class ExternalCalendarImporter {
             // hétfőtől számol; a naptárnak megmondjuk, különben a saját (vasárnapi) hétkezdetét veszi.
             if ($freq === 'weekly' && $interval > 1 && count($napok) > 1) {
                 $wkst = $reszek['WKST'] ?? 'MO';
-                if ($wkst !== 'MO') {
+                // Vasárnapi hétkezdet csak akkor ad más hetet, ha a vasárnap is a napok közt van.
+                if ($wkst !== 'MO' && !($wkst === 'SU' && !in_array('SU', $kodok, true))) {
                     throw new \InvalidArgumentException("WKST=$wkst: a szerver a hetet hétfőtől számolja");
                 }
                 $alap['wkst'] = 'MO';

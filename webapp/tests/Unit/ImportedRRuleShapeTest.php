@@ -144,4 +144,14 @@ class ImportedRRuleShapeTest extends TestCase
 
         self::alak($rrule, $dtstart);
     }
+
+    /** A Google Naptár WKST=SU-t ír; vasárnapi alkalom nélkül a hétkezdet nem változtat semmin. */
+    public function testSundayWeekStartIsAcceptedWhenSundayIsNotAmongTheDays(): void
+    {
+        [$heti] = self::alak('FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=TU,TH', '2026-01-06T18:00:00');
+
+        self::assertSame(['TU', 'TH'], $heti['byweekday']);
+        self::assertSame(2, $heti['interval']);
+        self::assertSame('MO', $heti['wkst']);
+    }
 }
