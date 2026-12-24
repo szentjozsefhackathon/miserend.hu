@@ -87,6 +87,23 @@ final class IcalEventPropertiesTest extends TestCase {
         self::assertSame('GREEK_CATHOLIC', IcalEventProperties::detectRite('Görögkatolikus szentmise'));
     }
 
+    /**
+     * Az igeliturgia római katolikus alkalom pap nélkül, nem a görögkatolikus Szent
+     * Liturgia. Az első három cím valódi plébániai naptárakból való.
+     */
+    public function testAzIgeliturgiaNemGorogKatolikus(): void {
+        foreach (['Igeliturgia', 'Vigíliai igeliturgia (Robi atya)', 'Szécsénkei Templom - Igeliturgia(R)', 'Ige liturgia', 'Ige-liturgia'] as $cim) {
+            self::assertSame('ROMAN_CATHOLIC', IcalEventProperties::detectRite($cim), $cim);
+        }
+    }
+
+    /** A többi liturgia marad görögkatolikus, egybeírva és igeliturgia mellett is. */
+    public function testALiturgiaTovabbraIsGorogKatolikus(): void {
+        foreach (['Liturgia', 'Szentliturgia', 'Vasárnapi liturgia', 'Görögkatolikus igeliturgia', 'Igeliturgia, utána Szent Liturgia'] as $cim) {
+            self::assertSame('GREEK_CATHOLIC', IcalEventProperties::detectRite($cim), $cim);
+        }
+    }
+
     // ── típus ───────────────────────────────────────────────────
 
     public function testACsaladosMiseTipusa(): void {
