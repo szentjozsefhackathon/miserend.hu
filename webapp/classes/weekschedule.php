@@ -39,7 +39,7 @@ class WeekSchedule {
      * megjelenik, az tényleg meg is történik.
      *
      * @param int $napokSzama a kezdőnap után ennyi nappal (éjfélkor) ér véget
-     * @return array<string, array<int, array{ido:string, cim:string, heti:bool, kezdet:string, ritus:string, nyelvek:array, megjegyzes:string, hely:?array}>>
+     * @return array<string, array<int, array{mise:int, ido:string, cim:string, heti:bool, kezdet:string, ritus:string, nyelvek:array, megjegyzes:string, hely:?array}>>
      */
     public static function occurrencesByDate(\Eloquent\Church $church, Carbon $mostantol, int $napokSzama): array {
         $masses = \Eloquent\CalMass::where('church_id', $church->id)->get()->all();
@@ -90,6 +90,7 @@ class WeekSchedule {
                     continue;
                 }
                 $naptar[$nap->toDateString()][] = [
+                    'mise'       => (int) $sor['mass_id'],
                     'ido'        => $nap->format('H:i'),
                     'cim'        => (string) ($sor['title'] ?? 'Szentmise'),
                     'heti'       => $heti,

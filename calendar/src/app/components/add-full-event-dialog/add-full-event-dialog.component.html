@@ -129,7 +129,7 @@
                 }
               </mat-form-field>
             } @else {
-              <mat-form-field>
+              <mat-form-field [subscriptSizing]="storedDaysLabel ? 'dynamic' : 'fixed'">
                 <mat-label>{{'SELECTED_DAY' | translate}}</mat-label>
                 <mat-select [(ngModel)]="selectedDays" (selectionChange)="onSelectedDaysChange()">
                   @for (day of allDays; track day) {
@@ -138,6 +138,10 @@
                 </mat-select>
                 @if (dayError) {
                   <div><mat-error class="input-error">{{ 'ERRORS.REQUIRED_DAY' | translate }}</mat-error></div>
+                }
+                <!-- #1037: a mentett szabály több napja, amiből a mező csak egyet tud mutatni. -->
+                @if (storedDaysLabel; as napok) {
+                  <mat-hint class="mentett-napok">{{ 'SELECTED_DAY_STORED' | translate:{days: napok} }}</mat-hint>
                 }
               </mat-form-field>
             }

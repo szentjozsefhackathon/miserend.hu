@@ -191,10 +191,10 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                     $changes = $sug->changes ?? [];
 
                     if ($sug->mass_state === 'NEW') {
-                        CalMass::create($changes);
+                        CalMass::create(CalMass::withoutPeriodIfOneOff($changes));
                     } elseif ($sug->mass_state === 'MODIFIED') {
                         $mass = CalMass::findOrFail($massId);
-                        $mass->update($changes);
+                        $mass->update(CalMass::withoutPeriodIfOneOff($changes, $mass));
                     } elseif ($sug->mass_state === 'DELETED') {
                         CalMass::where('id', $massId)->delete();
                     }
@@ -308,7 +308,11 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
 
     private function findSuggestionsForMass($package)
     {
-        $originalSuggestions = $package->suggestions;
+        // #1027: az üres módosítás semmit nem ír át, tehát a misére függő javaslatot sem
+        // válthatja ki. A régi naptár beküldött ilyeneket, ezek még függőben lehetnek.
+        $originalSuggestions = $package->suggestions->reject(
+            fn($s) => $s->mass_state === 'MODIFIED' && empty($s->changes)
+        );
 
         if ($originalSuggestions->isEmpty() || $originalSuggestions->pluck('mass_id')->filter()->isEmpty()) {
             return collect();
@@ -456,9 +460,21 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
         global $user;
         $bejelentkezett = !empty($user->uid);
 
+        /*
+         * #1027: az üres módosításból is csomag és értesítő levél lett, az elfogadása pedig
+         * az ugyanarra a misére függő valódi javaslatokat alkalmazás nélkül lezárta
+         * (`findSuggestionsForMass`). A régi naptár a változatlan mentésből küldött ilyet.
+         * Eldobom; ha csak ilyen jött, nincs mit beküldeni.
+         */
+        $bekuldott = is_array($input['suggestions'] ?? null) ? $input['suggestions'] : [];
+        $javaslatok = self::withoutEmptyModifications($bekuldott);
+        if ($bekuldott !== [] && $javaslatok === []) {
+            $this->sendJsonError('Üres javaslatot nem lehet beküldeni.', 400);
+        }
+
         $alapertelmezettTemplom = (int) ($input['churchId'] ?? $this->tid);
         $csoportok = self::groupSuggestionsByChurch(
-            is_array($input['suggestions'] ?? null) ? $input['suggestions'] : [],
+            $javaslatok,
             $alapertelmezettTemplom,
             fn(array $suggestion, int $alap): int => $this->churchIdOfSuggestion($suggestion, $alap)
         );
@@ -560,6 +576,21 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             return null;
         }
         return $nev;
+    }
+
+    /**
+     * #1027: a javaslatok az üres módosítások nélkül, a beküldött sorrendben.
+     *
+     * Üres módosítás: `MODIFIED`, és a `changes` hiányzik, null vagy üres. Az elfogadása
+     * semmit nem ír át (`$mass->update([])`), tehát az eldobása sem veszít semmit. A törlés
+     * `changes`-e mindig üres, az marad.
+     */
+    public static function withoutEmptyModifications(array $suggestions): array
+    {
+        return array_values(array_filter(
+            $suggestions,
+            static fn($s): bool => !(is_array($s) && ($s['massState'] ?? null) === 'MODIFIED' && empty($s['changes']))
+        ));
     }
 
 }

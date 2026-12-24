@@ -23,7 +23,7 @@ import {AddSimpleEventDialogComponent} from '../add-simple-event-dialog/add-simp
 import {MassUtil} from '../../util/mass-util';
 import {Mass} from '../../model/mass';
 import {CalendarEvent} from '../../model/calendar/calendar-event';
-import {Church, ChurchFamilyMember} from '../../model/church';
+import {Church, ChurchFamilyMember, ServerStarts} from '../../model/church';
 import {SensorEvent} from '../../model/sensor-event';
 import {LiturgicalDay} from '../../model/liturgical-day';
 import {TranslatePipe, TranslateService} from '@ngx-translate/core';
@@ -40,6 +40,7 @@ import {SpinnerService} from '../../services/spinner.service';
 import {CalendarUtil} from '../../util/calendar-util';
 import {MatSnackBarService} from '../../services/mat-snack-bar.service';
 import {filter, Observable, take} from 'rxjs';
+import {DateTime} from 'luxon';
 import {MatFormField, MatInput, MatLabel} from '@angular/material/input';
 import {FormControl, FormsModule, ReactiveFormsModule} from '@angular/forms';
 import {UserService} from '../../services/user.service';
@@ -118,6 +119,13 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
 
   @Input() changedMasses: number[] = [];
   @Input() sensorEvents: SensorEvent[] = [];
+
+  /**
+   * A mentett misék napjait a szerver adja, nem a böngésző bontja ki a szabályokat. Így a naptár
+   * ugyanazt mutatja, mint a lista fölötte, a kereső és az iCal. Mentetlen módosításnál a
+   * böngésző számol, mert arról a szerver még nem tud.
+   */
+  @Input() serverDates: boolean = false;
 
   /**
    * #506: a plébánia és fíliái. Üres marad az egy-templomos szerkesztőben, tehát a
@@ -367,6 +375,9 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
 
   ngOnChanges(changes: SimpleChanges): void {
       if (changes['sensorEvents']) {
+      }
+      if (changes['currentChurch']) {
+        this.serverStarts = this.currentChurch.occurrences;
       }
       this.reLoadCalendar();
   }
@@ -814,7 +825,8 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     // Instead of opening the EventViewer, open the full editor for the existing liturgy
     let mass: Mass | undefined = undefined;
     if (this.changes.has(id)) {
-      mass = this.changes.get(id);
+      // #1026: a mentetlen módosítást is másolatként, különben a „Mégsem" után is átírva marad
+      mass = ScriptUtil.clone(this.changes.get(id)!);
     } else if (this.masses.has(id)) {
       // clone to avoid mutating original until saved
       mass = ScriptUtil.clone(this.masses.get(id)!);
@@ -865,6 +877,11 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       this.setSpecialPeriodDays(clonedMass);
     }
     
+    // #1032: a másolat új mise. A mentés a kijelölt mise azonosítójával írna: ha előtte
+    // egy másik misét nyitott meg a felhasználó, azt írná felül a másolattal.
+    this.selectedMassId = undefined;
+    this.selectedEventStart = undefined;
+
     // Open the dialog with "COPY_NEW_MASS" title to indicate it's a new mass creation
     this.openFullDialog('COPY_NEW_MASS');
   }
@@ -911,11 +928,13 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     } else if(result === DialogResponse.EVENT_VIEWER_EDIT_ALL || result === DialogResponse.EVENT_VIEWER_EDIT_ONE) {
       const editOne: boolean = result === DialogResponse.EVENT_VIEWER_EDIT_ONE;
 
+      // #1026: a szerkesztő másolatot kap. A dialógus a hosszt és a kivett alkalmakat
+      // helyben írja; a tárolt mise így csak mentéskor változik, a „Mégsem" után nem.
       let mass: Mass | undefined;
       if (this.changes.has(this.selectedMassId)) {
-        mass = this.changes.get(this.selectedMassId);
+        mass = ScriptUtil.clone(this.changes.get(this.selectedMassId)!);
       } else if (this.masses.has(this.selectedMassId)) {
-        mass = this.masses.get(this.selectedMassId);
+        mass = ScriptUtil.clone(this.masses.get(this.selectedMassId)!);
       }
 
       if (mass) {
@@ -1042,6 +1061,13 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
       addPeriodId(m.periodId);
     }
 
+    // #1027: a változatlanságot a megnyitáskori állapothoz mérem. A naptárból megnyitott
+    // mise a tárolt objektumot kapja, a dialógus pedig helyben írja a hosszát és a kivett
+    // alkalmait (#1026): mentéskor a tárolt mise már a módosítottal egyezne.
+    const megnyitaskor: Mass | undefined = this.selectedMassId
+      ? ScriptUtil.clone(this.changes.get(this.selectedMassId) ?? this.masses.get(this.selectedMassId))
+      : undefined;
+
     const dialogRef = this.dialog.open(AddFullEventDialogComponent, {
       // #506: a választható (írható) templomok. Család módon kívül üres, tehát a
       // dialógus ugyanúgy néz ki, mint eddig.
@@ -1104,8 +1130,10 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
           // #352: ha a felhasználó csak rányomott egy meglévő mise módosítására és semmit nem
           // változtatott, ne tegyük változási javaslattá - nem küldünk fantom javaslatot, és
           // nem futtatjuk feleslegesen az exclusion oldalhatásokat sem.
-          if (this.selectedMassId) {
-            const original = this.changes.get(this.selectedMassId) ?? this.masses.get(this.selectedMassId);
+          // Csak tárolt misénél (pozitív azonosító): a még el nem küldött új misénél a hiányzó
+          // kulcs kiürített mezőt jelent, nem változatlant, így a törlés elveszne.
+          if (this.selectedMassId && this.selectedMassId > 0) {
+            const original = megnyitaskor;
             if (original && SuggestionUtil.isMassUnchanged(original, mass)) {
               return;
             }
@@ -1300,9 +1328,7 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
 
       this.loadEventsIntoCalendar().then(events => {
         this.calEvents = events;
-        this.calendarComponent.getApi().removeAllEvents();
-        this.calendarComponent.getApi().removeAllEventSources();
-        this.calendarComponent.getApi().addEventSource(events);
+        this.showEvents(events);
         this.spinnerService.hide();
 
         // update loading flags
@@ -1326,6 +1352,51 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     }
   }
 
+  /** A már lekért időpontok és az a tartomány, amelyre szólnak (az `until` napja nincs benne). */
+  private serverStarts?: ServerStarts;
+  private serverStartsPending = false;
+
+  private showEvents(events: CalendarEvent[], useServer = this.serverDates): void {
+    const api = this.calendarComponent.getApi();
+    api.removeAllEvents();
+    api.removeAllEventSources();
+
+    // Családi nézetben több templom miséi vannak együtt, a végpont egy templomé.
+    if (!useServer || this.hasUnsavedChanges || this.family.length > 0) {
+      api.addEventSource(events);
+      return;
+    }
+
+    const masses = events.filter(event => ScriptUtil.isNotNull(event.extendedProps.massId));
+    api.addEventSource(events.filter(event => ScriptUtil.isNull(event.extendedProps.massId)));
+    api.addEventSource((view: {startStr: string, endStr: string}, success: (events: EventInput[]) => void) => {
+      const show = () => success(MassUtil.createEventsFromStarts(masses, this.serverStarts!.starts));
+      const start = view.startStr.slice(0, 10);
+      const end = view.endStr.slice(0, 10);
+      if (this.serverStarts && this.serverStarts.from <= start && end <= this.serverStarts.until) {
+        show();
+        return;
+      }
+
+      // Kicsit többet kérünk, hogy ne minden lapozás járjon kéréssel.
+      const from = DateTime.fromISO(start).minus({weeks: 1}).toISODate()!;
+      const until = DateTime.fromISO(end).plus({weeks: 4}).toISODate()!;
+      this.serverStartsPending = true;
+      this.eventService.getOccurrences(this.currentChurch.id, from, until).subscribe({
+        next: starts => {
+          this.serverStartsPending = false;
+          this.serverStarts = {from, until, starts};
+          show();
+          api.render(); // az üres hét felirata magától nem frissül
+        },
+        error: () => {
+          this.serverStartsPending = false;
+          this.showEvents(this.calEvents, false);
+        }
+      });
+    });
+  }
+
   // Ensure FullCalendar shows current calEvents and rebuild editable list when visible
   // IMPROVED: Now regenerates events from current masses/changes/deletedMasses to guarantee consistency
   private refreshCalendarAndMassList(): void {
@@ -1334,11 +1405,9 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     this.calEvents = freshEvents; // Update with freshly generated events
 
     // Update the calendar with the fresh events
-    if (this.calendarComponent && this.calendarComponent.getApi) {
+    if (this.calendarComponent) {
       try {
-        this.calendarComponent.getApi().removeAllEvents();
-        this.calendarComponent.getApi().removeAllEventSources();
-        this.calendarComponent.getApi().addEventSource(freshEvents);
+        this.showEvents(freshEvents);
       } catch (e) {
         // calendar not initialized yet or api error - ignore
       }
@@ -2773,7 +2842,7 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
 
   private renderNoEventsContent(): { html: string } | string {
     // Priority: if still loading show "betöltés folyamatban".
-    if (this.loadingEvents && !this.loadedEvents) {
+    if ((this.loadingEvents && !this.loadedEvents) || this.serverStartsPending) {
       return { html: `<div class="fc-no-events">Betöltés folyamatban...</div>` };
     }
 

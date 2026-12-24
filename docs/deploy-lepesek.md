@@ -72,6 +72,27 @@ SELECT COUNT(*) FROM information_schema.TABLES
 -- 1 -> még kell
 ```
 
+### `1000-egyszeri-alkalom-idoszak.sql`
+
+Az egyszeri alkalomról leveszi a régi időszakot és kizárásokat (#1000). Az ismétlődőből
+egyszerire átírt mise megtartotta őket, és az időszak-példányok első napjára került, a
+saját napján nem jelent meg. A dátumhoz nem nyúl. A kódtól független, a deploy előtt is
+futtatható; újrafuttatható. Az `updated_at` a mai budapesti nap lesz, így a következő
+`updateMasses` teljes újraindexelést indít.
+
+Előbb kilistázza, amit átír. Ahol az `idoszak_elejen` 1, ott a mise napja egy
+időszak-példány első napja: azt a régi szerkesztő újramentése odatolhatta, az eredeti
+napot kézzel kell megnézni.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE (period_id IS NOT NULL OR experiod IS NOT NULL OR manual_experiod IS NOT NULL)
+   AND (rrule IS NULL OR JSON_TYPE(rrule) NOT IN ('OBJECT', 'ARRAY') OR JSON_LENGTH(rrule) = 0
+        OR (JSON_VALUE(rrule, '$.freq') = 'daily' AND JSON_VALUE(rrule, '$.count') = 1));
+-- >0 -> még kell
+```
+
 ### `431-alkalom-sajat-helyszin.sql`
 
 Három oszlop a `cal_masses`-re: az alkalom saját helyszíne, ha nem a templomban van
@@ -146,6 +167,20 @@ SELECT COUNT(*) FROM cal_suggestions s
 megnyitott szerkesztőlap a régi listát küldheti vissza, mentéskor vagy javaslatként. Ha a
 „Kell-e még?” bármelyik száma >0, futtasd újra a `957-53-het.sql`-t, utána az
 `updateMasses()`-t és az `\Api\Sqlite::cron()`-t, mint fent.
+
+### `959-naptar-import-hiba.sql`
+
+Két oszlop az `external_calendars`-ra: a naptár legutóbbi importhibája és ideje (#959). Csak
+hozzáad. **A kóddal együtt, vagy előtte kell lefutnia**: enélkül minden naptár mentése
+`Unknown column` hibával elhasal, a cron piros marad, a /health pedig a naptár-lista helyén
+ezt a hibát írja ki.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='external_calendars' AND COLUMN_NAME='last_error';
+-- 0 -> még kell
+```
 
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
@@ -222,6 +257,46 @@ SELECT COUNT(*) FROM cal_masses
     OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
 -- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
 -- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
+```
+
+### `979-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
+
+A 2026. januári átállásból maradt három szabály-alakot javítja a `cal_masses`-ban, amit a
+weboldal naptára és az iCal/sqlite-ot olvasó kliensek másképp bontanak ki, mint a
+keresés és az API (éves szabály hét-nappal, időszak nélküli éves szabály záródátummal,
+több hét-nap a hónap n. napján). Nélküle az újévi misék egy része jan. 1-jén hiányzik a
+templom naptárából. A részletek a fájl fejlécében.
+
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/979-ismetlodesi-szabalyok.sql
+```
+
+Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API ugyanazokat a
+napokat adja. Szándékosan változik az iCal és az sqlite v5 szabálya, a horariosdemisa-export
+(`service_times`) pedig az éves szabályú misénél a dátum napját írja ki, nem a régi
+hét-napot. A „hónap n. napja" szabályokat naponként külön misére bontja, ezek új
+azonosítót kapnak. A módosított sorok `updated_at`-ja miatt a misék indexét a következő
+cron-futás teljesen újraépíti, ehhez nincs teendő.
+
+A kimenet elején lista áll azokról az éves misékről, amelyeken a hét-nap nem a dátum
+napja. Az átállás ezeket jan. 1-jére tette, a valódi dátumuk a régi `misek` mentéséből
+vagy a templomtól tudható. A futtatás után a hét-nap sem marad meg: a listát mentsd el,
+és a misét kézzel javítsd.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE external_calendar_id IS NULL
+   AND ((LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'yearly'
+         AND (JSON_CONTAINS_PATH(rrule, 'one', '$.byweekday')
+              OR (period_id IS NULL AND JSON_CONTAINS_PATH(rrule, 'one', '$.until')
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonth')) = 'ARRAY'
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonthday')) = 'ARRAY')))
+     OR (LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'monthly'
+         AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bysetpos')) IN ('INTEGER', 'DOUBLE', 'STRING')
+         AND JSON_LENGTH(JSON_EXTRACT(rrule, '$.byweekday')) > 1));
+-- >0 -> kell futtatni
 ```
 
 ---

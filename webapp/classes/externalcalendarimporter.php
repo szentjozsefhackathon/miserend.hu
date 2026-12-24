@@ -11,6 +11,12 @@ class ExternalCalendarImporter {
     public const IMPORT_MARKER = 'External calendar import';
     private const CRON_CLASS = '\\ExternalCalendarImporter';
 
+    /** #959: ennyi cron-periódus után elavult egy naptár — ugyanaz a türelem, mint a Cron::stuckReason()-ban. */
+    private const STALE_AFTER_PERIODS = 3;
+
+    /** #959: a tárolt hibaüzenet felső korlátja (karakter). */
+    private const LAST_ERROR_MAX = 1000;
+
     /**
      * Main cron entry point: Import all active external calendars
      * This is called daily from the cron system
@@ -31,27 +37,173 @@ class ExternalCalendarImporter {
 
         foreach ($calendars as $calendar) {
             try {
-                echo "▶ Importing: Church #{$calendar->church_id} - {$calendar->name}...<br>\n";
+                // A név a feed X-WR-CALNAME-jéből jöhet: a böngészőben nyitott cron-kimenetbe csak escape-elve.
+                echo "▶ Importing: Church #{$calendar->church_id} - " . htmlspecialchars((string) $calendar->name) . "...<br>\n";
                 $import($calendar);
 
+                // #959: a sikeres import törli az előző hibát, így a kitöltött `last_error`
+                // mindig a LEGUTÓBBI próbálkozásról szól.
                 $calendar->last_import_at = \Carbon\Carbon::now();
+                $calendar->last_error = null;
+                $calendar->last_error_at = null;
                 $calendar->save();
                 echo "✓ Import successful: Church #{$calendar->church_id}<br>\n";
             } catch (\Throwable $e) {
-                $message = "Church #{$calendar->church_id}: " . $e->getMessage();
-                $failures[] = $message;
-                echo "✗ Import failed for {$message}<br>\n";
-                if (class_exists('Log')) {
-                    \Log::error('ExternalCalendarImporter: ' . $message);
-                } else {
-                    error_log('ExternalCalendarImporter: ' . $message);
-                }
+                $failures[] = self::recordFailure($calendar, $e);
             }
         }
 
-        if ($failures !== []) {
-            throw new \RuntimeException('External calendar import failed: ' . implode('; ', $failures));
+        if ($failures === []) {
+            return;
         }
+
+        /*
+         * #959: a futás csak akkor bukik el, ha MINDEN naptár elhasalt.
+         *
+         * Eddig egyetlen hibás feed is kivételt dobott: élesben egy rossz naptár hónapokig
+         * pirosan tartotta a cront, és ez elfedte, hogy a többi rendben frissül. Ha viszont
+         * mind elhasal, az már nem a feedek baja, hanem rendszerszintű (hálózat, DNS) — azt
+         * továbbra is a cron jelzi. Az egyes naptárak hibáját a /health listázza.
+         */
+        if (count($failures) === $calendars->count()) {
+            throw new \RuntimeException(sprintf(
+                'Mind a(z) %d aktív külső naptár importja elhasalt, ez rendszerszintű hibára utal (hálózat, DNS?). Az első: %s',
+                count($failures),
+                $failures[0]
+            ));
+        }
+
+        echo '⚠ ' . count($failures) . ' / ' . $calendars->count()
+            . " naptár importja elhasalt, a többi frissült. A hibásakat a /health listázza.<br>\n";
+    }
+
+    /**
+     * #959: egy naptár importhibájának nyoma — napló és adatbázis.
+     *
+     * A PHP hibanaplóba `[miserend]` előtaggal megy (docs/logok.md), az URL-ből csak a
+     * hoszt. A hosztról ütemezett, CLI-s futásnál ez a futtató folyamat hibakimenete, nem a
+     * `docker logs`. A tartós nyom az adatbázisban van: a hiba szövege és ideje, ebből
+     * listázza a /health a hibás naptárakat.
+     *
+     * A naptár URL-jét itt, a közös kijáratnál cseréljük hosztra, nem csak ott, ahol az
+     * üzenet készül: a Google privát iCal-címe titkos tokent hordoz, ez a szöveg pedig a
+     * naplóba, a cron kimenetébe és a /health-re is kimegy.
+     *
+     * Célzott UPDATE, nem `$calendar->save()`: a modellen ottmaradhat egy félbemaradt
+     * módosítás (pl. egy név, amelynek a mentése épp elhasalt), azt nem írhatjuk vissza
+     * a hibával együtt. A rögzítés hibája pedig nem állíthatja meg a többi naptárat.
+     *
+     * @return string egysoros leírás: naptár, templom, hoszt, hiba
+     */
+    private static function recordFailure(\Eloquent\ExternalCalendar $calendar, \Throwable $e): string {
+        $url = (string) $calendar->url;
+        $host = self::urlHost($url);
+        $uzenet = $url !== '' ? str_replace($url, $host, $e->getMessage()) : $e->getMessage();
+        $leiras = sprintf('naptár #%d (templom #%d, %s): %s', $calendar->id, $calendar->church_id, $host, $uzenet);
+
+        echo '✗ Import failed: ' . htmlspecialchars($leiras) . "<br>\n";
+        error_log('[miserend] Naptár-import hiba, ' . $leiras . ' (' . get_class($e) . ')');
+
+        try {
+            \Eloquent\ExternalCalendar::whereKey($calendar->id)->update([
+                'last_error' => mb_substr($uzenet, 0, self::LAST_ERROR_MAX),
+                'last_error_at' => \Carbon\Carbon::now(),
+            ]);
+        } catch (\Throwable $mentes) {
+            error_log('[miserend] Naptár-import: a(z) #' . $calendar->id . ' naptár hibája nem menthető: ' . $mentes->getMessage());
+        }
+
+        return $leiras;
+    }
+
+    private static function urlHost(string $url): string {
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) && $host !== '' ? strtolower($host) : 'ismeretlen hoszt';
+    }
+
+    /**
+     * #959: a /health „Külső naptárak importja" blokkja.
+     *
+     * A hiba SOHA ne vigye le a /health-et (pl. ha a migráció még nem futott le): ilyenkor
+     * az okát adjuk vissza, nem kivételt.
+     *
+     * @return array{available:bool,reason?:string,calendars?:array}
+     */
+    public static function healthReport(): array {
+        try {
+            return ['available' => true, 'calendars' => self::problemCalendars()];
+        } catch (\Throwable $e) {
+            return ['available' => false, 'reason' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * #959: a hibás vagy elavult aktív naptárak.
+     *
+     * Hibás: a legutóbbi próbálkozás elhasalt (`last_error` ki van töltve). Elavult: a
+     * cron gyakoriságának háromszorosánál régebben volt sikeres importja — napi cronnál
+     * 3 nap. Egy kimaradt futás még nem baj, három már igen. A soha nem importált naptárt
+     * a felvétele óta mérjük, különben minden új naptár azonnal riasztana. Az elavult
+     * lista azt is elkapja, amiről hiba sem maradt: pl. ha a futás időtúllépéssel halt el.
+     *
+     * Csak az aktív naptárak számítanak: a cron is csak azokat importálja.
+     *
+     * @param  string|null $frequency strtotime-kompatibilis gyakoriság; null = a cron sorából
+     * @param  int|null    $now       időbélyeg (teszthez); null = most
+     * @return array<int,array<string,mixed>> elöl a hibásak, utánuk a legrégebben frissültek
+     */
+    public static function problemCalendars(?string $frequency = null, ?int $now = null): array {
+        $now = $now ?? time();
+        $periodus = strtotime('+' . ($frequency ?? self::cronFrequency()), $now);
+        $periodusMp = ($periodus !== false && $periodus > $now) ? $periodus - $now : 86400;
+        $hatar = $now - self::STALE_AFTER_PERIODS * $periodusMp;
+
+        $sorok = \Illuminate\Database\Capsule\Manager::table('external_calendars AS c')
+            ->leftJoin('templomok AS t', 't.id', '=', 'c.church_id')
+            ->where('c.active', 1)
+            ->orderByRaw('c.last_error IS NULL')
+            ->orderByRaw('c.last_import_at IS NOT NULL')
+            ->orderBy('c.last_import_at')
+            ->orderBy('c.id')
+            ->get(['c.id', 'c.church_id', 't.nev AS church_name', 'c.name', 'c.last_import_at',
+                   'c.last_error', 'c.last_error_at', 'c.created_at']);
+
+        $lista = [];
+        foreach ($sorok as $sor) {
+            $elavult = self::staleReason($sor->last_import_at, $sor->created_at, $hatar, $now);
+            if ($sor->last_error === null && $elavult === null) {
+                continue;
+            }
+            $lista[] = (array) $sor + ['stale_reason' => $elavult];
+        }
+
+        return $lista;
+    }
+
+    private static function staleReason(?string $lastImportAt, ?string $createdAt, int $hatar, int $now): ?string {
+        if ($lastImportAt === null || trim($lastImportAt) === '' || str_starts_with($lastImportAt, '0000-00-00')) {
+            $felveve = strtotime((string) $createdAt);
+            if ($felveve === false || $felveve >= $hatar) {
+                return null;
+            }
+            return 'soha nem volt sikeres importja (' . (int) floor(($now - $felveve) / 86400) . ' napja van felvéve)';
+        }
+
+        $utolso = strtotime($lastImportAt);
+        if ($utolso === false || $utolso >= $hatar) {
+            return null;
+        }
+        return (int) floor(($now - $utolso) / 86400) . ' napja nincs sikeres importja';
+    }
+
+    /** A naptár-import cronjának gyakorisága az adatbázisból — élesben kézzel hangolt is lehet. */
+    private static function cronFrequency(): string {
+        $frequency = \Eloquent\Cron::whereIn('class', [self::CRON_CLASS, self::class])
+            ->where('function', 'importAllExternalCalendars')
+            ->value('frequency');
+
+        return trim((string) $frequency) !== '' ? (string) $frequency : '1 day';
     }
 
     /*
@@ -82,24 +234,12 @@ class ExternalCalendarImporter {
         $icsContent = self::downloadIcsFromUrl($url);
         
         if (empty($icsContent)) {
-            throw new \Exception("Failed to download iCalendar from URL: " . substr($url, 0, 50) . "...");
+            // #959: az URL eleje is hordozhat tokent; a hoszt elég.
+            throw new \Exception("Failed to download iCalendar from " . self::urlHost((string) $url));
         }
         
-        /*
-         * #157: a naptár NEVE magából a feedből.
-         *
-         * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
-         * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
-         * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
-         * kézzel adottat nem írjuk felül.
-         */
         if ($calendar !== null) {
-            $feedNev = self::calendarNameFromIcs($icsContent);
-            if ($feedNev !== null && preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
-                $calendar->name = $feedNev;
-                $calendar->save();
-                echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
-            }
+            self::applyFeedName($calendar, $icsContent);
         }
 
         // 2-3. Parse the complete feed, then replace only earlier imported masses atomically.
@@ -123,6 +263,53 @@ class ExternalCalendarImporter {
         );
 
         echo "  Elasticsearch index updated<br>\n";
+    }
+
+    /**
+     * #157: a naptár NEVE magából a feedből.
+     *
+     * Több naptárnál a szerkesztőnek el kell tudnia igazodni köztük, viszont
+     * nevet kitalálni fölösleges munka — a Google minden exportba beleírja az
+     * `X-WR-CALNAME`-et. Csak az ideiglenes („Naptár 1") nevet cseréljük le, a
+     * kézzel adottat nem írjuk felül.
+     *
+     * #959: ha a feed neve már a templom egy másik naptáráé (akár kikapcsolté, pl. egy
+     * URL-csere után), marad az ideiglenes név. Különben a mentés az egyedi kulcson minden
+     * futáskor elhasalna, és a naptár soha többé nem importálna.
+     *
+     * @return string|null az új név, vagy null, ha nem neveztük át
+     */
+    public static function applyFeedName(\Eloquent\ExternalCalendar $calendar, string $icsContent): ?string {
+        $feedNev = self::calendarNameFromIcs($icsContent);
+        if ($feedNev === null || !preg_match('/^(Naptár \d+|Google Calendar)$/u', (string) $calendar->name)) {
+            return null;
+        }
+
+        if (self::isCalendarNameTaken((int) $calendar->church_id, $feedNev, (int) $calendar->id)) {
+            echo "  A feed neve („" . htmlspecialchars($feedNev) . "”) a templom másik naptáráé, marad: "
+                . htmlspecialchars((string) $calendar->name) . "<br>\n";
+            return null;
+        }
+
+        $calendar->name = $feedNev;
+        $calendar->save();
+        echo "  Naptár neve a feedből: " . htmlspecialchars($feedNev) . "<br>\n";
+
+        return $feedNev;
+    }
+
+    /**
+     * #959: foglalt-e a név a templom naptárai közt — a kikapcsoltakat is beleértve.
+     *
+     * A `unique_church_external` kulcs a (church_id, name) párra szól, az `active`-ot nem
+     * nézi. Az összevetés az oszlop kollációjával megy (kis- és nagybetűre, ékezetre nem
+     * érzékeny), tehát pontosan azt találja foglaltnak, amit a kulcs visszautasítana.
+     */
+    private static function isCalendarNameTaken(int $churchId, string $name, ?int $exceptId = null): bool {
+        return \Eloquent\ExternalCalendar::where('church_id', $churchId)
+            ->where('name', $name)
+            ->when($exceptId !== null, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->exists();
     }
 
     /**
@@ -284,11 +471,19 @@ class ExternalCalendarImporter {
 
     /**
      * Download ICS content from URL using ExternalApi
+     *
+     * @param array|null $resolvedIps teszthez: a feloldott IP-k, hálózat nélkül
      */
-    private static function downloadIcsFromUrl($url) {
+    private static function downloadIcsFromUrl($url, ?array $resolvedIps = null) {
         try {
             $host = parse_url($url, PHP_URL_HOST);
-            $ips = self::resolveHostIps((string)$host);
+            $ips = $resolvedIps ?? self::resolveHostIps((string)$host);
+            // #959: a DNS-hiba nem URL-szabálysértés. A /health a valódi okot mutassa, ne
+            // az URL-ben keresse a hibát a karbantartó. A gethostbynamel() csak IPv4-et ad,
+            // ezért a csak AAAA-rekordos hoszt is ide fut.
+            if ((string)$host !== '' && $ips === []) {
+                throw new \Exception('a(z) ' . $host . ' nem oldható fel IPv4-címre (DNS)');
+            }
             if (!self::isAllowedCalendarUrl($url, $ips)) {
                 throw new \Exception('Only public HTTPS iCalendar URLs are allowed.');
             }
@@ -309,7 +504,9 @@ class ExternalCalendarImporter {
             curl_close($ch);
             
             if ($httpCode !== 200 || empty($content)) {
-                throw new \Exception("HTTP $httpCode: Failed to download from $url" . ($curlError ? " ($curlError)" : ''));
+                // #959: a teljes URL helyett csak a hoszt. Az üzenet a naplóba és a /health-re
+                // is kikerül, a Google privát iCal-címe pedig titkos tokent hordoz.
+                throw new \Exception("HTTP $httpCode: Failed to download from $host" . ($curlError ? " ($curlError)" : ''));
             }
             
             return $content;
@@ -406,6 +603,10 @@ class ExternalCalendarImporter {
      * A meglévőét nem írjuk felül (az importból már lehet valódi neve), újnál pedig
      * ideiglenes sorszámot adunk — az első sikeres import cseréli le a feed
      * `X-WR-CALNAME` értékére.
+     *
+     * #959: az első SZABAD sorszámot. Ha egy sosem importált (pl. rossz) URL-t cserél a
+     * szerkesztő, a régi sor kikapcsolva is megtartja a „Naptár 1" nevet; az új sor
+     * ugyanezzel a névvel az egyedi kulcson elhasalt, és vele a templom mentése is.
      */
     private static function calendarNameFor(int $churchId, string $url, int $index): string {
         $meglevo = \Eloquent\ExternalCalendar::where('church_id', $churchId)->where('url', $url)->first();
@@ -413,7 +614,12 @@ class ExternalCalendarImporter {
             return $meglevo->name;
         }
 
-        return 'Naptár ' . ($index + 1);
+        $sorszam = $index + 1;
+        while (self::isCalendarNameTaken($churchId, 'Naptár ' . $sorszam, $meglevo?->id)) {
+            $sorszam++;
+        }
+
+        return 'Naptár ' . $sorszam;
     }
 
     /**

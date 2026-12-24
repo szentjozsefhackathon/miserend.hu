@@ -240,9 +240,7 @@ class Church extends \Html\Html {
         // A miserend a HTML-ben is benne van, hogy ne kelljen megvárni a naptárat.
         // A plébánia közös lapján a naptár a fíliák miséit is mutatja: ott az egy templom
         // listája félrevezetne, ezért a naptár a régi módon tölt be.
-        // #974: a páros és páratlan heteket a naptár és a szerver ma másképp számolja, ezért
-        // ilyen misénél sincs lista: az oldal nem mondhat ellent a saját naptárának.
-        if ($church->miseaktiv == 1 && !self::isFamilyPage() && !self::hasOddEvenWeekMass($church)) {
+        if ($church->miseaktiv == 1 && !self::isFamilyPage()) {
             try {
                 $this->miserendLista = \WeekSchedule::churchPageList($church, Carbon::now()->startOfDay());
             } catch (\Throwable $e) {
@@ -258,12 +256,6 @@ class Church extends \Html\Html {
     private static function isFamilyPage(): bool {
         return \Request::get('csalad') === '1'
             || preg_match('#(^|/)' . self::CSALAD_UTVONAL . '/[0-9]+#i', (string) \Request::get('q')) === 1;
-    }
-
-    /** Van-e csak páros vagy csak páratlan heti miséje? */
-    private static function hasOddEvenWeekMass(\Eloquent\Church $church): bool {
-        return \Eloquent\CalMass::where('church_id', $church->id)->get()
-            ->contains(static fn($mise) => !empty($mise->rrule['byweekno']));
     }
 
     /** Az alkalom helye: a saját helyszíne, ha van (#431), egyébként a templom. */
