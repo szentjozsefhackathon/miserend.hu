@@ -320,7 +320,7 @@ final class ChurchWeekScheduleTest extends TestCase {
     }
 
     /** A naptár is a szerver időpontjait mutatja, ezért a páratlan heti mise a listában is lehet. */
-    public function testParosVagyParatlanHetiMisenelIsVanLista(): void {
+    public function testParosVagyParatlanHetiMisenelIsVanListaEsDoboz(): void {
         $GLOBALS['_tidsToWorkWith'] = [];
         $mise = \Eloquent\CalMass::where('church_id', self::SZEGED)->get()
             ->first(static fn($m) => ($m->rrule['freq'] ?? '') === 'weekly');
@@ -329,9 +329,8 @@ final class ChurchWeekScheduleTest extends TestCase {
 
         $oldal = new \Html\Church\Church([self::SZEGED]);
 
-        self::assertNull($oldal->miserendLista);
-        self::assertNull($oldal->miserendDoboz);
-        self::assertArrayNotHasKey('event', json_decode($oldal->jsonLd, true, 512, JSON_THROW_ON_ERROR));
+        self::assertNotNull($oldal->miserendLista);
+        self::assertNotNull($oldal->miserendDoboz);
     }
 
     /** Javítani a naptárban lehet, ott nincs mellette másik miserend. */

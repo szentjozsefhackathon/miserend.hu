@@ -242,10 +242,9 @@ class Church extends \Html\Html {
         // A miserend a HTML-ben is benne van (lista), és a két év adatából a böngésző építi
         // fel a lapozható dobozt. A plébánia közös lapján a fíliák miséi is látszanak: ott az
         // egy templom listája félrevezetne, ezért a naptár marad.
-        // Van olyan miserend is, amit a szerver ma nem tud jól kibontani, ott szintén (ScheduleBox::canShow()).
         // Javítani a szerkeszthető naptárban lehet: a doboz „Javítás” gombja oda visz (?javitas=1).
         $this->javitas = \Request::get('javitas') === '1';
-        if ($church->miseaktiv == 1 && !$this->javitas && !self::isFamilyPage() && \ScheduleBox::canShow($church)) {
+        if ($church->miseaktiv == 1 && !$this->javitas && !self::isFamilyPage()) {
             try {
                 $ma = Carbon::now()->startOfDay();
                 $naptar = \ScheduleBox::calendar($church, $ma);

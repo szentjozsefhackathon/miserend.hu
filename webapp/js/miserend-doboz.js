@@ -245,7 +245,7 @@
             const b = document.createElement('div');
             b.className = 'ml-buborek';
             b.setAttribute('aria-hidden', 'true'); // a felolvasó a levágott szöveget is egészben mondja
-            b.textContent = t.textContent;
+            b.textContent = t.textContent.length > 600 ? t.textContent.slice(0, 600) + '…' : t.textContent; // az egész a nap részleteinél van
             this.gyoker.appendChild(b);
             // A részlet alatt áll, vele egy vonalban, hogy az alkalom neve látsszon; ha ott már vége a képernyőnek, fölötte.
             const lap = this.gyoker.getBoundingClientRect(), s = sor.getBoundingClientRect(), hely = lap.right - s.left + 12;

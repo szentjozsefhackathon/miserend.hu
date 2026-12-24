@@ -1391,22 +1391,6 @@ class CalMass extends CalModel
     }
 
     /**
-     * Importált naptár ismétlődő sora: nincs időszaka, és nem egyszeri vagy évfordulós alkalom.
-     * A `generateMassPeriodInstancesForYears()` ezeket a `$massesFromImport` ágon bontja ki.
-     */
-    public function isImportedSeries(): bool
-    {
-        $r = (array) $this->rrule;
-        $freq = $r['freq'] ?? '';
-        if ($this->period_id || $freq === '') {
-            return false;
-        }
-        $egyszeri = $freq === 'daily' && (int) ($r['count'] ?? 0) === 1;
-        $evfordulo = $freq === 'yearly' && is_array($r['bymonth'] ?? null) && is_array($r['bymonthday'] ?? null);
-        return !$egyszeri && !$evfordulo;
-    }
-
-    /**
      * A mise hossza percben.
      *
      * A `duration` JSON: `{"days": d, "hours": h, "minutes": m}`, bármelyik mezője

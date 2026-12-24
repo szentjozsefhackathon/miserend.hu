@@ -120,7 +120,8 @@
 .miserend-doboz .ml-lapsor > div > strong { display: block; color: var(--tinta); font-size: 15px; line-height: 26px; overflow-wrap: anywhere; }
 .miserend-doboz .ml-lapsor .ml-sor { align-items: flex-start; padding: 1px 0; }
 .miserend-doboz .ml-lapsor .ml-jel { margin-left: -2px; }
-.miserend-doboz .ml-lapsor .ml-szoveg { white-space: normal; overflow-wrap: anywhere; }
+/* Az importált megjegyzés akár az aznapi olvasmányok teljes szövege: tíz és fél sor után görgethető. */
+.miserend-doboz .ml-lapsor .ml-szoveg { max-height: 210px; overflow-y: auto; white-space: normal; overflow-wrap: anywhere; }
 .miserend-doboz .ml-lapalj { padding: 10px 14px; border-top: 1px solid #ddd; border-radius: 0 0 5px 5px; background: #f5f5f5; }
 .miserend-doboz .ml-lapalj .ik { color: var(--lila); }
 

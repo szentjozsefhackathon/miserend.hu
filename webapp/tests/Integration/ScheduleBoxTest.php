@@ -141,7 +141,11 @@ final class ScheduleBoxTest extends TestCase {
             'egymás utáni napok' => ['Advent', ['freq' => 'weekly', 'byweekday' => ['FR', 'MO', 'TU', 'TH', 'WE']], 'Advent, hétfőtől péntekig minden nap'],
             'két nap' => ['Nyár', ['freq' => 'weekly', 'byweekday' => ['TU', 'FR']], 'Nyár, minden kedden és pénteken'],
             'három külön nap' => ['Nyár', ['freq' => 'weekly', 'byweekday' => ['MO', 'WE', 'FR']], 'Nyár, minden hétfőn, szerdán és pénteken'],
-            'kéthetente' => ['Nyár', ['freq' => 'weekly', 'byweekday' => ['SU'], 'interval' => 2], ''],
+            'kéthetente' => [null, ['freq' => 'weekly', 'byweekday' => ['SU'], 'interval' => 2], 'Kéthetente vasárnap'],
+            'háromhetente' => [null, ['freq' => 'weekly', 'byweekday' => ['SU'], 'interval' => 3], ''],
+            'páratlan heteken' => ['Egész évben', ['freq' => 'weekly', 'byweekday' => ['SU'], 'byweekno' => range(1, 53, 2)], 'Egész évben, páratlan heteken vasárnap'],
+            'páros heteken' => ['Nyár', ['freq' => 'weekly', 'byweekday' => ['TU', 'FR'], 'byweekno' => range(2, 52, 2)], 'Nyár, páros heteken kedden és pénteken'],
+            'néhány héten' => ['Nyár', ['freq' => 'weekly', 'byweekday' => ['SU'], 'byweekno' => [27, 28]], ''],
             'negyedévente' => ['Egész évben', ['freq' => 'monthly', 'byweekday' => ['SU'], 'bysetpos' => 1, 'interval' => 3], ''],
             'első péntek' => ['Egész évben', ['freq' => 'monthly', 'byweekday' => ['FR'], 'bysetpos' => 1], 'Egész évben, minden hónap első péntekén'],
             'utolsó szombat' => ['Egész évben', ['freq' => 'monthly', 'byweekday' => ['SA'], 'bysetpos' => -1], 'Egész évben, minden hónap utolsó szombatján'],
@@ -167,31 +171,20 @@ final class ScheduleBoxTest extends TestCase {
         self::assertSame($vart, \ScheduleBox::recurrence($mise));
     }
 
-    public static function kibonthatosag(): array {
-        return [
-            'egyszeri' => [['freq' => 'daily', 'count' => 1], null, true],
-            'évforduló időszak nélkül' => [['freq' => 'yearly', 'bymonth' => [8], 'bymonthday' => [20]], null, true],
-            'heti, időszakkal' => [['freq' => 'weekly', 'byweekday' => ['SU']], 'Egész évben', true],
-            '#974: csak a páros heteken' => [['freq' => 'weekly', 'byweekday' => ['SU'], 'byweekno' => [2, 4]], 'Egész évben', false],
-            'importált heti sorozat' => [['freq' => 'weekly', 'byweekday' => ['SU']], null, false],
-            'importált sorozat, kéthetente' => [['freq' => 'weekly', 'interval' => 2, 'byweekday' => ['SU']], null, false],
-            'importált napi sorozat' => [['freq' => 'daily', 'count' => 9], null, false],
-        ];
-    }
-
-    /** Amit a szerver ma nem tud jól kibontani, azt a doboz ne mutassa: ott a naptár marad. */
-    #[DataProvider('kibonthatosag')]
-    public function testCsakJolKibonthatoMiserendKapDobozt(array $szabaly, ?string $idoszak, bool $vart): void {
+    /** Az importált sorozatnak nincs időszaka: a jövő év is benne van, a lemondott nap nincs. */
+    public function testAzImportaltSorozatMindketEvbenBenneVan(): void {
         $this->egyszeriMise([]);
-        self::assertTrue(\ScheduleBox::canShow(\Eloquent\Church::find(1)));
-
+        DB::table('cal_masses')->where('church_id', 1)->delete();
         DB::table('cal_masses')->insert([
             'church_id' => 1, 'title' => 'Szentmise', 'types' => '[]', 'rite' => 'ROMAN_CATHOLIC', 'lang' => 'hu', 'comment' => '',
-            'period_id' => $idoszak ? \Eloquent\CalPeriod::where('name', $idoszak)->firstOrFail()->id : null,
-            'start_date' => '2026-01-04T10:00:00',
-            'rrule' => json_encode($szabaly + ['dtstart' => '2026-01-04T10:00:00']),
+            'start_date' => '2026-01-04T10:00:00', 'exdate' => json_encode(['2026-01-18']),
+            'rrule' => json_encode(['freq' => 'weekly', 'interval' => 2, 'byweekday' => ['SU'], 'dtstart' => '2026-01-04T10:00:00']),
         ]);
-        self::assertSame($vart, \ScheduleBox::canShow(\Eloquent\Church::find(1)));
+
+        $napok = array_keys(\ScheduleBox::calendar(\Eloquent\Church::find(1), Carbon::parse('2026-12-24')));
+        self::assertSame(['2026-01-04', '2026-02-01'], array_slice($napok, 0, 2));
+        self::assertSame('2027-12-19', end($napok));
+        self::assertCount(51, $napok);
     }
 
     /** A jövő év fájlja sokáig nincs meg a forrásnál: ezt nem kérdezhetjük meg minden megnyitáskor. */

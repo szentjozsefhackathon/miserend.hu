@@ -38,19 +38,6 @@ class ScheduleBox {
         'SU' => 'húsvétvasárnap', 'MO' => 'húsvéthétfőn',
     ];
 
-    /**
-     * Megmutathatja-e a doboz ennek a templomnak a miserendjét?
-     *
-     * Két fajta misét a szerver ma másképp bont ki, mint a naptár, ezért ott a naptár marad:
-     * - #974: a páros és páratlan heti szabályokat a kettő ellentétes hétre teszi;
-     * - az importált naptárak ismétlődő sorainál (nincs időszakuk) a kibontás csak az első évet
-     *   adja, és a lemondott napokat is kiírja.
-     */
-    public static function canShow(\Eloquent\Church $church): bool {
-        return !\Eloquent\CalMass::where('church_id', $church->id)->get()
-            ->contains(static fn($mise) => !empty($mise->rrule['byweekno']) || $mise->isImportedSeries());
-    }
-
     /** Az idei év elejétől a jövő év végéig, ahogy a doboz lapozható. */
     public static function calendar(\Eloquent\Church $church, Carbon $ma): array {
         $elso = $ma->copy()->startOfYear();
@@ -149,12 +136,20 @@ class ScheduleBox {
             return $freq === '' || (int) ($r['count'] ?? 0) === 1 ? 'Egyszeri alkalom' : '';
         }
 
-        // Kéthetente, negyedévente: erre nincs mondatunk, a „minden vasárnap” pedig nem volna igaz.
-        if ((int) ($r['interval'] ?? 1) > 1) {
+        $napok = array_values(array_intersect(array_keys(self::NAP_RAGOK), (array) ($r['byweekday'] ?? [])));
+        // Ha nem minden héten van, a „minden vasárnap” nem volna igaz. Amire nincs mondatunk, ahhoz nem írunk semmit.
+        $lepes = (int) ($r['interval'] ?? 1);
+        $paratlan = array_unique(array_map(static fn($het) => $het % 2, (array) ($r['byweekno'] ?? [])));
+        $melyikHeten = match (true) {
+            $lepes === 1 && $paratlan === [] => '',
+            $freq !== 'weekly' || !$napok || $lepes > 2 || count($paratlan) > 1 || ($lepes === 2 && $paratlan) => null,
+            $lepes === 2 => 'kéthetente',
+            default => reset($paratlan) ? 'páratlan heteken' : 'páros heteken',
+        };
+        if ($melyikHeten === null) {
             return '';
         }
 
-        $napok = array_values(array_intersect(array_keys(self::NAP_RAGOK), (array) ($r['byweekday'] ?? [])));
         $honap = (int) (((array) ($r['bymonth'] ?? []))[0] ?? 0);
         $honapNapja = (int) (((array) ($r['bymonthday'] ?? []))[0] ?? 0);
         $idoszak = trim((string) ($mise->period->name ?? ''));
@@ -178,7 +173,8 @@ class ScheduleBox {
             $mikor = 'minden hónap ' . self::SORSZAMOK[(int) $r['bysetpos']] . ' '
                 . self::joined(array_map(static fn($n) => self::NAP_RAGOK[$n][3], $napok));
         } elseif ($freq === 'weekly' && $napok) {
-            $mikor = self::weekdays($napok);
+            $mikor = $melyikHeten === '' ? self::weekdays($napok)
+                : $melyikHeten . ' ' . self::joined(array_map(static fn($n) => self::NAP_RAGOK[$n][0], $napok));
         }
 
         $szoveg = implode(', ', array_filter([$idoszak, $mikor]));
