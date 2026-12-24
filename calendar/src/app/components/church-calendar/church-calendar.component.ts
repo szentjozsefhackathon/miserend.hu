@@ -814,7 +814,8 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     // Instead of opening the EventViewer, open the full editor for the existing liturgy
     let mass: Mass | undefined = undefined;
     if (this.changes.has(id)) {
-      mass = this.changes.get(id);
+      // #1026: a mentetlen módosítást is másolatként, különben a „Mégsem" után is átírva marad
+      mass = ScriptUtil.clone(this.changes.get(id)!);
     } else if (this.masses.has(id)) {
       // clone to avoid mutating original until saved
       mass = ScriptUtil.clone(this.masses.get(id)!);
@@ -911,11 +912,13 @@ export class ChurchCalendarComponent implements OnInit, AfterViewInit, OnChanges
     } else if(result === DialogResponse.EVENT_VIEWER_EDIT_ALL || result === DialogResponse.EVENT_VIEWER_EDIT_ONE) {
       const editOne: boolean = result === DialogResponse.EVENT_VIEWER_EDIT_ONE;
 
+      // #1026: a szerkesztő másolatot kap. A dialógus a hosszt és a kivett alkalmakat
+      // helyben írja; a tárolt mise így csak mentéskor változik, a „Mégsem" után nem.
       let mass: Mass | undefined;
       if (this.changes.has(this.selectedMassId)) {
-        mass = this.changes.get(this.selectedMassId);
+        mass = ScriptUtil.clone(this.changes.get(this.selectedMassId)!);
       } else if (this.masses.has(this.selectedMassId)) {
-        mass = this.masses.get(this.selectedMassId);
+        mass = ScriptUtil.clone(this.masses.get(this.selectedMassId)!);
       }
 
       if (mass) {
