@@ -473,6 +473,9 @@ class CalMass extends CalModel
                     // --- az adott miséhez való legeneráltperiódusok betöltése ---
                     $periods = $periodsBetween($mass->period_id, $globalStart->toDateString(), $globalEnd->toDateString());
                 }
+                // A darabszám a tárolt szabályé; a lenti ciklus darabonként igazítja.
+                $count = isset($rrule['count']) ? (int) $rrule['count'] : null;
+
                 foreach ($periods as $generatedPeriod) {
                     $start = Carbon::parse($generatedPeriod->start_date)->startOfDay()->setTimezone($timezone);
                     /*
@@ -489,6 +492,9 @@ class CalMass extends CalModel
                      * a májusi miserend június 1-jén is generálódott.
                      */
                     $end = Carbon::parse($generatedPeriod->end_date)->subDay()->endOfDay()->setTimezone($timezone);
+
+                    // Az időszak-példány valódi kezdete, az évhatáros vágás előtt.
+                    $periodStart = $start->copy();
 
                     /*
                     Ezt nem tudom pontosan mit akart itt cisnálni. De gondot okozott.*/
@@ -577,7 +583,33 @@ class CalMass extends CalModel
                     $effectiveDtStart = $alignedDtStart;
                     $rrule['dtstart'] = $effectiveDtStart->toIso8601String();
                     $rrule['until']   = $end->toIso8601String();
-                    
+
+                    /*
+                     * #981: a darabszámos szabály (`count`) az időszak-példány VALÓDI
+                     * kezdetétől számol, ahogy a naptár is: a `MassUtil.createCalendarEvent()`
+                     * a példány első napjára teszi a dtstart-ot, és az évhatáron nem vág.
+                     *
+                     * Itt az évhatáron átnyúló példány (Téli időszámítás: 10-25 – 03-28) két
+                     * darabban készül, és a jan. 1-jei darab elölről kezdte a számolást. Az
+                     * egyszeri (`count: 1`) mise így jan. 1-jén is megjelent a keresésben, az
+                     * API-ban, az sqlite-exportban, az iCal-ban és a nyomtatható miserendben,
+                     * a naptárban nem.
+                     *
+                     * A későbbi darab csak azt kapja, ami a korábbiakból megmaradt. Ha semmi,
+                     * ki sem kerül.
+                     */
+                    if ($count !== null) {
+                        $rrule['count'] = $count;
+                        if ($start->gt($periodStart)) {
+                            $megmaradt = self::countLeftAfter(
+                                $rrule, $periodStart->copy()->setTime($hh, $mm, $ss), $start, $mass->id
+                            );
+                            if ($megmaradt < 1) {
+                                continue;
+                            }
+                            $rrule['count'] = $megmaradt;
+                        }
+                    }
 
                     $massPeriods[] = [
                         'mass_id' => $mass->id,
@@ -1280,6 +1312,41 @@ class CalMass extends CalModel
         return (int) ($duration['days'] ?? 0) * 24 * 60
             + (int) ($duration['hours'] ?? 0) * 60
             + (int) ($duration['minutes'] ?? 0);
+    }
+
+    /**
+     * #981: a darabszámos szabályból mennyi jut az időszak-példány egy későbbi darabjára?
+     *
+     * A szabályt a példány első napjától a darab kezdete előttig bontom ki: a darab
+     * kezdetére eső (éjféli) alkalom már a darabé. A kivett napokat is beszámolom (az
+     * `exdate`-et elhagyom), mert az RFC 5545 szerint a kivett alkalom is fogy a
+     * COUNT-ból, és a `SimpleRRule` meg a naptár rrule.js-e is így számol.
+     *
+     * Amit a `SimpleRRule` nem tud kibontani (pl. `FREQ=HOURLY`, `BYSETPOS=-2`), annál a
+     * darab a tárolt darabszámot kapja, mint a #981 előtt. Ezen a keresőindex, az iCal és a
+     * nyomtatható miserend eddig is elhasalt (maguk bontják ki a szabályt), az
+     * sqlite-export viszont egy kivételtől egészében leállna.
+     *
+     * @param array      $rrule         a darab szabálya, a tárolt `count`-tal
+     * @param Carbon     $periodDtStart a példány első napja, a mise idejével
+     * @param Carbon     $chunkStart    a darab kezdete
+     * @param int|string $massId        csak a naplóhoz
+     */
+    private static function countLeftAfter(array $rrule, Carbon $periodDtStart, Carbon $chunkStart, $massId): int
+    {
+        unset($rrule['exdate']);
+        $rrule['dtstart'] = $periodDtStart->toIso8601String();
+        $rrule['until'] = $chunkStart->copy()->subSecond()->toIso8601String();
+
+        try {
+            $elfogyott = count((new \SimpleRRule($rrule))->getOccurrences());
+        } catch (\Throwable $e) {
+            error_log("[miserend] A(z) {$massId}. mise darabszámát nem tudom az évhatárhoz igazítani, "
+                . "a teljes darabszámmal megy tovább: " . $e->getMessage());
+            return (int) $rrule['count'];
+        }
+
+        return max(0, (int) $rrule['count'] - $elfogyott);
     }
 
       /**
