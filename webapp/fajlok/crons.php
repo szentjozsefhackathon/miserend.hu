@@ -78,6 +78,12 @@ return [
      */
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'updateChurches',             'frequency' => '6 hours'],
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'updateMasses',               'frequency' => '6 hours'],
+    // Az adatbázisból kereső változat táblái (NAME_SEARCH, MASS_SEARCH), a másiknál rögtön
+    // visszatérnek. Mentéskor is frissülnek, ezek az OSM-ből jött neveket, az új évet és az
+    // időszakok változását hozzák be.
+    ['class' => '\NameIndex',                     'function' => 'cron',                       'frequency' => '6 hours'],
+    ['class' => '\MassDateTable',                 'function' => 'cron',                       'frequency' => '1 day'],
+    ['class' => '\MassDateTable',                 'function' => 'refreshStale',               'frequency' => '15 minutes'],
     // A teljes indexépítés akkor is hagyhat lyukat, ha közben elhasal valami; ez varrja
     // össze. Élesben 631 misézőhely maradt ki így a keresésből.
     ['class' => '\ExternalApi\ElasticsearchApi',  'function' => 'reindexMissingMasses',       'frequency' => '6 hours'],

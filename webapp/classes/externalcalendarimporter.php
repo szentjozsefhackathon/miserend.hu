@@ -227,7 +227,7 @@ class ExternalCalendarImporter {
      * 1. Download ICS content from URL
      * 2. Delete existing external calendar masses (period_id IS NULL)
      * 3. Parse iCalendar and create new CalMass objects
-     * 4. Refresh Elasticsearch index
+     * 4. Refresh the date table and the Elasticsearch index
      */
     private static function importFromUrl($url, $churchId, ?int $calendarId = null, ?\Eloquent\ExternalCalendar $calendar = null) {
         // 1. Download ICS content
@@ -256,13 +256,16 @@ class ExternalCalendarImporter {
             echo "  Frissesség dátuma átvéve a naptárból: $feedModifiedOn<br>\n";
         }
 
-        // 4. Refresh Elasticsearch index for this church
+        // 4. Refresh the date table and the Elasticsearch index for this church
+        \MassDateTable::refreshAfterSave([$churchId]);
         $years = self::extractIndexedYears($icsContent);
         \ExternalApi\ElasticsearchApi::updateMasses($years, [$churchId],
             function($msg) { echo "  " . $msg . "<br>\n"; }
         );
 
-        echo "  Elasticsearch index updated<br>\n";
+        if (\Search::usesElasticsearch()) {
+            echo "  Elasticsearch index updated<br>\n";
+        }
     }
 
     /**

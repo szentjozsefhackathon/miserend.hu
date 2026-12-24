@@ -66,6 +66,11 @@ final class CsrfFormClient {
         return $this->keres($path, http_build_query($mezok));
     }
 
+    /** JSON törzs, ahogy a naptár küldi (ott nincs űrlap-token). */
+    public function postJson(string $path, array $adat): string {
+        return $this->keres($path, json_encode($adat), 'application/json');
+    }
+
     /** A lapon lévő token. Mellékhatás: ha még nincs `csrf` sütink, itt keletkezik. */
     public function token(string $path): string {
         $html = $this->get($path);
@@ -79,7 +84,7 @@ final class CsrfFormClient {
         throw new \RuntimeException("Nincs CSRF-token ezen a lapon: $path");
     }
 
-    private function keres(string $path, ?string $torzs): string {
+    private function keres(string $path, ?string $torzs, string $tipus = 'application/x-www-form-urlencoded'): string {
         $fejlec = '';
         if ($this->sutik) {
             $parok = [];
@@ -94,7 +99,7 @@ final class CsrfFormClient {
             $opciok['method'] = 'GET';
         } else {
             $opciok['method'] = 'POST';
-            $fejlec .= "Content-Type: application/x-www-form-urlencoded\r\n";
+            $fejlec .= "Content-Type: $tipus\r\n";
             $opciok['content'] = $torzs;
         }
         $opciok['header'] = $fejlec;

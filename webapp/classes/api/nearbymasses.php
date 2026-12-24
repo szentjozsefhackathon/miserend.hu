@@ -73,15 +73,14 @@ class NearbyMasses extends Api
             throw new \Exception('Field until must not be earlier than from.');
         }
 
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->timezone = $from->getTimezone()->getName();
 
         // #938: a kategóriaszűrő ugyanaz a klauzula, mint a search végponton (#299, #157).
         $categories = $this->selectedCategories();
         $massDefinitions = new \MassDefinitions();
-        $clause = $categories ? $massDefinitions->categoryQueryClause($categories) : null;
-        if ($clause !== null) {
-            $search->addMust($clause);
+        if ($categories) {
+            $search->categories($categories);
         }
 
         // #938: csak mise nélküli kategóriánál a már folyó alkalom is találat. A misére

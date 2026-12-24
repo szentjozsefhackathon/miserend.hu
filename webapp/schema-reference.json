@@ -129,6 +129,12 @@
         }
       },
       "indexes": {
+        "alt_name": {
+          "unique": false,
+          "columns": [
+            "alt_name"
+          ]
+        },
         "index1": {
           "unique": false,
           "columns": [
@@ -147,6 +153,12 @@
           "unique": false,
           "columns": [
             "iso3166_1"
+          ]
+        },
+        "name": {
+          "unique": false,
+          "columns": [
+            "name"
           ]
         },
         "PRIMARY": {
@@ -379,6 +391,79 @@
           "unique": true,
           "columns": [
             "id"
+          ]
+        }
+      }
+    },
+    "cal_mass_dates": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_uca1400_ai_ci",
+      "columns": {
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "mass_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "start_utc": {
+          "type": "datetime",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "duration": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": "0",
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "church_id",
+            "start_utc",
+            "mass_id"
+          ]
+        },
+        "start_church": {
+          "unique": false,
+          "columns": [
+            "start_utc",
+            "church_id"
+          ]
+        }
+      }
+    },
+    "cal_mass_dates_stale": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_uca1400_ai_ci",
+      "columns": {
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "marked_at": {
+          "type": "datetime",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "church_id"
           ]
         }
       }
@@ -2274,6 +2359,91 @@
           "unique": true,
           "columns": [
             "id"
+          ]
+        }
+      }
+    },
+    "search_words": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_unicode_ci",
+      "columns": {
+        "id": {
+          "type": "int(10) unsigned",
+          "nullable": false,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        "word": {
+          "type": "varchar(60)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "length": {
+          "type": "tinyint(3) unsigned",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "length": {
+          "unique": false,
+          "columns": [
+            "length",
+            "word"
+          ]
+        },
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        "word": {
+          "unique": true,
+          "columns": [
+            "word"
+          ]
+        }
+      }
+    },
+    "search_word_churches": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_unicode_ci",
+      "columns": {
+        "word_id": {
+          "type": "int(10) unsigned",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "field": {
+          "type": "tinyint(3) unsigned",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "church_id": {
+          "unique": false,
+          "columns": [
+            "church_id"
+          ]
+        },
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "word_id",
+            "church_id",
+            "field"
           ]
         }
       }

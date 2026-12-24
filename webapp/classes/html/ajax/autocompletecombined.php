@@ -205,12 +205,9 @@ class AutocompleteCombined extends Ajax {
 
         // ── 2. Templomok ─────────────────────────────────────────────────────
         $churchLimit = 9;
-        $churchSearch = new \Search('churches');
-        $churchSearch->keyword($text);
-
-        if (!empty($excludedChurchIds)) {
-            $churchSearch->addMustNot(['terms' => ['id' => array_values($excludedChurchIds)]]);
-        }
+        $churchSearch = \Search::churches();
+        $churchSearch->keyword($text, true);
+        $churchSearch->withoutChurches($excludedChurchIds);
 
         // Ha van kiválasztott határterület, a templomkeresést arra szűkítjük
         // (a határterület-találatokra ez nem vonatkozik)

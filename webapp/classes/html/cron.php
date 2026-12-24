@@ -205,6 +205,8 @@ class Cron extends Html {
      * a következő kopogásokkal frissül, nem a 6 órás és a napi ütem szerint.
      */
     private static function refreshSearchData(): void {
+        // Az új kód a miseidőpontok szabályát is módosíthatta, ezért ez minden kiadásnál kell.
+        \MassDateTable::markAllStale();
         try {
             if (!\ExternalApi\ElasticsearchApi::massIndexIsOutdated()) {
                 return;

@@ -61,7 +61,7 @@ class EditSchedule extends \Html\Html {
         }
 
         // DIAGNOSTIC LOG: Check if the church has masses in ElasticSearch
-        $search = new \Search('masses');
+        $search = \Search::masses();
         $search->tids([$this->tid]);
         $search->dateRange(date('Y') . '-01-01', date('Y') + 1 . '-01-01');
         $results = $search->getResults(0, 10);

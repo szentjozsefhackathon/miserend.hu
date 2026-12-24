@@ -17,6 +17,14 @@ class Health extends Html {
     public $elasticsearch;
     public $churchesWithNoElasticMasses;
     public $churchesWithNoElasticMassesCount;
+    /** true: a misekereső a cal_mass_dates táblából dolgozik, a fenti kettő is arról szól. */
+    public $massSearchInSql;
+    /** true: a templomkereső a search_words táblákból dolgozik, a koordináta-hiány is arról szól. */
+    public $churchSearchInSql;
+    /** Kell-e még Elasticsearch valamelyik keresőnek. */
+    public $usesElasticsearch;
+    /** Az adatbázisból dolgozó keresők táblái. */
+    public $searchTables = [];
     public $churchesMissingLocation;
     public $externalapis;
     public $boundariesStats;
@@ -207,12 +215,20 @@ class Health extends Html {
 		// naptár a cron sorából nem látszik. Itt külön listázzuk; a /health-et nem viheti le.
 		$this->externalCalendarHealth = \ExternalCalendarImporter::healthReport();
 
+		// Annak a keresőnek az állapota, amelyik dolgozik.
+		$this->massSearchInSql = \MassSearch::enabled();
+		$this->churchSearchInSql = \ChurchSearch::enabled();
+		$this->usesElasticsearch = \Search::usesElasticsearch();
+		$this->searchTables = $this->searchTables();
+
 		// Health of ElasticSearch database
 		$elastic = new \ExternalApi\ElasticsearchApi();
-		$elastic->query ="_cat/indices?format=json";
-		$elastic->run();		
-		if(isset($elastic->jsonData))
-			$this->elasticsearch = $elastic->jsonData;
+		if ($this->usesElasticsearch) {
+			$elastic->query ="_cat/indices?format=json";
+			$elastic->run();		
+			if(isset($elastic->jsonData))
+				$this->elasticsearch = $elastic->jsonData;
+		}
 
 		/*
 		 * A távolság szerinti templomkeresés a `location` geo_pointra szűr. Ha az
@@ -224,7 +240,9 @@ class Health extends Html {
 		 * A szám SOHA ne vigye le a /health-et — a többi ellenőrzés fontosabb.
 		 */
 		try {
-			$this->churchesMissingLocation = $elastic->churchesMissingLocation();
+			$this->churchesMissingLocation = $this->churchSearchInSql
+				? self::churchesWithoutCoordinates()
+				: $elastic->churchesMissingLocation();
 
 			/*
 			 * #826: a hiányzó `location` két, teljesen különböző okból állhat elő, és
@@ -235,7 +253,7 @@ class Health extends Html {
 			 * akárhányszor indexeljük újra. Az ő bajuk adatbaj (#497), nem index-baj.
 			 * A lap eddig tehát olyan műveletre küldte az embert, ami nem segít.
 			 */
-			$hianyzoIds = $elastic->churchIdsMissingLocation();
+			$hianyzoIds = $this->churchSearchInSql ? [] : $elastic->churchIdsMissingLocation();
 			if (is_array($hianyzoIds) && $hianyzoIds !== []) {
 				$indexelheto = \Eloquent\Church::whereIn('id', $hianyzoIds)
 						->whereNotNull('lat')->where('lat', '!=', 0)
@@ -248,14 +266,21 @@ class Health extends Html {
 			$this->churchesMissingLocation = null;
 		}
 
-		$ids = $elastic->churchIdsWithMassesInPeriod(date('Y-01-01'), date('Y-12-31'));
+		// Abban nézzük, amiből a misekereső dolgozik.
+		try {
+			$ids = $this->massSearchInSql
+				? \MassSearch::churchIdsWithMassesInPeriod(date('Y-01-01'), date('Y-12-31'))
+				: $elastic->churchIdsWithMassesInPeriod(date('Y-01-01'), date('Y-12-31'));
+		} catch (\Illuminate\Database\QueryException $e) {
+			$ids = null; // Hiányzó tábla: a keresők táblázata megmondja, melyik.
+		}
 		/*
 		 * #881: `with('boundaries')` — a `toArray()` a `varos`-t is kiszámolja, az pedig a
 		 * határokból jön. Eager loading nélkül soronként egy külön lekérdezés lenne, és ez
 		 * a lista pont akkor hosszú (ELSŐSORBAN üres Elasticsearch-nél), amikor a /health
 		 * a legfontosabb — ezerszám indított lekérdezéssel maga a diagnosztika állna meg.
 		 */
-		$this->churchesWithNoElasticMasses = \Eloquent\Church::whereNotIn('id', $ids)->has('massrules')
+		$this->churchesWithNoElasticMasses = $ids === null ? [] : \Eloquent\Church::whereNotIn('id', $ids)->has('massrules')
 			->with('boundaries')->get()->toArray();
 		$this->churchesWithNoElasticMassesCount = count($this->churchesWithNoElasticMasses);
 
@@ -583,5 +608,45 @@ class Health extends Html {
 		return $id
 			? '<a href="#cron-' . (int) $id . '">' . $nev . '</a>'
 			: $nev;
+	}
+
+	/** Az adatbázisból dolgozó keresők táblái: mennyi van bennük, és mi hiányzik belőlük. */
+	private function searchTables(): array {
+		$tables = [];
+		// A beírt szöveget a misekereső is ebben keresi.
+		if ($this->churchSearchInSql || $this->massSearchInSql) {
+			$tables[] = self::tableState('Beírt szöveg', 'search_word_churches', static function (): string {
+				$missing = \Eloquent\Church::where('ok', 'i')
+					->whereNotIn('id', DB::table('search_word_churches')->select('church_id'))->count();
+				return $missing . ' látható templom hiányzik belőle';
+			});
+		}
+		if ($this->massSearchInSql) {
+			$tables[] = self::tableState('Miseidőpontok', 'cal_mass_dates', static function (): string {
+				return DB::table('cal_mass_dates_stale')->count() . ' templom vár frissítésre, az utolsó időpont (UTC): '
+					. (DB::table('cal_mass_dates')->max('start_utc') ?? 'nincs');
+			});
+		}
+		return $tables;
+	}
+
+	private static function tableState(string $search, string $table, callable $note): array {
+		$state = ['search' => $search, 'table' => $table, 'rows' => null, 'churches' => null];
+		try {
+			$state['rows'] = DB::table($table)->count();
+			$state['churches'] = DB::table($table)->distinct()->count('church_id');
+			$state['note'] = $note();
+		} catch (\Throwable $e) {
+			$state['note'] = 'Nem kérdezhető le: ' . $e->getMessage();
+		}
+		return $state;
+	}
+
+	/** Az ElasticsearchApi::churchesMissingLocation() párja: a távolság szerinti keresés ezeket nem találja meg. */
+	private static function churchesWithoutCoordinates(): array {
+		$visible = \Eloquent\Church::where('ok', 'i')->count();
+		$missing = \Eloquent\Church::where('ok', 'i')
+			->whereRaw('(lat IS NULL OR lon IS NULL OR (lat = 0 AND lon = 0))')->count();
+		return ['indexed' => $visible, 'missing' => $missing];
 	}
 }

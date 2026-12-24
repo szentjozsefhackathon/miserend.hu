@@ -183,6 +183,8 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                     'handled_at' => $kezelesIdeje,
                 ]);
 
+            // A javaslat másik templomhoz is átteheti a misét.
+            $changedChurches = [(int) $churchId];
             Capsule::connection()->beginTransaction();
 
             try {
@@ -191,10 +193,12 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                     $changes = $sug->changes ?? [];
 
                     if ($sug->mass_state === 'NEW') {
-                        CalMass::create(CalMass::withoutPeriodIfOneOff($changes));
+                        $changedChurches[] = CalMass::create(CalMass::withoutPeriodIfOneOff($changes))->church_id;
                     } elseif ($sug->mass_state === 'MODIFIED') {
                         $mass = CalMass::findOrFail($massId);
+                        $changedChurches[] = $mass->church_id;
                         $mass->update(CalMass::withoutPeriodIfOneOff($changes, $mass));
+                        $changedChurches[] = $mass->church_id;
                     } elseif ($sug->mass_state === 'DELETED') {
                         CalMass::where('id', $massId)->delete();
                     }
@@ -208,6 +212,7 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                 Capsule::connection()->rollBack();                
                 $this->sendJsonError('Hiba történt a javaslatok alkalmazása során: ' . $e->getMessage(), 500);
             }
+            \MassDateTable::refreshAfterSave($changedChurches);
         }
 
         // #543: a beküldő értesítése (ha adott meg emailt). Elfogadáskor automatikus
