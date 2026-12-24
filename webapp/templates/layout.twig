@@ -114,8 +114,12 @@
         <script src="/js/miserend.js"></script>
         
 
+		{# A templomoldal dobozához nem kell a naptár stílusa. A jelölő és a link sorát a
+		   calendar_deploy.py írja át, ezért a feltétel külön sorban áll. #}
+		{% if not miserendDoboz|default(null) %}
 		{# ### calendar-css ### #}
 		<link rel="stylesheet" href="/css/styles.css?v={{ mcal_version }}">
+		{% endif %}
 
         {% block extraHead %}{% endblock %}
     </head>

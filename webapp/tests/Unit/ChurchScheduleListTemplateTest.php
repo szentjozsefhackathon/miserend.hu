@@ -3,8 +3,8 @@
 use PHPUnit\Framework\TestCase;
 
 /**
- * A templomoldal szerveroldali miserendje (`_miserend-lista.twig`) és a naptár
- * késleltetett betöltése (`angularjs.twig`). Adatbázis nem kell hozzá.
+ * A templomoldal szerveroldali miserendje (`_miserend-lista.twig`), a doboz, amelyik átveszi
+ * a helyét, és a naptár betöltése (`angularjs.twig`). Adatbázis nem kell hozzá.
  */
 class ChurchScheduleListTemplateTest extends TestCase {
 
@@ -99,30 +99,23 @@ class ChurchScheduleListTemplateTest extends TestCase {
         self::assertStringNotContainsString('<time', $html);
     }
 
-    public function testATemplomoldalonANaptarGombbolVagySzelesKepernyonToltodik(): void {
-        $html = $GLOBALS['twig']->render('angularjs.twig', ['naptarGombbal' => true]);
-
-        self::assertStringContainsString('Naptár megnyitása', $html);
-        self::assertStringContainsString("matchMedia('(min-width: 768px)')", $html);
-        self::assertStringNotContainsString('<script src="/js/mcal/', $html);
-    }
-
-    /** Amíg a program jön, a gomb a helyén marad; hiba után újra megnyomható. */
-    public function testAGombBetoltesKozbenEsHibaUtanIsLatszik(): void {
-        $html = $GLOBALS['twig']->render('angularjs.twig', ['naptarGombbal' => true]);
-
-        self::assertStringContainsString('Naptár betöltése...', $html);
-        self::assertStringContainsString('gomb.disabled = true', $html);
-        self::assertStringContainsString("addEventListener('load'", $html);
-        self::assertStringContainsString("addEventListener('error'", $html);
-    }
-
     /** A beágyazott naptár (widget) és a szerkesztő ugyanúgy tölt, mint eddig. */
     public function testMashovaBeagyazvaANaptarAzonnalToltodik(): void {
         $html = $GLOBALS['twig']->render('angularjs.twig');
 
         self::assertStringContainsString('<script src="/js/mcal/polyfills.js', $html);
         self::assertStringContainsString('<script src="/js/mcal/main.js', $html);
-        self::assertStringNotContainsString('Naptár megnyitása', $html);
+    }
+
+    public function testADobozTartalekaASzerverListajaEsAzAdatNemZarhatjaLeAScriptet(): void {
+        $html = $GLOBALS['twig']->render('church/_miserend-doboz.twig', [
+            'miserendLista' => ['ures' => false, 'alkalmiak' => [], 'napok' => [$this->nap('Ma, hétfő', [])]],
+            'miserendDoboz' => ['templom' => 1155, 'alkalmak' => [['megjegyzes' => '</script><b>x</b>']]],
+        ]);
+
+        self::assertStringContainsString('data-miserend-lista', $html);
+        self::assertStringContainsString('/templom/1155?javitas=1#miserend', $html);
+        self::assertStringContainsString('{"templom":1155,', $html);
+        self::assertStringNotContainsString('</script><b>', $html);
     }
 }

@@ -1,0 +1,15 @@
+{# A templomoldal egyetlen miserendje. A szerver listája a tartalék: az látszik JavaScript
+   nélkül vagy régi böngészőben. Egyébként a doboz (js/miserend-doboz.js) még kirajzolás
+   előtt átveszi a helyét, ezért nem villan és nem ugrik semmi. #}
+<div class="miserend-doboz" id="miserend" data-miserend-doboz>
+    <script>if (window.MiserendDoboz) document.getElementById('miserend').classList.add('ml-indul');</script>
+    <div class="ml-tartalek">
+        {% include 'church/_miserend-lista.twig' %}
+        <p>
+            <a href="/templom/{{ miserendDoboz.templom }}/nyomtat">Nyomtatás</a> |
+            <a href="/templom/{{ miserendDoboz.templom }}/ical" download>Letöltés naptárba (.ics)</a> |
+            <a href="/templom/{{ miserendDoboz.templom }}?javitas=1#miserend" rel="nofollow">Javítás</a>
+        </p>
+    </div>
+</div>
+<script>if (window.MiserendDoboz) MiserendDoboz.indit(document.getElementById('miserend'), {{ miserendDoboz|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES') b-or constant('JSON_INVALID_UTF8_SUBSTITUTE'))|raw }});</script>

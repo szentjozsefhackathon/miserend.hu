@@ -243,13 +243,16 @@ class SimpleRRule
         ];
         $iterations = 0;
         $maxIterations = $maxIterationsPerFreq[$this->freq] ?? 10000;
+        // Egyszer olvassuk ki: a Carbon minden tulajdonságot függvényhívással ad.
+        [$hour, $minute, $second] = [$this->start->hour, $this->start->minute, $this->start->second];
+        $inOwnZone = $this->start->getTimezone()->getName() === $this->timezone;
         
         while (true) {
             // Check if we should stop
             if ($this->count !== null && $generated >= $this->count) {
                 break;
             }
-            if ($this->until && $current->gt($this->until)) {
+            if ($this->until && $current > $this->until) {
                 break;
             }
             // Safety check: prevent infinite loops with iteration limit
@@ -264,7 +267,7 @@ class SimpleRRule
                     if (empty($this->byWeekday) || in_array($weekday, $this->byWeekday)) {
                         $occurrences[] = clone $current;
                         $generated++;
-                        $this->logDebug("Daily occurrence", [
+                        if ($this->debugCallback) $this->logDebug("Daily occurrence", [
                             'date' => $current->toIso8601String(),
                             'weekday' => $weekday,
                             'generated' => $generated
@@ -276,7 +279,8 @@ class SimpleRRule
 
                 case 'WEEKLY':
                     // Heti frekvencia: minden héten BYDAY szerinti napokat generálunk
-                    $weekStart = $current->copy()->startOfWeek(Carbon::MONDAY);
+                    // Az első kör után a $current maga a hétfő (más zónájú szabálynál nem biztos).
+                    $weekStart = $iterations > 1 && $inOwnZone ? $current : $current->copy()->startOfWeek(Carbon::MONDAY);
 
                     // ha van megadva byWeekNo, és az aktuális hét száma nincs benne, akkor ugorjuk át
                     if (!empty($this->byWeekNo) && !in_array((int)$weekStart->format('W'), $this->byWeekNo, true)) {
@@ -287,20 +291,24 @@ class SimpleRRule
                     // Ha nincs BYDAY megadva, akkor az indulás napját használjuk
                     $weekdaysToProcess = !empty($this->byWeekday) ? $this->byWeekday : [($this->start->dayOfWeek === 0 ? 7 : $this->start->dayOfWeek)];
                     
+                    [$year, $month, $monday] = explode('-', $weekStart->format('Y-n-j'));
                     foreach ($weekdaysToProcess as $weekday) {
+                        if ($weekday < 1 || $weekday > 7) {
+                            continue;
+                        }
                         // Create occurrence by first getting the date, then explicitly setting time components
                         // This avoids DST issues by not relying on setTimeFrom() after date arithmetic
-                        $occurrence = $weekStart->copy()->addDays($weekday - 1);
-                        $occurrence->setTime($this->start->hour, $this->start->minute, $this->start->second, 0);
-                        $occurrence->setTimezone($this->timezone); // Ensure timezone is consistent
-                        if ($occurrence->gte($current->copy()->startOfWeek()) &&
-                            $occurrence->lte($current->copy()->endOfWeek()) &&
-                            (!$this->until || $occurrence->lte($this->until)) &&
+                        $occurrence = $weekStart->copy()->setDate((int) $year, (int) $month, $monday + $weekday - 1);
+                        $occurrence->setTime($hour, $minute, $second, 0);
+                        if (!$inOwnZone) {
+                            $occurrence->setTimezone($this->timezone); // Ensure timezone is consistent
+                        }
+                        if ((!$this->until || $occurrence <= $this->until) &&
                             (!$this->count || $generated < $this->count) &&
-                            $occurrence->gte($this->start)) {
+                            $occurrence >= $this->start) {
                             $occurrences[] = $occurrence;
                             $generated++;
-                            $this->logDebug("Weekly occurrence", [
+                            if ($this->debugCallback) $this->logDebug("Weekly occurrence", [
                                 'date' => $occurrence->toIso8601String(),
                                 'weekday' => $weekday,
                                 'weekNo' => (int)$weekStart->format('W'),
@@ -456,9 +464,11 @@ class SimpleRRule
     }
 
     function filterDates(array $occurrences) {
-        return array_filter($occurrences, function($date) {
-            return !in_array($date->toDateString(), $this->exDate);
-        });
+        if (!$this->exDate) {
+            return $occurrences;
+        }
+        $excluded = array_flip(array_filter($this->exDate, 'is_string'));
+        return array_filter($occurrences, static fn($date) => !isset($excluded[$date->format('Y-m-d')]));
     }
     
 

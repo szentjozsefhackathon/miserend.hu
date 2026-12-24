@@ -85,18 +85,18 @@ class WeekSchedule {
             ] : null;
 
             foreach ((new \SimpleRRule($rrule))->getOccurrences() as $alkalom) {
-                $nap = Carbon::instance($alkalom);
-                if ($nap->lt($mostantol) || $nap->gt($hatar)) {
+                if ($alkalom < $mostantol || $alkalom > $hatar) {
                     continue;
                 }
-                $naptar[$nap->toDateString()][] = [
+                $kezdet = $alkalom->format('Y-m-d\TH:i:s');
+                $naptar[substr($kezdet, 0, 10)][] = [
                     'mise'       => (int) $sor['mass_id'],
-                    'ido'        => $nap->format('H:i'),
+                    'ido'        => substr($kezdet, 11, 5),
                     'cim'        => (string) ($sor['title'] ?? 'Szentmise'),
                     'heti'       => $heti,
                     // Helyi idő, eltolás nélkül: a templomok időzónáját nem tároljuk, a romániai és
                     // kárpátaljai templomnál a budapesti eltolás egy órát tévedne.
-                    'kezdet'     => $nap->format('Y-m-d\TH:i:s'),
+                    'kezdet'     => $kezdet,
                     'ritus'      => (string) ($sor['rite'] ?? ''),
                     'nyelvek'    => (array) ($sor['lang'] ?? []),
                     'megjegyzes' => (string) $mise->comment,
@@ -118,11 +118,12 @@ class WeekSchedule {
      * napok, amelyeken nem heti alkalom is van, a nap minden alkalmával. Ha a hét nap üres,
      * a `kovetkezo` a jövő év végéig talált első alkalom.
      *
+     * @param ?array $naptar az `occurrencesByDate()` eredménye, ha a hívónak már megvan
      * @return array{napok:array, alkalmiak:array, tobbAlkalom:bool, kovetkezo:?array, ures:bool}
      */
-    public static function churchPageList(\Eloquent\Church $church, Carbon $ma): array {
+    public static function churchPageList(\Eloquent\Church $church, Carbon $ma, ?array $naptar = null): array {
         // +1: a 90. nap még egészében benne van.
-        $naptar = self::occurrencesByDate($church, $ma, self::ALKALMI_NAPOK + 1);
+        $naptar ??= self::occurrencesByDate($church, $ma, self::ALKALMI_NAPOK + 1);
         $sajatRitus = strtoupper((string) $church->denomination);
 
         $napok = [];
@@ -243,7 +244,8 @@ class WeekSchedule {
         ];
     }
 
-    private static function event(array $a, string $sajatRitus): array {
+    /** Egy alkalom kiírható alakban; a templomoldal doboza (ScheduleBox) is ezt használja. */
+    public static function event(array $a, string $sajatRitus): array {
         // A cím lehet kulcs is (MASS_TITLE.ADORATION), a t() a szabad szöveget meghagyja.
         $cim = trim($a['cim']) === '' ? 'Szentmise' : t($a['cim']);
 
@@ -270,7 +272,7 @@ class WeekSchedule {
         $ismeretlen = $a['heti'] && $a['ido'] === '00:00';
 
         return [
-            'ido'        => $ismeretlen ? 'időpont ismeretlen' : Carbon::parse($a['kezdet'])->format('G:i'),
+            'ido'        => $ismeretlen ? 'időpont ismeretlen' : (int) substr($a['ido'], 0, 2) . substr($a['ido'], 2),
             'ismeretlen' => $ismeretlen,
             'kezdet'     => $a['kezdet'],
             'cim'        => $cim,

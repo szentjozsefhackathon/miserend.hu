@@ -5,6 +5,13 @@
 {% set id = id %}
 {% set alternative_names = alternative_names %}
 
+{% block extraHead %}
+    {% if miserendDoboz %}
+        <link rel="stylesheet" href="/css/miserend-doboz.css?v={{ asset_version('css/miserend-doboz.css') }}">
+        <script src="/js/miserend-doboz.js?v={{ asset_version('js/miserend-doboz.js') }}"></script>
+    {% endif %}
+{% endblock %}
+
 {% block pageHeader %}
     <div class="page-header desktop-only">
         <h2 class="desktop-only" style="display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
@@ -82,7 +89,7 @@
                     <div class="church-freshness__help-body">
                         <p>Ha valami mégsem stimmel, kérjük jelezd a közösségnek!</p>
                         <ul>
-                            <li><strong>Naptár szerkesztése:</strong> a miserendnél a naptár elemekre kattintva módosíthatod az egyes alkalmakat, majd egybe beküldheted a javaslatodat.</li>
+                            <li><strong>Miserend javítása:</strong> a <a href="/templom/{{ id }}?javitas=1#miserend" class="alert-link" rel="nofollow">szerkeszthető naptárban</a> az alkalmakra kattintva módosíthatod a miserendet, majd egyben beküldheted a javaslatodat.</li>
                             <li><strong>Észrevétel küldése:</strong> ha nem tudod szerkeszteni, de tudod mi változott,
                                 <a href="javascript:OpenNewWindow('/templom/{{ id }}/ujeszrevetel',450,530);" class="alert-link">küldj be észrevételt</a>.
                             </li>
@@ -108,7 +115,7 @@
                     <div class="church-freshness__help-body">
                         <p>Ha tudod, hogy pontosak-e még az adatok, kérjük segítsd a közösséget!</p>
                         <ul>
-                            <li><strong>Naptár szerkesztése:</strong> a miserendnél a naptár elemekre kattintva módosíthatod az egyes alkalmakat, majd egybe beküldheted a javaslatodat.</li>
+                            <li><strong>Miserend javítása:</strong> a <a href="/templom/{{ id }}?javitas=1#miserend" class="alert-link" rel="nofollow">szerkeszthető naptárban</a> az alkalmakra kattintva módosíthatod a miserendet, majd egyben beküldheted a javaslatodat.</li>
                             <li><strong>Észrevétel küldése:</strong> ha nem tudod szerkeszteni, de tudod mi változott,
                                 <a href="javascript:OpenNewWindow('/templom/{{ id }}/ujeszrevetel',450,530);" class="alert-link">küldj be észrevételt</a>.
                             </li>
@@ -134,7 +141,7 @@
                     <div class="church-freshness__help-body">
                         <p><strong>Az adatok több mint 5 éve nem lettek frissítve – szinte biztosan megbízhatatlanok.</strong> Kérjük, segíts a közösségnek!</p>
                         <ul>
-                            <li><strong>Naptár szerkesztése:</strong> a miserendnél a naptár elemekre kattintva módosíthatod az egyes alkalmakat, majd egybe beküldheted a javaslatodat.</li>
+                            <li><strong>Miserend javítása:</strong> a <a href="/templom/{{ id }}?javitas=1#miserend" class="alert-link" rel="nofollow">szerkeszthető naptárban</a> az alkalmakra kattintva módosíthatod a miserendet, majd egyben beküldheted a javaslatodat.</li>
                             <li><strong>Észrevétel küldése:</strong> ha nem tudod szerkeszteni, de tudod mi változott,
                                 <a href="javascript:OpenNewWindow('/templom/{{ id }}/ujeszrevetel',450,530);" class="alert-link">küldj be észrevételt</a>.
                             </li>
@@ -150,6 +157,13 @@
     {# Hat hónapnál régebbi adatnál mobilon ide kerül a segítségkérő panel. #}
     {% if days_ago is defined and days_ago >= 180 %}
         <div id="church-mobile-help-placeholder"></div>
+        {# Rögtön idekerül, nem az oldal végén: különben a már látszó miserend lejjebb ugrana. #}
+        <script>
+            (function () {
+                var panel = document.getElementById('church-help-panel-wrap');
+                if (panel && window.innerWidth < 576) document.getElementById('church-mobile-help-placeholder').appendChild(panel);
+            })();
+        </script>
     {% endif %}
 
     <!--{% include '_panelcampaign.twig' with { collapsible: 'collapsed' }  %}-->
@@ -158,11 +172,17 @@
 
     {% if miseaktiv == 1 %}
     <div class="church-miserend-wrap">
-       {% if miserendLista %}
-           {% include 'church/_miserend-lista.twig' %}
-       {% endif %}
-       {# Telefonon a naptár csak gombnyomásra töltődik, mert a fenti listát ismételné. #}
-       {% include 'angularjs.twig' with {naptarGombbal: miserendLista ? true : false} %}
+    {% if miserendDoboz %}
+        {% include 'church/_miserend-doboz.twig' %}
+    {% else %}
+    {% if javitas %}
+        <div class="alert alert-info" id="miserend">
+            Kattints a naptárban arra az alkalomra, amelyiket javítanád. Új alkalomhoz nyomd meg a „Hét” gombot, és kattints egy üres helyre.
+            Ha kész vagy, a naptár alatt egyszerre küldheted be a javaslatodat.
+            <a href="/templom/{{ id }}" class="alert-link">Vissza a miserendhez</a>
+        </div>
+    {% endif %}
+    {% include 'angularjs.twig' %}
     <small class="text-muted">
         A naptár widget egyszerűen beépíthető más honlapba egy iframe segítségével. 
         <span id="cal-preview-{{ id }}">
@@ -171,7 +191,7 @@
 
         <span id="cal-full-{{ id }}" style="display:none;">
             <br/>
-            <code>&lt;iframe src="{{ constant('DOMAIN') }}/templom/{{ id }}/calendar" width="320" height="480" frameborder="0" scrolling="no"&gt;&lt;/iframe&gt;</code>
+            <code>&lt;iframe src="{{ constant('DOMAIN') }}/templom/{{ id }}/widget" width="320" height="480" frameborder="0" scrolling="no"&gt;&lt;/iframe&gt;</code>
             <br/>
             Állítsd a width/height értékeket vagy alkalmazz responsive CSS-t (pl. max-width:100%; height:auto;) a megjelenéshez.
             &nbsp;<a href="#" onclick="document.getElementById('cal-full-{{ id }}').style.display='none'; document.getElementById('cal-preview-{{ id }}').style.display='inline'; return false;" title="Bezárás">bezár</a>
@@ -207,6 +227,7 @@
             </li>
         </ul>
     </div>
+    {% endif %}
     </div>{# /church-miserend-wrap #}
     {% else %}
         <span class="alap">Nincs rendszeres szentmise.<br/><br/></span>
@@ -334,7 +355,8 @@
 	           }
 	       }
 
-	       document.addEventListener('DOMContentLoaded', movePanelsForViewport);
+	       // Itt már minden panel megvan, nem kell megvárni a teljes oldalt.
+	       movePanelsForViewport();
 
 	       var resizeTimer;
 	       window.addEventListener('resize', function() {

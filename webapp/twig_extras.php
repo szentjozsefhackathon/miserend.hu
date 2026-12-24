@@ -277,6 +277,8 @@ function buildTwigEnvironment(?string $templatesPath = null): \Twig\Environment 
     // Az email-sablonok abszolút hivatkozásaihoz kell.
     $twig->addGlobal('domain', defined('DOMAIN') ? DOMAIN : ($config['path']['domain'] ?? ''));
     $twig->addGlobal('mcal_version', mcalVersion()); // naptár-bundle cache-buster, l. mcalVersion()
+    // Fájl módosítási ideje a címbe, hogy telepítés után ne a régi stílus és program fusson.
+    $twig->addFunction(new \Twig\TwigFunction('asset_version', static fn(string $fajl) => (string) @filemtime(PATH . $fajl)));
     // #766: az Overpass-végpont a böngészőből induló lekérdezésekhez is. A PHP oldal
     // már a config['overpass']['apiUrl']-t használja (#376), a térkép-sablonok viszont
     // beégetve hívták az overpass-api.de-t — ráadásul http-n. Így a mirror-váltás

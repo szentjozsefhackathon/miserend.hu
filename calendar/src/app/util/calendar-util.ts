@@ -23,9 +23,12 @@ export class CalendarUtil {
       initialView = 'timeGridWeek';
     }
 
+    const initialDate = this.dateFromUrl(typeof window !== 'undefined' ? window.location.search : '');
+
     return {
       plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, rrulePlugin],
       initialView: initialView,
+      ...(initialDate && {initialDate}),
       // Use 30 minute slots for week/time grids (was 20 minutes)
       slotDuration: '00:30',
       allDaySlot: false, 
@@ -47,6 +50,12 @@ export class CalendarUtil {
         };
       }
     }
+  }
+
+  /** A templomoldal miserendjéből (?javitas=1&datum=2026-12-30) azon a héten nyílik a naptár, amelyiket a látogató nézte. */
+  public static dateFromUrl(search: string): string | null {
+    const date = new URLSearchParams(search).get('datum') ?? '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && !isNaN(Date.parse(date)) ? date : null;
   }
 
   public static getSimpleCalendarOptionsWithoutHeader(timeZone: string): CalendarOptions {

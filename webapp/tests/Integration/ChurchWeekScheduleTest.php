@@ -180,7 +180,7 @@ final class ChurchWeekScheduleTest extends TestCase {
         $lista = $this->lista(213);
         self::assertCount(10, $lista['alkalmiak']);
         self::assertTrue($lista['tobbAlkalom']);
-        self::assertStringContainsString('További alkalmak a naptárban.',
+        self::assertStringContainsString('További alkalmak a letölthető naptárban.',
             $GLOBALS['twig']->render('church/_miserend-lista.twig', ['miserendLista' => $lista]));
     }
 
@@ -320,14 +320,38 @@ final class ChurchWeekScheduleTest extends TestCase {
     }
 
     /** A naptár is a szerver időpontjait mutatja, ezért a páratlan heti mise a listában is lehet. */
-    public function testParosVagyParatlanHetiMisenelIsVanLista(): void {
+    public function testParosVagyParatlanHetiMisenelIsVanListaEsDoboz(): void {
         $GLOBALS['_tidsToWorkWith'] = [];
         $mise = \Eloquent\CalMass::where('church_id', self::SZEGED)->get()
             ->first(static fn($m) => ($m->rrule['freq'] ?? '') === 'weekly');
         $mise->rrule = ['byweekno' => range(1, 53, 2)] + $mise->rrule;
         DB::table('cal_masses')->where('id', $mise->id)->update(['rrule' => json_encode($mise->rrule)]);
 
-        self::assertNotNull((new \Html\Church\Church([self::SZEGED]))->miserendLista);
+        $oldal = new \Html\Church\Church([self::SZEGED]);
+
+        self::assertNotNull($oldal->miserendLista);
+        self::assertNotNull($oldal->miserendDoboz);
+    }
+
+    /** Javítani a naptárban lehet, ott nincs mellette másik miserend. */
+    public function testJavitaskorANaptarVanADobozHelyen(): void {
+        $GLOBALS['_tidsToWorkWith'] = [];
+        $regi = $_REQUEST;
+
+        try {
+            $_REQUEST = ['q' => 'templom/' . self::SZEGED];
+            $oldal = new \Html\Church\Church([self::SZEGED]);
+            self::assertFalse($oldal->javitas);
+            self::assertSame(self::SZEGED, $oldal->miserendDoboz['templom']);
+
+            $_REQUEST['javitas'] = '1';
+            $oldal = new \Html\Church\Church([self::SZEGED]);
+            self::assertTrue($oldal->javitas);
+            self::assertNull($oldal->miserendLista);
+            self::assertNull($oldal->miserendDoboz);
+        } finally {
+            $_REQUEST = $regi;
+        }
     }
 
     public function testATemplomoldalAdjaAListatEsAKeresoAdatokat(): void {
