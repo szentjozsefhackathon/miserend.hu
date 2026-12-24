@@ -30,10 +30,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Tag-pusholásnál a tag neve (v2026.10.24), kézi indításnál az ágé (master).
+      #
+      # Eddig a teljes GITHUB_REF-ről vágtuk le a `refs/tags/` előtagot. Kézi indításnál
+      # a ref `refs/heads/master`, a vágás nem illeszkedik, és ez lett a tag: a Docker
+      # a perjel miatt elutasította („invalid reference format"). Az ág nevében is lehet
+      # perjel (fix/valami), ezért ami Docker-tagben nem állhat, az kötőjel lesz.
+      #
+      # A `phpunit.yml` `workflow_run`-futása ugyanezen a tagon keresi a coverage-image-et:
+      # a kettő nem térhet el.
       - name: Extract tag
         id: tag
-        run: echo "TAG=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        run: |
+          TAG="${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}"
+          echo "TAG=${TAG:0:128}" >> "$GITHUB_OUTPUT"
 
+      # A `latest`-et csak tag-build és masterről indított build írja, ágról indított nem.
+      # Ezt a coverage-image-et használja minden PR- és master push-tesztfutás (belőle jön a
+      # vendor/, a PHPUnit és a php.ini is), ezért egy ág buildje nem cserélheti le.
+      # Üres sort a build-push-action kihagy.
       - name: Build & push image
         uses: docker/build-push-action@v7
         with:
@@ -43,7 +58,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.TAG }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
+            ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && format('{0}/{1}:latest', env.REGISTRY, env.IMAGE_NAME) || '' }}
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
 
@@ -58,6 +73,6 @@ jobs:
             BASE_TAG=${{ steps.tag.outputs.TAG }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-coverage:${{ steps.tag.outputs.TAG }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-coverage:latest
+            ${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/master') && format('{0}/{1}-coverage:latest', env.REGISTRY, env.IMAGE_NAME) || '' }}
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:buildcache,mode=max
