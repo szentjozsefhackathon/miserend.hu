@@ -250,6 +250,31 @@ Ha a sor `mar_van_ejfeli` oszlopa nem üres, a templomnak már van 25-ei éjfél
 javítás után kettő látszik, a fölöslegeset kézzel kell törölni. Utána a /health
 „Időzített feladatok” alól `updateMasses`, majd `\Api\Sqlite::cron()`.
 
+### `979-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
+
+A 2026. januári átállásból maradt három szabály-alakot javítja a `cal_masses`-ban, amit a
+weboldal naptára és az iCal/sqlite-ot olvasó kliensek másképp bontanak ki, mint a
+keresés és az API (éves szabály hét-nappal, időszak nélküli éves szabály záródátummal,
+több hét-nap a hónap n. napján). Nélküle az újévi misék egy része jan. 1-jén hiányzik a
+templom naptárából. A részletek a fájl fejlécében.
+
+```bash
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
+  < docker/mysql/migrations/979-ismetlodesi-szabalyok.sql
+```
+
+Csak a nem importált misékhez nyúl, és idempotens. A keresés és az API ugyanazokat a
+napokat adja. Szándékosan változik az iCal és az sqlite v5 szabálya, a horariosdemisa-export
+(`service_times`) pedig az éves szabályú misénél a dátum napját írja ki, nem a régi
+hét-napot. A „hónap n. napja" szabályokat naponként külön misére bontja, ezek új
+azonosítót kapnak. A módosított sorok `updated_at`-ja miatt a misék indexét a következő
+cron-futás teljesen újraépíti, ehhez nincs teendő.
+
+A kimenet elején lista áll azokról az éves misékről, amelyeken a hét-nap nem a dátum
+napja. Az átállás ezeket jan. 1-jére tette, a valódi dátumuk a régi `misek` mentéséből
+vagy a templomtól tudható. A futtatás után a hét-nap sem marad meg: a listát mentsd el,
+és a misét kézzel javítsd.
+
 **Kell-e még?**
 ```sql
 SELECT COUNT(*) FROM cal_masses
@@ -257,6 +282,17 @@ SELECT COUNT(*) FROM cal_masses
     OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
 -- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
 -- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
+
+ WHERE external_calendar_id IS NULL
+   AND ((LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'yearly'
+         AND (JSON_CONTAINS_PATH(rrule, 'one', '$.byweekday')
+              OR (period_id IS NULL AND JSON_CONTAINS_PATH(rrule, 'one', '$.until')
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonth')) = 'ARRAY'
+                  AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bymonthday')) = 'ARRAY')))
+     OR (LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'monthly'
+         AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bysetpos')) IN ('INTEGER', 'DOUBLE', 'STRING')
+         AND JSON_LENGTH(JSON_EXTRACT(rrule, '$.byweekday')) > 1));
+-- >0 -> kell futtatni
 ```
 
 ---
