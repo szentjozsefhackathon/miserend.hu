@@ -1089,14 +1089,15 @@ class Church extends \Illuminate\Database\Eloquent\Model {
                      * (KAPP) mezőnként állhat át, nem egyszerre kell mindent átírnia.
                      */
                     if ($apiVersion !== null && $apiVersion >= 5) {
-                        $misek[$key]['mise_id']    = (int) ($mise->mass_id ?? 0);
-                        $misek[$key]['ritus']      = (string) ($mise->rite ?? '');
-                        $misek[$key]['megnevezes'] = (string) ($mise->title ?? '');
-                        // #334: egy misének több nyelve is lehet — ezért mindig lista.
-                        $misek[$key]['nyelvek']    = array_values($miseLangs);
-                        $misek[$key]['tipusok']    = array_values((array) ($mise->types ?? []));
-                        $misek[$key]['megjegyzes'] = (string) ($mise->comment ?? '');
-                        $misek[$key]['hossz_perc'] = (int) ($mise->duration_minutes ?? 0);
+                        // #928: a jellemzők a nearbymasses-szel közös helperből jönnek, hogy
+                        // a két végpont ne csússzon szét. A kulcsok sorrendje a régi: a `+`
+                        // a már meglévő `ritus`-t nem írja felül, a többit mögé fűzi.
+                        $jellemzok = \Eloquent\CalMass::apiAttributesFromIndex($mise);
+                        $misek[$key] += [
+                            'mise_id'    => (int) ($mise->mass_id ?? 0),
+                            'ritus'      => $jellemzok['ritus'],
+                            'megnevezes' => (string) ($mise->title ?? ''),
+                        ] + $jellemzok;
                     }
                 }
             }

@@ -215,4 +215,32 @@ final class MassCategoryDetectionTest extends TestCase
 
         self::assertArrayHasKey('category.keyword', $clause['bool']['should'][0]['terms']);
     }
+
+    /* ---- #938: csak mise nélküli kategóriára szól-e a keresés ---- */
+
+    public static function kategoriaKeresesek(): array
+    {
+        return [
+            'nincs kategória'              => [[], false],
+            'csak szentségimádás'          => [['ADORATION'], true],
+            'szentségimádás és gyóntatás'  => [['ADORATION', 'CONFESSION'], true],
+            'csak egyéb imaalkalom'        => [['OTHER'], true],
+            'a mise is benne van'          => [['ADORATION', 'MASS'], false],
+            'csak mise'                    => [['MASS'], false],
+            'csak ismeretlen kulcs'        => [['SZEMET'], false],
+            'ismeretlen és szentségimádás' => [['SZEMET', 'ADORATION'], true],
+        ];
+    }
+
+    /**
+     * Ettől függ, hogy a kereső a már folyó alkalmat is megtalálja-e, és hogy találat
+     * nélkül megtartja-e a kategóriát. Az ismeretlen kulcs nem számít, ahogy a
+     * categoryQueryClause()-ban sem.
+     *
+     * @dataProvider kategoriaKeresesek
+     */
+    public function testOnlyNonMassCategories(array $kategoriak, bool $vart): void
+    {
+        self::assertSame($vart, $this->md()->onlyNonMassCategories($kategoriak));
+    }
 }
