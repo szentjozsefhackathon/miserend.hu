@@ -180,7 +180,7 @@ final class ChurchWeekScheduleTest extends TestCase {
         $lista = $this->lista(213);
         self::assertCount(10, $lista['alkalmiak']);
         self::assertTrue($lista['tobbAlkalom']);
-        self::assertStringContainsString('További alkalmak a naptárban.',
+        self::assertStringContainsString('További alkalmak a letölthető naptárban.',
             $GLOBALS['twig']->render('church/_miserend-lista.twig', ['miserendLista' => $lista]));
     }
 
@@ -330,7 +330,29 @@ final class ChurchWeekScheduleTest extends TestCase {
         $oldal = new \Html\Church\Church([self::SZEGED]);
 
         self::assertNull($oldal->miserendLista);
+        self::assertNull($oldal->miserendDoboz);
         self::assertArrayNotHasKey('event', json_decode($oldal->jsonLd, true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    /** Javítani a naptárban lehet, ott nincs mellette másik miserend. */
+    public function testJavitaskorANaptarVanADobozHelyen(): void {
+        $GLOBALS['_tidsToWorkWith'] = [];
+        $regi = $_REQUEST;
+
+        try {
+            $_REQUEST = ['q' => 'templom/' . self::SZEGED];
+            $oldal = new \Html\Church\Church([self::SZEGED]);
+            self::assertFalse($oldal->javitas);
+            self::assertSame(self::SZEGED, $oldal->miserendDoboz['templom']);
+
+            $_REQUEST['javitas'] = '1';
+            $oldal = new \Html\Church\Church([self::SZEGED]);
+            self::assertTrue($oldal->javitas);
+            self::assertNull($oldal->miserendLista);
+            self::assertNull($oldal->miserendDoboz);
+        } finally {
+            $_REQUEST = $regi;
+        }
     }
 
     public function testATemplomoldalAdjaAListatEsAKeresoAdatokat(): void {

@@ -38,59 +38,6 @@
             }
         })();
     </script>
-{% if naptarGombbal %}
-    {# A templomoldalon széles képernyőn magától töltődik, telefonon (768 px alatt)
-       gombnyomásra. A gomb JS nélkül rejtve marad. #}
-    <button type="button" class="btn btn-default btn-block" id="naptar-megnyitasa" hidden>
-        <i class="fa fa-calendar" aria-hidden="true"></i> Naptár megnyitása
-    </button>
-    <script>
-        (function () {
-            var gomb = document.getElementById('naptar-megnyitasa');
-            var szeles = window.matchMedia('(min-width: 768px)');
-            var felirat = gomb.innerHTML;
-            var folyamatban = false; // tölt, vagy már elindult
-            var hibak = {};
-            // A fájlok egymás után jönnek: a main nem futhat le a polyfills nélkül.
-            function betoltFajl(fajlok) {
-                var fajl = fajlok[0];
-                var script = document.createElement('script');
-                script.type = 'module';
-                // A sikertelen letöltést a böngésző megjegyezheti, ezért újrapróbáláskor új a cím.
-                script.src = '/js/mcal/' + fajl + '?v={{ mcal_version }}' + (hibak[fajl] ? '&ujra=' + hibak[fajl] : '');
-                script.addEventListener('load', function () {
-                    if (fajlok.length > 1) betoltFajl(fajlok.slice(1));
-                    else gomb.hidden = true;
-                });
-                script.addEventListener('error', function () {
-                    hibak[fajl] = (hibak[fajl] || 0) + 1;
-                    folyamatban = false;
-                    gomb.innerHTML = felirat;
-                    gomb.disabled = false;
-                    gomb.hidden = false;
-                });
-                document.querySelector('mcal').appendChild(script);
-            }
-            function betolt() {
-                if (folyamatban) return;
-                folyamatban = true;
-                gomb.textContent = 'Naptár betöltése...';
-                gomb.disabled = true;
-                gomb.hidden = false;
-                betoltFajl(['{{ polyfills }}', '{{ main }}']);
-            }
-            gomb.addEventListener('click', betolt);
-            if (szeles.matches) {
-                betolt();
-            } else {
-                gomb.hidden = false;
-                // Elforgatott telefonon, átméretezett ablakban a gomb nélkül is jöjjön.
-                szeles.addEventListener('change', function (e) { if (e.matches) betolt(); });
-            }
-        })();
-    </script>
-{% else %}
     <script src="/js/mcal/{{ polyfills }}?v={{ mcal_version }}" type="module"></script>
     <script src="/js/mcal/{{ main }}?v={{ mcal_version }}" type="module"></script>
-{% endif %}
 </mcal>

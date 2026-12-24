@@ -1,9 +1,10 @@
 {# Responsive Header Component - Desktop and Mobile variants #}
 
 {# Desktop Header (visible at 576px and above) #}
+{# A képek mérete azért van kiírva, hogy a hely a letöltésük előtt is meglegyen, és ne ugorjon lejjebb az oldal. #}
 <div id="header-desktop" class="header-desktop">
     <div class="container">
-        <div class="col-md-3 nopadding logo"><a href="/"><img src="/img/logo.png" alt="Miserend oldal" loading="lazy"/></a></div>
+        <div class="col-md-3 nopadding logo"><a href="/"><img src="/img/logo.png" alt="Miserend oldal" width="300" height="66" style="height:auto" loading="lazy"/></a></div>
         <div class="col-md-9 nopadding text-right">
             <a href="https://kozossegek.hu" target="_blank" class="tarsoldal tkozossegek">kozossegek.hu</a>
         </div>
@@ -21,7 +22,7 @@
         <div class="container" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 15px;">
             <div style="display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0;">
                 <a href="/" title="Vissza a miserend.hu főoldalára" style="text-decoration: none; color: #fff; font-size: 18px; flex-shrink: 0;">
-                    <img src="/img/logo-icon.png" alt="Miserend oldal" loading="lazy" class="logo-icon"/>
+                    <img src="/img/logo-icon.png" alt="Miserend oldal" width="55" height="66" style="width:auto;height:45px" loading="lazy" class="logo-icon"/>
                 </a>
                 <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1;">
                     {% if title %}<h3 style="margin: 0; white-space: nowrap; color: #fff; overflow: hidden; text-overflow: ellipsis;">{{ title|raw }}</h3>{% elseif pageTitle %}<h3 style="margin: 0; white-space: nowrap; color: #fff; overflow: hidden; text-overflow: ellipsis;">{{ pageTitle|raw }}</h3>{% endif %}

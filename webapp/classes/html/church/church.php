@@ -93,6 +93,8 @@ class Church extends \Html\Html {
     public $descendants;
     public $fullNetwork;
     public $miserendLista;
+    public $miserendDoboz;
+    public $javitas = false;
     public $jsonLd;
 
     public function __construct($path) {
@@ -237,16 +239,22 @@ class Church extends \Html\Html {
         $this->descendants = $church->descendants;
         $this->fullNetwork = $church->fullNetwork;
 
-        // A miserend a HTML-ben is benne van, hogy ne kelljen megvárni a naptárat.
-        // A plébánia közös lapján a naptár a fíliák miséit is mutatja: ott az egy templom
-        // listája félrevezetne, ezért a naptár a régi módon tölt be.
-        // #974: a páros és páratlan heteket a naptár és a szerver ma másképp számolja, ezért
-        // ilyen misénél sincs lista: az oldal nem mondhat ellent a saját naptárának.
-        if ($church->miseaktiv == 1 && !self::isFamilyPage() && !self::hasOddEvenWeekMass($church)) {
+        // A miserend a HTML-ben is benne van (lista), és a két év adatából a böngésző építi
+        // fel a lapozható dobozt. A plébánia közös lapján a fíliák miséi is látszanak: ott az
+        // egy templom listája félrevezetne, ezért a naptár marad.
+        // Van olyan miserend is, amit a szerver ma nem tud jól kibontani, ott szintén (ScheduleBox::canShow()).
+        // Javítani a szerkeszthető naptárban lehet: a doboz „Javítás” gombja oda visz (?javitas=1).
+        $this->javitas = \Request::get('javitas') === '1';
+        if ($church->miseaktiv == 1 && !$this->javitas && !self::isFamilyPage() && \ScheduleBox::canShow($church)) {
             try {
-                $this->miserendLista = \WeekSchedule::churchPageList($church, Carbon::now()->startOfDay());
+                $ma = Carbon::now()->startOfDay();
+                $naptar = \ScheduleBox::calendar($church, $ma);
+                $this->miserendLista = \WeekSchedule::churchPageList($church, $ma, $naptar);
+                $this->miserendDoboz = \ScheduleBox::data($church, $ma, $naptar)
+                    + ['imadasLent' => count($this->adorations) > 0, 'leirasLent' => (bool) $this->misemegj];
             } catch (\Throwable $e) {
                 // Egy hibás szabály miatt ne legyen elérhetetlen az oldal: a naptár megmarad.
+                $this->miserendLista = $this->miserendDoboz = null;
                 error_log('Templomoldal: a miserendlista nem készült el (templom '
                     . $church->id . '): ' . $e->getMessage());
             }
@@ -258,12 +266,6 @@ class Church extends \Html\Html {
     private static function isFamilyPage(): bool {
         return \Request::get('csalad') === '1'
             || preg_match('#(^|/)' . self::CSALAD_UTVONAL . '/[0-9]+#i', (string) \Request::get('q')) === 1;
-    }
-
-    /** Van-e csak páros vagy csak páratlan heti miséje? */
-    private static function hasOddEvenWeekMass(\Eloquent\Church $church): bool {
-        return \Eloquent\CalMass::where('church_id', $church->id)->get()
-            ->contains(static fn($mise) => !empty($mise->rrule['byweekno']));
     }
 
     /** Az alkalom helye: a saját helyszíne, ha van (#431), egyébként a templom. */

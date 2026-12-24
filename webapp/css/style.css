@@ -124,7 +124,7 @@ span.toggle.active {
     flex-wrap: wrap;
 }
 
-@media(max-width: 766px) {
+@media(max-width: 767.98px) {
     .church-site-left-sidebar {
         order: 2;
         width: 100%

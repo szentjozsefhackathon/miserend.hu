@@ -1,0 +1,283 @@
+/*
+ * A templomoldal miserend-doboza (js/miserend-doboz.js). Az asztali méretek állnak elöl, a
+ * telefon (576 px alatt, mint a style.css-ben) csak azt írja felül, ami ott más.
+ */
+.miserend-doboz { --lila: #6d3c8d; --halvany: #f3eef7; --tinta: #333; --halk: #666; --vonal: #e6e6e6; --valaszto: rgba(109,60,141,.12); --szel: 15px; position: relative; margin-bottom: 20px; }
+.miserend-doboz .panel { position: relative; overflow: visible; margin: 0; }
+.miserend-doboz button, .miserend-doboz a { font-family: inherit; }
+.miserend-doboz h4, .miserend-doboz h5, .miserend-doboz p, .miserend-doboz ul { margin: 0; padding: 0; }
+.miserend-doboz ul { list-style: none; }
+.miserend-doboz .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin: 0; line-height: 20px; }
+.miserend-doboz .panel-title { line-height: 20px; }
+.miserend-doboz .ml-le { font-size: 0.7em; opacity: 0.75; }
+/* Nyíl azon, ami másik oldalra visz. */
+.miserend-doboz .ml-tova { font-size: 0.85em; }
+.miserend-doboz [hidden] { display: none !important; }
+.miserend-doboz .ik { display: inline-block; box-sizing: content-box; height: 1em; overflow: visible; vertical-align: -.125em; fill: currentColor; }
+/* A szerver listája: csak akkor látszik, ha a doboz nem tud elindulni. */
+.miserend-doboz.ml-indul > .ml-tartalek { display: none; }
+
+/* Fejléc */
+.miserend-doboz .ml-fej { display: flex; align-items: baseline; justify-content: space-between; position: relative; padding: 4px var(--szel) !important; }
+.miserend-doboz .ml-fejgombok, .miserend-doboz .ml-fejgombok > div { display: flex; align-items: baseline; gap: 8px; }
+
+/* A szűrő gombja olyan széles, mint a leghosszabb név, így választáskor semmi nem mozdul mellette. */
+.miserend-doboz .ml-cimke { display: grid; justify-items: start; }
+.miserend-doboz .ml-cimke > * { grid-area: 1/1; white-space: nowrap; }
+.miserend-doboz .ml-cimke > span { display: flex; align-items: center; gap: 7px; }
+.miserend-doboz .ml-cimke > span > span { align-self: baseline; }
+.miserend-doboz .ml-cimke i { height: 0; padding-left: calc(1em + 7px); overflow: hidden; visibility: hidden; font-style: normal; }
+.miserend-doboz .ml-szures { flex: none; padding: 4px 10px; border: 1px solid #fff; border-radius: 4px; background: #fff; color: var(--lila); font-size: 13px; font-weight: 500; }
+.miserend-doboz .ml-szures > span { align-self: baseline; }
+
+/* Ami kinyílik, az a lap többi része fölött lebeg; a térkép belső rétegei nem lóghatnak fölé. */
+.leaflet-container { isolation: isolate; }
+.miserend-doboz .ml-fedo { position: fixed; inset: 0; z-index: 10; }
+
+/* Lapozó */
+.miserend-doboz .ml-lapozo { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: relative; padding: 10px var(--szel); }
+.miserend-doboz .ml-nyil { flex: none; width: 36px; height: 36px; padding: 0; color: var(--lila); font-size: 14px; }
+.miserend-doboz .ml-nyil:disabled { color: #999; background: #fff; opacity: 0.6; }
+.miserend-doboz .ml-datum { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: 36px; padding: 0 10px; border: 0; border-radius: 4px; background: none; color: var(--tinta); font-size: 18px; font-weight: 700; line-height: 24px; white-space: nowrap; cursor: pointer; }
+.miserend-doboz .ml-datum:hover, .miserend-doboz .ml-datum[aria-expanded="true"] { background: var(--halvany); }
+.miserend-doboz .ml-hely { display: flex; color: var(--lila); font-size: 16px; }
+
+/* Napok: minden sornak ugyanaz a rácsa, és csak olyan magas, amennyi az alkalmaihoz kell */
+.miserend-doboz .ml-nap { display: grid; grid-template-columns: 116px minmax(0,1fr); column-gap: 16px; align-content: center; align-items: center; position: relative; min-height: 68px; padding: 3px calc(var(--szel) + 16px) 3px var(--szel); border-top: 1px solid var(--vonal); }
+.miserend-doboz .ml-nap h5 { font-size: 15px; font-weight: 700; line-height: 20px; color: var(--tinta); }
+.miserend-doboz .ml-nap h5 small { display: block; color: var(--halk); font-size: 13px; font-weight: 400; line-height: 16px; }
+.miserend-doboz .ml-unnep { margin-bottom: 3px !important; color: var(--lila); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.miserend-doboz .ml-idok { --ido: 54px; --koz: 10px; }
+.miserend-doboz .ml-idok > li { display: grid; grid-template-columns: var(--ido) minmax(0,1fr); column-gap: var(--koz); align-items: center; }
+.miserend-doboz .ml-idok > li + li { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--valaszto); }
+.miserend-doboz .ml-ido { display: block; width: var(--ido); height: 26px; border-radius: 6px; background: var(--halvany); color: var(--lila); font-size: 15px; font-weight: 700; line-height: 26px; text-align: center; font-variant-numeric: tabular-nums; }
+/* A név után sorban a részletek; ami nem fér ki, új sort kezd. */
+.miserend-doboz .ml-reszletek { display: flex; flex-wrap: wrap; column-gap: 14px; min-width: 0; }
+.miserend-doboz .ml-reszletek > * { max-width: 100%; min-width: 0; }
+.miserend-doboz .ml-nev { color: var(--tinta); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.miserend-doboz .ml-sor { display: flex; align-items: center; gap: 8px; color: #555; font-size: 14px; line-height: 20px; }
+.miserend-doboz .ml-szoveg { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Ha egy napon egyetlen alkalom van, a hosszú megjegyzésből két sor is elfér a legkisebb sorban. */
+.miserend-doboz .ml-egy .ml-tartalom .ml-sor:last-child:nth-child(-n+3) > .ml-szoveg, .miserend-doboz .ml-kozelgo > .ml-tartalom > .ml-szoveg { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.miserend-doboz .ml-jel { flex: 0 0 20px; display: flex; align-items: center; justify-content: center; height: 20px; color: var(--lila); font-size: 15px; }
+.miserend-doboz .ml-jel img { display: block; width: 20px; height: 20px; }
+.miserend-doboz .ml-jel .ml-zaszlo { width: 18px; height: 12px; object-fit: cover; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+/* A naptár fekete rajzai a lap lila színével. */
+.miserend-doboz .ml-maszk { width: 20px; height: 20px; background: var(--lila); -webkit-mask: var(--kep) center / contain no-repeat; mask: var(--kep) center / contain no-repeat; }
+.miserend-doboz .ml-semmi { color: #767676; font-size: 14px; line-height: 20px; }
+.miserend-doboz .ml-nincs h5 { color: #767676; font-weight: 400; }
+
+/* Több alkalom egy napon: a nap neve az első időpont mellett áll */
+.miserend-doboz .ml-tobb { align-items: start; padding-top: 8px; padding-bottom: 8px; }
+.miserend-doboz .ml-tobb h5 { padding-top: 3px !important; }
+.miserend-doboz .ml-tobb .ml-idok > li { align-items: start; }
+.miserend-doboz .ml-tobb .ml-reszletek { padding-top: 3px; }
+.miserend-doboz .ml-ma { background: var(--halvany); }
+.miserend-doboz .ml-ma h5 { color: var(--lila); font-weight: 700; }
+.miserend-doboz .ml-ma .ml-semmi { color: var(--halk); }
+.miserend-doboz .ml-ma .ml-ido { background: var(--lila); color: #fff; }
+
+/* A szűrő csak halványít */
+.miserend-doboz .ml-nap > h5, .miserend-doboz .ml-tartalom, .miserend-doboz .ml-idok > li { transition: opacity 0.15s; }
+.miserend-doboz .ml-kiesik > h5, .miserend-doboz .ml-kiesik > .ml-tartalom, .miserend-doboz .ml-idok > .ml-halvany { opacity: 0.35; }
+
+/* Az egész sor gomb, a nap részleteit nyitja */
+.miserend-doboz .ml-nyit { display: flex; align-items: center; justify-content: flex-end; position: absolute; inset: 0; z-index: 1; width: 100%; padding: 0 var(--szel); border: 0; background: none; color: #9a7fb0; font-size: 11px; cursor: pointer; }
+@media (hover: hover) {
+    .miserend-doboz .ml-nap:not(.ml-nincs):hover { background: #ebe2f2; }
+    .miserend-doboz .ml-nap:not(.ml-ma):hover .ml-idok .ml-ido { background: #fff; }
+    .miserend-doboz .ml-nyit:hover { color: var(--lila); }
+}
+.miserend-doboz .ml-nap:not(.ml-nincs):active { background: #e2d5ec; }
+.miserend-doboz .ml-nap:not(.ml-ma):active .ml-idok .ml-ido { background: #fff; }
+.miserend-doboz .ml-nyit:focus-visible { outline-offset: -2px; }
+.miserend-doboz .ml-szakasz { padding: 9px var(--szel); border-top: 1px solid #ddd; background: #f5f5f5; color: var(--tinta); font-size: 14px; font-weight: 700; line-height: 20px; }
+.miserend-doboz .ml-tovabb { padding: 8px var(--szel) 10px; border-top: 1px solid var(--vonal); color: var(--halk); font-size: 13px; }
+
+/* A közelgő ünnepek: naponként egy sor, a szövege a fenti alkalmak nevével egy vonalban */
+.miserend-doboz .ml-kozelgo { --ido: 54px; --koz: 10px; grid-template-columns: calc(132px + var(--ido)) minmax(0,1fr); column-gap: var(--koz); min-height: 42px; padding-top: 6px; padding-bottom: 6px; }
+.miserend-doboz .ml-kozelgo h5 { font-size: 14px; }
+.miserend-doboz .ml-kozelgo .ml-sor { color: var(--tinta); }
+.miserend-doboz .ml-kozelgo h5 small { display: inline; font-size: 14px; }
+
+/* Levágott részlet egészben, az egér alatt. A részletek ezért vannak a sor gombja fölött. */
+.miserend-doboz .ml-tartalom .ml-sor, .miserend-doboz .ml-tartalom.ml-sor { position: relative; z-index: 2; cursor: pointer; }
+.miserend-doboz .ml-buborek { position: absolute; z-index: 5; width: max-content; padding: 8px 12px; border: 1px solid var(--lila); border-radius: 6px; background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.22); color: var(--tinta); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; pointer-events: none; }
+.miserend-doboz .ml-buborek::after { content: ""; position: absolute; left: calc(var(--nyil) + 4px); top: -6px; width: 10px; height: 10px; border: solid var(--lila); border-width: 1px 0 0 1px; background: #fff; transform: rotate(45deg); }
+.miserend-doboz .ml-fent::after { top: auto; bottom: -6px; border-width: 0 1px 1px 0; }
+
+/* Egy nap részletei */
+.miserend-doboz .ml-lap { position: absolute; z-index: 30; top: -1px; left: 8px; right: 8px; border: 1px solid var(--lila); border-radius: 6px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.miserend-doboz .ml-lap.ml-fel { top: auto; bottom: -1px; }
+.miserend-doboz .ml-lapfej { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 4px 14px; border-radius: 5px 5px 0 0; background: var(--lila); color: #fff; }
+.miserend-doboz .ml-lapfej strong { display: block; font-size: 15px; font-weight: 700; line-height: 20px; }
+.miserend-doboz .ml-lapfej small { display: block; color: #fff; font-size: 13px; line-height: 18px; }
+.miserend-doboz .ml-bezar { flex: none; align-self: flex-start; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 4px; background: none; color: #fff; font-size: 18px; cursor: pointer; }
+.miserend-doboz .ml-bezar:hover { background: rgba(255,255,255,.15); }
+.miserend-doboz .ml-bezar:focus-visible { outline-color: #fff; outline-offset: -3px; }
+.miserend-doboz .ml-lapsor { --ido: 54px; display: grid; grid-template-columns: var(--ido) minmax(0,1fr); column-gap: 12px; padding: 10px 14px; }
+.miserend-doboz .ml-lapsor + .ml-lapsor { border-top: 1px solid var(--vonal); }
+.miserend-doboz .ml-lapsor > div > strong { display: block; color: var(--tinta); font-size: 15px; line-height: 26px; overflow-wrap: anywhere; }
+.miserend-doboz .ml-lapsor .ml-sor { align-items: flex-start; padding: 1px 0; }
+.miserend-doboz .ml-lapsor .ml-jel { margin-left: -2px; }
+.miserend-doboz .ml-lapsor .ml-szoveg { white-space: normal; overflow-wrap: anywhere; }
+.miserend-doboz .ml-lapalj { padding: 10px 14px; border-top: 1px solid #ddd; border-radius: 0 0 5px 5px; background: #f5f5f5; }
+.miserend-doboz .ml-lapalj .ik { color: var(--lila); }
+
+/* Üres hét: a sorok helyére kerül, ugyanakkora helyre */
+.miserend-doboz .ml-het { position: relative; }
+.miserend-doboz .ml-takart > .ml-nap { visibility: hidden; }
+.miserend-doboz .ml-ismeretlen { min-height: 200px; }
+.miserend-doboz .ml-uzenet { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; position: absolute; inset: 0; padding: 0 24px; border-top: 1px solid var(--vonal); background: #fff; text-align: center; color: var(--halk); font-size: 14px; line-height: 20px; text-wrap: balance; }
+.miserend-doboz .ml-uzenet strong { color: var(--tinta); font-size: 16px; line-height: 22px; }
+.miserend-doboz .ml-korong { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 50%; background: var(--halvany); color: var(--lila); font-size: 22px; }
+.miserend-doboz .ml-gombok { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.miserend-doboz .ml-fo { border-color: var(--lila); background: var(--lila); color: #fff; }
+
+/* Lenyíló listák */
+.miserend-doboz .ml-menu { display: block; position: absolute; z-index: 20; top: calc(100% + 4px); left: auto; right: var(--szel); width: max-content; margin: 0; padding: 6px 0 !important; border: 1px solid rgba(0,0,0,.15); border-radius: 4px; background: #fff; box-shadow: 0 6px 12px rgba(0,0,0,.175); color: var(--tinta); text-align: left; }
+.miserend-doboz .ml-tetel { display: grid; grid-template-columns: 20px minmax(0,1fr) 14px; column-gap: 10px; align-items: center; width: 100%; height: 36px; padding: 0 14px; border: 0; background: none; color: var(--tinta); font-size: 14px; text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.miserend-doboz .ml-naptarmenu { left: 25%; right: auto; }
+.miserend-doboz .ml-naptarmenu .ml-tetel { grid-template-columns: 20px minmax(0,1fr); }
+.miserend-doboz .ml-tetel:hover { background: #f5f5f5; }
+.miserend-doboz .ml-tetel .ik { justify-self: center; color: var(--lila); font-size: 16px; }
+.miserend-doboz .ml-be { background: var(--halvany); color: var(--lila); font-weight: 700; }
+
+/* Ugrás egy napra */
+.miserend-doboz .ml-naptar { position: absolute; z-index: 20; top: calc(100% - 6px); left: 50%; width: 308px; padding: 10px; border: 1px solid rgba(0,0,0,.15); border-radius: 4px; background: #fff; box-shadow: 0 6px 12px rgba(0,0,0,.175); transform: translateX(-50%); }
+.miserend-doboz .ml-nfej { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; color: var(--tinta); font-size: 15px; font-weight: 700; }
+.miserend-doboz .ml-holep { width: 40px; height: 34px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--lila); font-size: 13px; cursor: pointer; }
+.miserend-doboz .ml-holep:hover { background: var(--halvany); }
+.miserend-doboz .ml-holep:disabled { color: #bbb; background: none; cursor: default; }
+.miserend-doboz .ml-racs { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+.miserend-doboz .ml-racs b { color: var(--halk); font-size: 12px; font-weight: 400; line-height: 24px; text-align: center; }
+.miserend-doboz .ml-d { position: relative; height: 36px; padding: 0 0 7px; border: solid transparent; border-width: 1px 0; background: none; background-clip: padding-box; color: var(--tinta); font-size: 14px; cursor: pointer; }
+.miserend-doboz .ml-d:hover { background-color: #eee; }
+/* Pont azon a napon, amelyiken van alkalom, közvetlenül a száma alatt */
+.miserend-doboz .ml-d.van::after { content: ""; position: absolute; left: calc(50% - 2.5px); top: calc(50% + 6px); width: 5px; height: 5px; border-radius: 50%; background: var(--lila); }
+.miserend-doboz .ml-d.van.mas::after, .miserend-doboz .ml-d.van.elso::after { background: currentColor; }
+.miserend-doboz .ml-d.mas { color: #767676; }
+.miserend-doboz .ml-d:disabled { visibility: hidden; }
+.miserend-doboz .ml-d.sav { background-color: var(--halvany); color: var(--lila); }
+.miserend-doboz .ml-d.bal { border-radius: 6px 0 0 6px; }
+.miserend-doboz .ml-d.jobb { border-radius: 0 6px 6px 0; }
+.miserend-doboz .ml-d.bal.jobb { border-radius: 6px; }
+.miserend-doboz .ml-d.elso { background-color: var(--lila); color: #fff; }
+.miserend-doboz .ml-d.mai:not(.elso) { box-shadow: inset 0 0 0 2px var(--lila); border-radius: 6px; }
+.miserend-doboz .ml-magyarazat { padding: 8px 2px 0 !important; color: var(--halk); font-size: 12px; line-height: 16px; text-align: center; }
+
+/* Alsó sor */
+.miserend-doboz .ml-also { position: relative; }
+.miserend-doboz .ml-eszkozok { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border-top: 1px solid #ddd; border-radius: 0 0 3px 3px; background: #f5f5f5; }
+.miserend-doboz .ml-eszkozok > * + * { border-left: 1px solid #ddd; }
+.miserend-doboz .ml-eszkoz { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 42px; padding: 0; border: 0; background: none; color: var(--tinta); font-size: 13px; line-height: 16px; text-decoration: none; cursor: pointer; }
+.miserend-doboz .ml-eszkoz > span { display: flex; align-items: center; gap: 7px; }
+.miserend-doboz .ml-eszkoz .ml-tova { color: var(--lila); }
+.miserend-doboz .ml-eszkoz:hover, .miserend-doboz .ml-eszkoz[aria-expanded="true"] { background: #ebebeb; }
+.miserend-doboz .ml-eszkoz > .ik:first-child { color: var(--lila); font-size: 15px; }
+.miserend-doboz .ml-kod { position: absolute; z-index: 20; top: calc(100% + 4px); left: var(--szel); right: var(--szel); padding: 12px 14px; border: 1px solid rgba(0,0,0,.15); border-radius: 4px; background: #fff; box-shadow: 0 6px 12px rgba(0,0,0,.175); color: #555; font-size: 13px; line-height: 19px; }
+.miserend-doboz .ml-also > .ml-fel { top: auto; bottom: calc(100% + 4px); box-shadow: 0 -4px 14px rgba(0,0,0,.2); }
+.miserend-doboz .ml-kod code { display: block; margin: 8px 0; padding: 8px 10px; border-radius: 4px; background: #f5f5f5; color: var(--tinta); font-size: 12px; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 575.98px) {
+    .miserend-doboz { --tinta: #1a1a1a; --vonal: #ebebeb; --szel: 16px; }
+    .miserend-doboz .ml-cimke { justify-items: end; }
+    .miserend-doboz .ml-szakasz { border-top: 1px solid var(--vonal); }
+    .miserend-doboz .ml-lap { border-radius: 10px; }
+    .miserend-doboz .ml-lapfej { border-radius: 9px 9px 0 0; }
+    .miserend-doboz .ml-bezar { width: 44px; height: 44px; }
+    .miserend-doboz .ml-lapalj { border-radius: 0 0 9px 9px; }
+    .miserend-doboz .ml-menu { right: 8px; border-radius: 10px; }
+    .miserend-doboz .ml-kod { left: 8px; right: 8px; border-radius: 10px; }
+    body:has(.miserend-doboz .ml-fedo:not([hidden])) .church-fab-direction { display: none; }
+    .miserend-doboz .ml-fej { padding: 2px 5px 2px 13px !important; border-bottom: 1px solid var(--lila) !important; border-radius: 16px 16px 0 0; }
+    .miserend-doboz .ml-fejgombok { gap: 0; }
+    .miserend-doboz .ml-szures { padding: 11px 10px; border-color: transparent; font-size: 14px; font-weight: 600; }
+    .miserend-doboz .ml-datum { flex: 1 1 0; height: 44px; padding: 0; border-radius: 10px; }
+    .miserend-doboz .ml-nyil { width: 44px; height: 44px; border-radius: 10px; font-size: 16px; }
+    .miserend-doboz .ml-nap { grid-template-columns: 81px minmax(0,1fr); column-gap: 9px; min-height: 72px; padding-right: calc(var(--szel) + 14px); }
+    .miserend-doboz .ml-idok, .miserend-doboz .ml-kozelgo { --ido: 50px; --koz: 8px; }
+    .miserend-doboz .ml-kozelgo { grid-template-columns: calc(90px + var(--ido)) minmax(0,1fr); column-gap: var(--koz); min-height: 46px; }
+    .miserend-doboz .ml-egy .ml-tartalom .ml-sor:last-child:nth-child(3) > .ml-szoveg { display: block; white-space: nowrap; }
+    .miserend-doboz .ml-ido { height: 28px; border-radius: 8px; line-height: 28px; }
+    .miserend-doboz .ml-tobb h5 { padding-top: 4px !important; }
+    .miserend-doboz .ml-tobb .ml-reszletek { padding-top: 4px; }
+    .miserend-doboz .ml-lapsor > div > strong { line-height: 28px; }
+    .miserend-doboz .ml-lapalj .btn { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
+    .miserend-doboz .ml-tetel { height: 46px; font-size: 15px; }
+    .miserend-doboz .ml-naptar { left: 8px; right: 8px; width: auto; padding: 6px 8px 12px; border-radius: 10px; transform: none; }
+    .miserend-doboz .ml-holep { width: 46px; height: 44px; font-size: 15px; }
+    .miserend-doboz .ml-d { height: 44px; font-size: 15px; }
+    .miserend-doboz .ml-racs b, .miserend-doboz .ml-magyarazat { font-size: 13px; }
+    .miserend-doboz .ml-uzenet .btn { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 15px; }
+    .miserend-doboz .ml-eszkozok { border-color: var(--vonal); border-radius: 0 0 16px 16px; }
+    .miserend-doboz .ml-eszkozok > * + * { border-color: var(--vonal); }
+    .miserend-doboz .ml-eszkoz { flex-direction: column; gap: 6px; height: 62px; }
+    .miserend-doboz .ml-eszkoz > .ik:first-child { font-size: 18px; }
+    .miserend-doboz .ml-eszkoz > span { gap: 5px; }
+    .miserend-doboz .ml-naptarmenu { left: 8px; right: 8px; width: auto; }
+    .miserend-doboz .ml-szuk { font-size: 15px; }
+}
+@media (max-width: 575.98px) and (min-resolution: 1.5dppx) {
+    .miserend-doboz .ml-ido { line-height: 29px; }
+}
+@media (max-width: 389px) {
+    .miserend-doboz .ml-szuk { font-size: 14px; }
+    .miserend-doboz .ml-idok, .miserend-doboz .ml-kozelgo { --ido: 46px; --koz: 7px; }
+}
+@media (max-width: 374px) {
+    .miserend-doboz .ml-hely { display: none; }
+    .miserend-doboz .ml-fej { padding-right: 3px !important; }
+    .miserend-doboz .ml-szures { padding: 11px 7px; }
+    .miserend-doboz .ml-nap { padding-right: 26px; }
+    .miserend-doboz .ml-nyit { padding-right: 14px; }
+    .miserend-doboz .ml-sor { gap: 6px; }
+    .miserend-doboz .ml-idok, .miserend-doboz .ml-kozelgo { --ido: 44px; --koz: 6px; }
+    .miserend-doboz .ml-idok .ml-ido { font-size: 14px; }
+}
+@media (max-width: 359px) {
+    .miserend-doboz .ml-eszkoz .ml-le, .miserend-doboz .ml-eszkoz .ml-tova { display: none; }
+    .miserend-doboz .ml-tolcser { display: none; }
+    .miserend-doboz .ml-cimke i { padding-left: 0; }
+    .miserend-doboz .ml-nap { padding-right: 17px; }
+    .miserend-doboz .ml-nyit { padding-right: 6px; }
+    .miserend-doboz .ml-idok, .miserend-doboz .ml-kozelgo { --ido: 38px; }
+    .miserend-doboz .ml-idok .ml-ido { font-size: 13px; }
+}
+@media (max-width: 339px) {
+    .miserend-doboz .ml-datum { font-size: 16px; }
+    .miserend-doboz .ml-szuk { font-size: 13px; }
+    .miserend-doboz .ml-datum .ml-le { display: none; }
+    .miserend-doboz .ml-szures { padding: 11px 6px; font-size: 13px; }
+}
+
+/* Álló tableten három oszlop van, ezért a doboz olyan keskeny, mint telefonon. */
+@media (min-width: 768px) and (max-width: 991.98px) {
+    .miserend-doboz .ml-fejgombok { gap: 5px; }
+    .miserend-doboz .ml-szures { padding: 4px 8px; }
+    .miserend-doboz .ml-tolcser, .miserend-doboz .ml-hely { display: none; }
+    .miserend-doboz .ml-cimke i { padding-left: 0; }
+    .miserend-doboz .ml-datum { flex: 1 1 0; padding: 0; }
+    .miserend-doboz .ml-szuk { font-size: 15px; }
+    .miserend-doboz .ml-nap { grid-template-columns: 81px minmax(0,1fr); column-gap: 9px; padding-right: 26px; }
+    .miserend-doboz .ml-nyit { padding-right: 14px; }
+    .miserend-doboz .ml-sor { gap: 6px; }
+    .miserend-doboz .ml-idok, .miserend-doboz .ml-kozelgo { --ido: 46px; --koz: 7px; }
+    .miserend-doboz .ml-idok .ml-ido { font-size: 14px; }
+    .miserend-doboz .ml-kozelgo { grid-template-columns: calc(90px + var(--ido)) minmax(0,1fr); column-gap: var(--koz); }
+    .miserend-doboz .ml-egy .ml-tartalom .ml-sor:last-child:nth-child(3) > .ml-szoveg { display: block; white-space: nowrap; }
+    .miserend-doboz .ml-naptar { left: 8px; right: 8px; width: auto; transform: none; }
+    .miserend-doboz .ml-kod, .miserend-doboz .ml-naptarmenu { left: 8px; right: 8px; width: auto; }
+    .miserend-doboz .ml-eszkoz { flex-direction: column; gap: 6px; height: 58px; }
+    .miserend-doboz .ml-eszkoz > .ik:first-child { font-size: 16px; }
+    .miserend-doboz .ml-eszkoz > span { gap: 5px; }
+}
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .miserend-doboz .ml-datum { padding: 0; font-size: 17px; }
+}
+
+/* Telefonon a bal oldalsáv a főoszlop alá kerül, de a HTML-ben előtte áll. Amíg a jobb oldalsáv
+   be nem töltődik, ne látsszon, különben felvillanna a miserend helyén. */
+@media (max-width: 767.98px) {
+    .church-site-sidebar-holder:not(:has(> .church-site-right-sidebar)) > .church-site-left-sidebar { display: none; }
+}

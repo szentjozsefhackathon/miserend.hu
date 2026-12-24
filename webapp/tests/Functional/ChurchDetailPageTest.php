@@ -161,6 +161,68 @@ final class ChurchDetailPageTest extends FunctionalTestCase
         );
     }
 
+    /** A miserend doboza a böngészőben lapozódik és szűrődik, és szűréskor semmi nem mozdul el. */
+    public function testScheduleBoxPagesAndFiltersWithoutLayoutShift(): void
+    {
+        $this->client->request('GET', '/templom/1155');
+        $this->client->waitFor('.miserend-doboz .ml-nap', 10);
+
+        $eredmeny = $this->client->executeScript(
+            "var doboz = document.querySelector('.miserend-doboz'), egy = function (s) { return doboz.querySelector(s); };
+             var allapot = function () { return {
+                 hossz: document.documentElement.scrollHeight,
+                 napok: doboz.querySelectorAll('.ml-het > .ml-nap').length,
+                 cim: egy('.ml-datum').textContent.trim(),
+                 szuro: egy('.ml-tolcser + span').textContent
+             }; };
+             var elotte = allapot();
+             egy('[data-tesz=kovHet]').click();
+             var kovetkezo = allapot();
+             egy('[data-ertek=szuroNyitva]').click();
+             egy('[data-tesz=szur][data-ertek=mise]').click();
+             return {elotte: elotte, kovetkezo: kovetkezo, szurve: allapot(), regiNaptar: !!document.querySelector('app-root')};"
+        );
+
+        self::assertSame(7, $eredmeny['elotte']['napok']);
+        self::assertNotSame($eredmeny['elotte']['cim'], $eredmeny['kovetkezo']['cim']);
+        self::assertSame($eredmeny['kovetkezo']['hossz'], $eredmeny['szurve']['hossz']);
+        self::assertSame('Mise(félék)', $eredmeny['szurve']['szuro']);
+        self::assertFalse($eredmeny['regiNaptar'], 'egy oldalon egy miserend van');
+    }
+
+    /** A levágott megjegyzés az egér alatt egészben olvasható, és a sor kattintásra ott is kinyílik. */
+    public function testScheduleBoxShowsCutNoteOnHover(): void
+    {
+        $this->client->request('GET', '/templom/1155');
+        $this->client->waitFor('.miserend-doboz .ml-nap', 10);
+
+        $eredmeny = $this->client->executeScript(
+            "var doboz = document.querySelector('.miserend-doboz'), hossz = function () { return document.documentElement.scrollHeight; };
+             // Az első hét, amelyikben van megjegyzés: a mai hétben nem mindig van.
+             for (var i = 0; i < 52 && !doboz.querySelector('.ml-idok .ml-sor'); i++) doboz.querySelector('.ml-nyil[aria-label=\"Következő hét\"]').click();
+             var reszlet = doboz.querySelector('.ml-idok .ml-sor'), szoveg = reszlet.querySelector('.ml-szoveg');
+             var ramegy = function () {
+                 var elotte = hossz();
+                 reszlet.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'}));
+                 var b = doboz.querySelector('.ml-buborek'), kozben = hossz();
+                 doboz.dispatchEvent(new PointerEvent('pointerleave', {pointerType: 'mouse'}));
+                 return {szoveg: b && b.textContent, mozdult: kozben !== elotte};
+             };
+             szoveg.textContent = 'rövid';
+             var rovid = ramegy();
+             szoveg.textContent = 'nagyon hosszú megjegyzés '.repeat(20);
+             var hosszu = ramegy(), eltunt = !doboz.querySelector('.ml-buborek');
+             szoveg.click();
+             return {rovid: rovid, hosszu: hosszu, eltunt: eltunt, nyitva: !!doboz.querySelector('.ml-lap')};"
+        );
+
+        self::assertNull($eredmeny['rovid']['szoveg'], 'ami kifér, ahhoz nem kell buborék');
+        self::assertSame(str_repeat('nagyon hosszú megjegyzés ', 20), $eredmeny['hosszu']['szoveg']);
+        self::assertFalse($eredmeny['hosszu']['mozdult'], 'a buborék a lap fölött lebeg');
+        self::assertTrue($eredmeny['eltunt']);
+        self::assertTrue($eredmeny['nyitva']);
+    }
+
     public function testPhotosRenderIfPresent(): void
     {
         $churchId = $this->getFirstChurchId() ?? 1;

@@ -3,10 +3,11 @@
    Így nincs két idegen hoszt a térképes oldalak kritikus útján, és nem
    tölthetünk be háromféle Leaflet-verziót három sablonból (itt 1.7.1 volt,
    a stat.twig-ben 1.9.3, a church/create.twig-ben 1.9.4). Egységesen 1.9.4. #}
+{# defer: a térkép programja a lap kirajzolása után jön, nem veszi el a sávszélességet a szövegtől. #}
 <link rel="stylesheet" href="/node_modules/leaflet/dist/leaflet.css"/>
-<script src="/node_modules/leaflet/dist/leaflet.js"></script>
-<script src="/node_modules/leaflet-textpath/leaflet.textpath.js"></script>
-<script src="/node_modules/leaflet-polylinedecorator/dist/leaflet.polylineDecorator.js"></script>
+<script src="/node_modules/leaflet/dist/leaflet.js" defer></script>
+<script src="/node_modules/leaflet-textpath/leaflet.textpath.js" defer></script>
+<script src="/node_modules/leaflet-polylinedecorator/dist/leaflet.polylineDecorator.js" defer></script>
 
 <style>
     /* Map Popup Weekend Masses Styling */
@@ -112,5 +113,5 @@
         autoGeoLocation: {% if enableAutoGeoLocation is defined and enableAutoGeoLocation %}true{% else %}false{% endif %}
     };
 </script>
-<script src="/js/map-tiles.js"></script>
-<script src="/js/church-map.js"></script>
+<script src="/js/map-tiles.js" defer></script>
+<script src="/js/church-map.js" defer></script>
