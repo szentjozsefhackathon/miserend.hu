@@ -191,10 +191,10 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                     $changes = $sug->changes ?? [];
 
                     if ($sug->mass_state === 'NEW') {
-                        CalMass::create($changes);
+                        CalMass::create(CalMass::withoutPeriodIfOneOff($changes));
                     } elseif ($sug->mass_state === 'MODIFIED') {
                         $mass = CalMass::findOrFail($massId);
-                        $mass->update($changes);
+                        $mass->update(CalMass::withoutPeriodIfOneOff($changes, $mass));
                     } elseif ($sug->mass_state === 'DELETED') {
                         CalMass::where('id', $massId)->delete();
                     }

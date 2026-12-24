@@ -72,6 +72,27 @@ SELECT COUNT(*) FROM information_schema.TABLES
 -- 1 -> még kell
 ```
 
+### `1000-egyszeri-alkalom-idoszak.sql`
+
+Az egyszeri alkalomról leveszi a régi időszakot és kizárásokat (#1000). Az ismétlődőből
+egyszerire átírt mise megtartotta őket, és az időszak-példányok első napjára került, a
+saját napján nem jelent meg. A dátumhoz nem nyúl. A kódtól független, a deploy előtt is
+futtatható; újrafuttatható. Az `updated_at` a mai budapesti nap lesz, így a következő
+`updateMasses` teljes újraindexelést indít.
+
+Előbb kilistázza, amit átír. Ahol az `idoszak_elejen` 1, ott a mise napja egy
+időszak-példány első napja: azt a régi szerkesztő újramentése odatolhatta, az eredeti
+napot kézzel kell megnézni.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE (period_id IS NOT NULL OR experiod IS NOT NULL OR manual_experiod IS NOT NULL)
+   AND (rrule IS NULL OR JSON_TYPE(rrule) NOT IN ('OBJECT', 'ARRAY') OR JSON_LENGTH(rrule) = 0
+        OR (JSON_VALUE(rrule, '$.freq') = 'daily' AND JSON_VALUE(rrule, '$.count') = 1));
+-- >0 -> még kell
+```
+
 ### `431-alkalom-sajat-helyszin.sql`
 
 Három oszlop a `cal_masses`-re: az alkalom saját helyszíne, ha nem a templomban van
