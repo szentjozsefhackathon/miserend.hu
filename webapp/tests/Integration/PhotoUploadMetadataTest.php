@@ -184,6 +184,8 @@ final class PhotoUploadMetadataTest extends TestCase {
 
         $photo = new TesztKepkonyvtarPhoto();
         $photo->church_id = $this->churchId;
+        // #946: a jóváhagyott kép útja; a függőét a PhotoApprovalTest méri.
+        $photo->status = \Eloquent\Photo::JOVAHAGYOTT;
         $photo->flag = 'n';
         $photo->weight = 0;
 

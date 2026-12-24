@@ -92,6 +92,7 @@ ALTER TABLE confessions ADD COLUMN IF NOT EXISTS `until` DATETIME NULL,
   ADD COLUMN IF NOT EXISTS user_id INT(11) NULL, ADD COLUMN IF NOT EXISTS confessor VARCHAR(100) NULL;
 ALTER TABLE external_calendars ADD COLUMN IF NOT EXISTS last_error TEXT NULL,
   ADD COLUMN IF NOT EXISTS last_error_at DATETIME NULL;
+UPDATE photos SET uploaded_by_user_id = 987654, reviewed_by_user_id = 987654 ORDER BY id LIMIT 5;
 
 UPDATE templomok SET kontakt = 'Szivargas Kapcsolattarto', kontaktmail = 'szivargas.kontakt@example.com',
   adminmegj = 'szivargas adminmegj', letrehozta = 'szivargas_l', modositotta = 'szivargas_m',
@@ -103,6 +104,8 @@ INSERT INTO external_calendars (church_id, name, url) VALUES
   (1254, 'privat', 'https://calendar.google.com/calendar/ical/c_abc%40group.calendar.google.com/private-szivargas0123456789/basic.ics'),
   (1254, 'gmail', 'https://calendar.google.com/calendar/ical/szivargas.plebanos%40gmail.com/public/basic.ics'),
   (1254, 'token', 'https://naptar.example.com/feed.ics?token=szivargas');
+INSERT INTO photos (church_id, filename, title, uploaded_by_user_id, status) VALUES
+  (1254, 'szivargas-fuggo.jpg', 'szivargas fuggo kep', 2, 'pending');
 INSERT INTO confessions (deduplicationId, church_id, local_id, fulldata, status, user_id, confessor)
   VALUES (UUID(), 1254, 1, '{}', 'ON', 2, 'Szivargas Gyontato');
 INSERT INTO cal_suggestion_packages (church_id, sender_name, sender_email, sender_message)
@@ -141,6 +144,7 @@ fresh_out
 if run_dump; then ok "0 a kilépési kód"; else hiba "a szkript elhasalt"; tail -20 "$WORK/run.log" >&2; fi
 [ "$(state)" = "$before" ] && ok "a forrás változatlan, ideiglenes adatbázis nem maradt" || hiba "a forrás megváltozott"
 leak="$(grep -rli szivargas "$WORK/initdb.d" || true)"
+grep -q 987654 "$WORK/initdb.d/data/photos.sql" && hiba "felhasználó-azonosító a képeknél" || ok "a képeknél nincs felhasználó-azonosító"
 [ -z "$leak" ] && ok "nincs minta-adat a kimenetben" || hiba "minta-adat a kimenetben: $(echo $leak)"
 if [ ! -s "$WORK/argv.log" ]; then hiba "nincs parancssor-napló"
 elif grep -q -- "$PW" "$WORK/argv.log"; then hiba "a jelszó a parancssorban"
@@ -153,7 +157,8 @@ echo "Friss adatbázis a kimenetből:"
 if start_db "$ID-new" "$WORK/initdb.d"; then
   ok "elindult"
   for t in templomok cal_masses photos external_calendars egyhazmegye; do
-    a="$(sql "$ID-src" -e "SELECT COUNT(*) FROM \`$t\`")"
+    # A jóváhagyásra váró kép szándékosan marad ki.
+    a="$(sql "$ID-src" -e "SELECT COUNT(*) FROM \`$t\` $([ "$t" = photos ] && echo "WHERE status = 'approved'")")"
     b="$(sql "$ID-new" -e "SELECT COUNT(*) FROM \`$t\`")"
     [ "$a" = "$b" ] && ok "$t: $b sor" || hiba "$t: $a sor helyett $b"
   done

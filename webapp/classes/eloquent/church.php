@@ -567,8 +567,45 @@ class Church extends \Illuminate\Database\Eloquent\Model {
 
         return $church;
         }   
+    /*
+     * #946: CSAK a jóváhagyott képek. Minden nyilvános kimenet ezt használja: a
+     * templomoldal és az og:image, a térkép-végpont, a gyűjtőoldal, az API `photos`
+     * mezője és az sqlite-export `kep` oszlopa.
+     *
+     * Globális scope-ot szándékosan nem tettem a Photo-ra. A függő képet a szerkesztőnek
+     * (a templomhoz kötött keresés, #870), az előnézetnek, a jóváhagyásnak, a törlésnek
+     * (Church::delete(), Photo::delete()) és a heti méretpótló cronnak is látnia kell:
+     * ezekben mind `withoutGlobalScope()` kellene, és ahol elmarad, ott a függő kép csendben
+     * kimarad — a templom törlésekor például a sora és a fájlja megmarad. Helyette minden
+     * nyilvános kimenet az `approved()` scope-on megy át; a közvetlen `Photo::`
+     * lekérdezéseket a PendingPhotoExposureTest forrásszinten őrzi.
+     */
     public function photos() {
-        return $this->hasMany('\Eloquent\Photo')->ordered();
+        return $this->hasMany('\Eloquent\Photo')->approved()->ordered();
+    }
+
+    /** #946: minden kép, a jóváhagyásra várók elöl — a szerkesztőnek. */
+    public function allPhotos() {
+        return $this->hasMany('\Eloquent\Photo')
+                ->orderByRaw("COALESCE(photos.status, 'pending') = 'pending' DESC")
+                ->ordered();
+    }
+
+    /** #946: a jóváhagyásra váró képek. */
+    public function pendingPhotos() {
+        return $this->hasMany('\Eloquent\Photo')->pending();
+    }
+
+    public function getHasPendingPhotosAttribute(): bool {
+        return $this->pendingPhotos()->exists();
+    }
+
+    /**
+     * #946: van-e jóváhagyásra váró kép — csak annak, aki jóvá is hagyhatja. A templomoldal
+     * fotó-ikonja ebből jelez; másnak a függő kép létezése sem derülhet ki.
+     */
+    public function hasPendingPhotosFor(\User $user): bool {
+        return (int) $user->uid > 0 && $this->checkWriteAccess($user) && $this->hasPendingPhotos;
     }
 
     public function getMassRRulesByPeriodAttribute()

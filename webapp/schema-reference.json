@@ -2113,6 +2113,30 @@
           "default": "i",
           "extra": ""
         },
+        "status": {
+          "type": "enum('pending','approved')",
+          "nullable": true,
+          "default": "pending",
+          "extra": ""
+        },
+        "uploaded_by_user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "reviewed_by_user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "reviewed_at": {
+          "type": "datetime",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
         "height": {
           "type": "int(11)",
           "nullable": true,
@@ -2155,6 +2179,13 @@
           "unique": true,
           "columns": [
             "id"
+          ]
+        },
+        "status_church": {
+          "unique": false,
+          "columns": [
+            "status",
+            "church_id"
           ]
         }
       }

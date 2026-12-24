@@ -987,6 +987,8 @@
 	{% if "miserend" in user.roles %}
         <div id="dashboard" style="margin-top:12px">		
 			<!-- <h3>Miserend adminisztrátorok számára</h3> -->            
+            {# #946 #}
+            {% include '_admindashboard_photos.twig' %}
             {% if admindashboard.suggestion_packages %}
                 {% include '_admindashboard_suggestion_packages.twig' %}
             {% endif %}

@@ -6,10 +6,30 @@ use Illuminate\Database\Capsule\Manager as DB;
 
 class UploadImage extends Html {
 
+    public $tid;
+    public $church;
+    public $pageDescription;
+    public $uploadLimits;
+    public $photo;
+
+    /** #946: a feltöltött kép jóváhagyásra fog-e várni (a látogató jogai szerint). */
+    public bool $fuggoLesz = false;
+
+    /** @var class-string<\Eloquent\Photo> a tesztek ideiglenes képkönyvtárához cserélik */
+    protected string $photoOsztaly = \Eloquent\Photo::class;
+
     public function __construct($path) {
         $this->tid = $path[0];
         $this->church = \Eloquent\Church::find($this->tid);
+        // #946: eddig semmi nem nézte, létezik-e a templom — a feltöltés a semmibe ment.
+        if (!$this->church) {
+            throw new \Exception('Nincs ilyen templom.');
+        }
         $this->pageDescription = 'új kép feltöltése';
+
+        // #946: az űrlap előre megmondja, ha a kép jóváhagyásra fog várni.
+        global $user;
+        $this->fuggoLesz = \Eloquent\Photo::kezdoAllapot($user, $this->church) === \Eloquent\Photo::FUGGO;
 
         // Get PHP upload limits
         $this->uploadLimits = $this->getUploadLimits();
@@ -71,77 +91,15 @@ class UploadImage extends Html {
 
     function ajax() {
         try {
-            $tid = \Request::IntegerRequired('tid');
-            if ($tid != $this->tid) {
-                throw new \Exception("The church.id of the page and the form are not the same.");
-            }
+            global $user;
+            // Fájl nélküli kérésre is értelmes hiba („No file was uploaded."), ne TypeError.
+            $fajl = $_FILES["FileInput"] ?? ['error' => UPLOAD_ERR_NO_FILE];
+            $response = $this->feltoltes($fajl, $user, (string) \Request::Text('description'));
 
-            $photo = new \Eloquent\Photo();
-            $photo->church_id = $this->church->id;
-            $photo->uploadFile($_FILES["FileInput"]);
-
-            $photo->title = htmlspecialchars(\Request::Text('description'));
-            $photo->save();
-            
-            // Set JSON response header
             header('Content-Type: application/json');
-            
-            // Prepare success response
-            $response = [
-                'success' => true,
-                'message' => 'Siker! Feltöltöttük. Jöhet a következő!',
-                'image_url' => $photo->smallUrl,
-                'photo_id' => $photo->id,
-                'html' => "Siker! Feltöltöttük. Jöhet a következő!<br/><img src='" . $photo->smallUrl . "' class='img-thumbnail' style='max-width: 200px;'>"
-            ];
+            echo json_encode($response);
+            exit;
 
-            $this->photo = $photo;
-        
-        
-        /*
-         * miserend adminiok
-         * egyházmegyei felelős(ök)
-         * templom feltöltésre jogosult felhasználó
-         */
-        $emails = [];        
-        /* Miserend Adminok */
-        $admins = DB::table('user')->where('jogok','LIKE','%miserend%')->where('notifications',1)->get();
-        foreach($admins as $admin) {
-           $emails[$admin->email] = ['image_admin',$admin->email,$admin];
-        }              
-        /* Egyházmegyei felelős (csak felhasználónév alapján) */
-        $responsabile = DB::table('egyhazmegye')->select('user.*')->where('egyhazmegye.id',$this->church->egyhazmegye)->leftJoin('user','user.login','=','egyhazmegye.felelos')->where('notifications',1)->first();
-        if($responsabile) {
-            $emails[$responsabile->email] = ['image_diocese', $responsabile->email, $responsabile];
-        }
-        /* Templom felelősök — #819: a származtatott gondnokok is (l. notifiableHolders()). */
-        $churchHolders = $this->church->notifiableHolders();
-        foreach($churchHolders as $churchHolder) {
-            $emails[$churchHolder->email] = ['image_responsible', $churchHolder->email, $churchHolder];
-        }
-        
-        foreach($emails as $email) {
-            // #872: napi/heti összefoglalónál egy sor a várólistára, nem külön levél.
-            if (isset($email[2]) && \DigestQueue::halaszt(
-                    $email[2],
-                    'image',
-                    (int) $this->church->id,
-                    'Új kép érkezett',
-                    '/templom/' . (int) $this->church->id . '/editphotos')) {
-                continue;
-            }
-
-            if(isset($email[2])) $this->addressee = $email[2];
-            else $this->addressee = false;
-            $mail = new \Eloquent\Email();                
-            $mail->render($email[0],$this);
-            $mail->send($email[1]);
-        }
-        
-        // Send JSON response
-        echo json_encode($response);
-        exit;
-        
         } catch (\Exception $e) {
             // Set JSON response header for errors too
             header('Content-Type: application/json');
@@ -166,6 +124,44 @@ class UploadImage extends Html {
             echo json_encode($errorResponse);
             exit;
         }
+    }
+
+    /**
+     * #946: a feltöltés és a válasz — az ajax()-tól külön, mert az kiír és kilép.
+     *
+     * A feltöltő a munkamenet felhasználója: a webes űrlap a saját oldalunkról jön, CSRF-
+     * tokennel (az API-nál ez nem így van, ott csak a token azonosít). Írási jog nélkül a
+     * kép jóváhagyásra vár (Photo::feltolt()): a válaszban sincs róla kép, mert a feltöltő a
+     * függő kép előnézetét nem nyithatja meg. Az értesítés is a modellben van, hogy az API-s
+     * feltöltés se maradjon néma.
+     */
+    public function feltoltes(array $fajl, \User $feltolto, string $leiras): array {
+        $tid = \Request::IntegerRequired('tid');
+        if ($tid != $this->tid) {
+            throw new \Exception("The church.id of the page and the form are not the same.");
+        }
+
+        $photo = $this->photoOsztaly::feltolt($fajl, $this->church, $feltolto, htmlspecialchars($leiras));
+        $this->photo = $photo;
+
+        if ($photo->isPending()) {
+            $uzenet = 'Köszönjük! A kép jóváhagyás után jelenik meg a templom oldalán.';
+            return [
+                'success' => true,
+                'status' => $photo->status,
+                'message' => $uzenet,
+                'photo_id' => $photo->id,
+                'html' => $uzenet,
+            ];
+        }
+        return [
+            'success' => true,
+            'status' => $photo->status,
+            'message' => 'Siker! Feltöltöttük. Jöhet a következő!',
+            'image_url' => $photo->smallUrl,
+            'photo_id' => $photo->id,
+            'html' => "Siker! Feltöltöttük. Jöhet a következő!<br/><img src='" . $photo->smallUrl . "' class='img-thumbnail' style='max-width: 200px;'>"
+        ];
     }
 
 }

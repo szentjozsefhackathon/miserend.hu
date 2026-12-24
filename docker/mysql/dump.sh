@@ -106,6 +106,13 @@ sanitize=(
   "photos.reviewed_by_user_id=NULL"
 )
 
+# Sorok, amelyek nem mehetnek ki: "tábla.oszlop=feltétel", a feltételnek megfelelő sor marad.
+# Csak kitakarított táblánál él, és ha az oszlop nincs meg, a szabály kimarad.
+keep_rows=(
+  # #946: a jóváhagyásra váró kép (cím, fájlnév) még nem nyilvános
+  "photos.status=status = 'approved'"
+)
+
 # A jelszót a kliensek a környezetből veszik: a parancssorban a `ps` bárkinek megmutatná.
 export MYSQL_PWD="$PASS"
 MYSQL=(mariadb -h "$HOST" -u "$USER" -N -B)
@@ -128,7 +135,7 @@ trap 'exit 143' TERM
 # A tábla oszlopai, a takarítandók helyén a szabály kifejezésével. Ha volt ilyen, a
 # tábla kitakarítva kerül a SAFE_DB-be, és onnan megy ki (SRC_DB); különben a forrásból.
 copy_sanitized() {
-  local t="$1" cols col rule expr names="" values="" n=0
+  local t="$1" cols col rule expr names="" values="" where="1" n=0
   cols="$("${MYSQL[@]}" -e "SELECT column_name FROM information_schema.columns
     WHERE table_schema = '$DB' AND table_name = '$t' AND is_generated = 'NEVER'
     ORDER BY ordinal_position")"
@@ -140,6 +147,9 @@ copy_sanitized() {
         n=$((n + 1))
       fi
     done
+    for rule in "${keep_rows[@]}"; do
+      if [ "${rule%%=*}" = "$t.$col" ]; then where="${rule#*=}"; fi
+    done
     names="$names${names:+, }\`$col\`"
     values="$values${values:+, }$expr"
   done <<< "$cols"
@@ -148,7 +158,7 @@ copy_sanitized() {
   [ "$n" -gt 0 ] || return 0
   "${MYSQL[@]}" -e "SET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO';
     CREATE TABLE \`$SAFE_DB\`.\`$t\` LIKE \`$DB\`.\`$t\`;
-    INSERT INTO \`$SAFE_DB\`.\`$t\` ($names) SELECT $values FROM \`$DB\`.\`$t\`;"
+    INSERT INTO \`$SAFE_DB\`.\`$t\` ($names) SELECT $values FROM \`$DB\`.\`$t\` WHERE $where;"
   SRC_DB="$SAFE_DB"
 }
 
