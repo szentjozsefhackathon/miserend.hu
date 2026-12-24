@@ -1,4 +1,4 @@
-import {Component, HostListener, OnInit, ViewChild} from '@angular/core';
+import {Component, HostListener, OnInit, ViewChild, ChangeDetectionStrategy} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {ChurchCalendarComponent} from '../church-calendar/church-calendar.component';
 import {Church, ChurchFamilyMember} from '../../model/church';
@@ -15,6 +15,7 @@ import {SpinnerService} from '../../services/spinner.service';
     ChurchCalendarComponent
   ],
   templateUrl: './church.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './church.component.css'
 })
 export class ChurchComponent implements OnInit {

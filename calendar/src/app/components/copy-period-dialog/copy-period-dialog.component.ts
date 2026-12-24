@@ -1,4 +1,4 @@
-import {Component, Inject, OnInit} from '@angular/core';
+import {Component, Inject, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {MatDialogModule, MAT_DIALOG_DATA, MatDialogRef} from '@angular/material/dialog';
 import {MatFormFieldModule} from '@angular/material/form-field';
@@ -41,6 +41,7 @@ interface PeriodWithColor extends Period {
     TranslatePipe
   ],
   templateUrl: './copy-period-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './copy-period-dialog.component.css'
 })
 export class CopyPeriodDialogComponent implements OnInit {

@@ -9,7 +9,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ## Tech Stack
 
 - **Backend**: PHP 8.4, Twig 3.0, Laravel Eloquent ORM, Apache
-- **Frontend**: Angular 21 (standalone components), FullCalendar 6, Angular Material 21, Bootstrap 5 + jQuery (legacy)
+- **Frontend**: Angular 22 (standalone components), FullCalendar 6, Angular Material 22, Bootstrap 5 + jQuery (legacy)
 - **Database**: MySQL 8.0, Elasticsearch 8 (full-text search)
 - **Testing**: PHPUnit 10, Symfony Panther 2 (E2E), Karma + Jasmine (Angular)
 - **Infrastructure**: Docker Compose, Node.js 26 (LTS)

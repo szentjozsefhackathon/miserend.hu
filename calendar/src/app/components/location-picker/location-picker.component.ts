@@ -1,6 +1,7 @@
 import {
   AfterViewInit, Component, ElementRef, EventEmitter, Input, OnChanges,
-  OnDestroy, Output, SimpleChanges, ViewChild
+  OnDestroy, Output, SimpleChanges, ViewChild,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import {CommonModule} from '@angular/common';
 import {TranslatePipe} from '@ngx-translate/core';
@@ -32,6 +33,7 @@ export interface PickedLocation {
   standalone: true,
   imports: [CommonModule, TranslatePipe],
   templateUrl: './location-picker.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./location-picker.component.css'],
 })
 export class LocationPickerComponent implements AfterViewInit, OnChanges, OnDestroy {

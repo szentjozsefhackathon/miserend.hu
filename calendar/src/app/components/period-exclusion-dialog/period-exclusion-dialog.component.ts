@@ -1,4 +1,4 @@
-import {Component, Inject} from '@angular/core';
+import {Component, Inject, ChangeDetectionStrategy} from '@angular/core';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -25,6 +25,7 @@ export interface PeriodExclusionDialogData {
     MatButton
   ],
   templateUrl: './period-exclusion-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './period-exclusion-dialog.component.css'
 })
 export class PeriodExclusionDialogComponent {
