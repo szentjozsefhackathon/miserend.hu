@@ -205,8 +205,6 @@ final class ScheduleBoxTest extends TestCase {
             }
         };
         $fajl = PATH . 'fajlok/tmp/unnepnevek_2099.json';
-        $kapcsolo = getenv('EXTERNAL_APIS_OFFLINE');
-        putenv('EXTERNAL_APIS_OFFLINE=0');
         try {
             self::assertSame([], \ScheduleBox::feastsOfYear(2099, $forras));
             self::assertSame([], \ScheduleBox::feastsOfYear(2099, $forras));
@@ -221,7 +219,6 @@ final class ScheduleBoxTest extends TestCase {
             self::assertSame(['2099-12-25' => 'Karácsony'], \ScheduleBox::feastsOfYear(2099, $forras), 'ha a forrás nem elérhető, a régi marad');
         } finally {
             @unlink($fajl);
-            putenv('EXTERNAL_APIS_OFFLINE' . ($kapcsolo === false ? '' : '=' . $kapcsolo));
         }
     }
 }

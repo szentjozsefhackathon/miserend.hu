@@ -250,9 +250,7 @@ class ScheduleBox {
         }
         // Ha a forrás épp nem elérhető, a régi nevek jobbak a semminél.
         $unnepek = $unnepek ?: ($regi ?? []);
-        if (!\ExternalApi\ExternalApi::isOffline()) {
-            @file_put_contents($fajl, json_encode($unnepek, JSON_UNESCAPED_UNICODE), LOCK_EX);
-        }
+        @file_put_contents($fajl, json_encode($unnepek, JSON_UNESCAPED_UNICODE), LOCK_EX);
         return $unnepek;
     }
 }
