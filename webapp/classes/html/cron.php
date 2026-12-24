@@ -88,29 +88,13 @@ class Cron extends Html {
     }
 
     private function run(): void {
-        if($jobId = \Request::Integer('cron_id')) {
+        if ($jobId = \Request::Integer('cron_id')) {
             $nextjob = \Eloquent\Cron::find($jobId);
-			if (!$nextjob) return;
+        } else {
+            // A legrégebben esedékes munka, amelyiknek most nyitva van az ablaka.
+            $nextjob = \Eloquent\Cron::nextDue();
         }
-		
-		else {
-            $jobs = \Eloquent\Cron::nextJobs()->get();
-			
-			if(count($jobs) < 1) 
-				return;
-			
-			foreach($jobs as $job) {
-				if( 
-					( $job->from == '' AND $job->until == '' ) or
-					( strtotime($job->from) < time() AND time() < strtotime($job->until) )
-				) {
-						// Itt az idő vagy nem kell idő
-						$nextjob = $job; 
-						break;
-				} 				
-			}			
-		}
-		if(!$nextjob) return;
+        if (!$nextjob) return;
 		
 		$job = $nextjob;
         $job->attempts++;
