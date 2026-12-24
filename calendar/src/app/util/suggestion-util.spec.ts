@@ -2,6 +2,8 @@ import {SuggestionUtil} from './suggestion-util';
 import {Mass} from '../model/mass';
 import {Rite} from '../enum/rites';
 import {MassState, Suggestion} from '../model/suggestion';
+import {MassType} from '../enum/types';
+import {Day} from '../enum/day';
 
 function makeMass(overrides: Partial<Mass> = {}): Mass {
   return {
@@ -114,6 +116,86 @@ describe('SuggestionUtil.isMassUnchanged (#352)', () => {
     const modified = makeMass({id: 5, comment: null});
 
     expect(SuggestionUtil.isMassUnchanged(original, modified)).toBe(false);
+  });
+});
+
+describe('SuggestionUtil.isMassUnchanged: a szerverről jött alak (#1034)', () => {
+
+  /** A tárolt szabály: a MySQL rendezett kulcsaival, a régi import `until`-jával (Advent). */
+  const tarolt = (until: string | null = '2026-12-24T23:59:59'): any =>
+    ({freq: 'weekly', until, dtstart: '2026-11-29T07:00:00', byweekday: [Day.MO, Day.FR]});
+  /** Ahogy a szerkesztő visszaadja: a saját kulcssorrendjével, az időszak végével. */
+  const szerkesztett = (until: string | null = '2026-12-23T23:59'): any =>
+    ({dtstart: '2026-11-29T07:00:00', until, freq: 'weekly', byweekday: [Day.MO, Day.FR]});
+
+  it('csak a szabály kulcsainak sorrendje más: változatlan', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({periodId: 15, rrule: tarolt('2026-12-23T23:59')}),
+      makeMass({periodId: 15, rrule: szerkesztett('2026-12-23T23:59')}),
+    )).toBeTrue();
+  });
+
+  it('időszakos mise: a régi until és az időszak vége ugyanaz a határ', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({periodId: 15, rrule: tarolt()}),
+      makeMass({periodId: 15, rrule: szerkesztett()}),
+    )).toBeTrue();
+  });
+
+  it('időszak nélkül a tárolt until a határ: az eltérése változás', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({periodId: null, rrule: tarolt()}),
+      makeMass({periodId: null, rrule: szerkesztett()}),
+    )).toBeFalse();
+  });
+
+  it('másik időszakban az until eltérése is változás', () => {
+    const [javaslat] = SuggestionUtil.generateSuggestions(
+      new Map([[1, makeMass({periodId: 15, rrule: tarolt()})]]),
+      new Map([[1, makeMass({periodId: 10, rrule: szerkesztett('2026-12-31T23:59')})]]),
+      [],
+    );
+
+    expect(javaslat.changes['rrule'].until).toBe('2026-12-31T23:59');
+  });
+
+  it('az until eltűnése változás: a naptár határ nélkül ismételné', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({periodId: 15, rrule: tarolt()}),
+      makeMass({periodId: 15, rrule: szerkesztett(null)}),
+    )).toBeFalse();
+  });
+
+  it('egyetlen alkalom (count: 1): az until hiánya nem változás', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({periodId: 38, rrule: {freq: 'yearly', count: 1, until: '2026-05-25T23:59:59', dtstart: '2026-05-25T10:00:00'} as any}),
+      makeMass({periodId: 38, rrule: {dtstart: '2026-05-25T10:00:00', freq: 'yearly', count: 1} as any}),
+    )).toBeTrue();
+  });
+
+  it('a szabály valódi változása a szerkesztő alakjában megy ki', () => {
+    const modositott = {...szerkesztett(), byweekday: [Day.MO, Day.WE, Day.FR]};
+    const [javaslat] = SuggestionUtil.generateSuggestions(
+      new Map([[1, makeMass({periodId: 15, rrule: tarolt()})]]),
+      new Map([[1, makeMass({periodId: 15, rrule: modositott})]]),
+      [],
+    );
+
+    expect(javaslat.changes).toEqual({rrule: modositott});
+  });
+
+  it('a null megjegyzés és típuslista ugyanaz, mint az üres', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({comment: null, types: null}),
+      makeMass({comment: '', types: []}),
+    )).toBeTrue();
+  });
+
+  it('a kitöltött típuslista a null-hoz képest változás', () => {
+    expect(SuggestionUtil.isMassUnchanged(
+      makeMass({types: null}),
+      makeMass({types: [MassType.FAMILY]}),
+    )).toBeFalse();
   });
 });
 
