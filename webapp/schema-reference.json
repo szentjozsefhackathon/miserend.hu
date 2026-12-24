@@ -343,6 +343,12 @@
           "default": null,
           "extra": ""
         },
+        "celebrant": {
+          "type": "varchar(100)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
         "created_at": {
           "type": "date",
           "nullable": false,

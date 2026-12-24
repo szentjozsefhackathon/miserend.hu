@@ -17,6 +17,9 @@ set -euo pipefail
 #
 #   DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD=pw DB=miserend bash docker/mysql/dump.sh
 # ------------------------------------------------------------------
+#
+# #921: a cal_masses.celebrant (ki tartja a misét) személyes adat. Fejlesztői dumpba
+# csak NULL-ként kerülhet, bármelyik eszközzel készül a dump.
 
 HOST="${DB_HOST:-127.0.0.1}"
 USER="${DB_USER:-root}"

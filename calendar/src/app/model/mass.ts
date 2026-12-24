@@ -108,6 +108,16 @@ export interface Mass {
   locationName?: string | null;
 
   /**
+   * #921: ki tartja — a celebráns vagy az alkalom vezetőjének neve. Személyes adat.
+   *
+   * Csak a templom szerkesztője állíthatja, az érintett hozzájárulásával; javaslatból a
+   * szerver eldobja. A naptár-végpontok `null`-lal is küldik, ha nincs kitöltve. A
+   * hiányzó kulcs azt jelenti, hogy a mise nem a naptár-végpontról jött — ilyenkor a
+   * mentés sem küldi, hogy ne keletkezzen fantom-változás (#352).
+   */
+  celebrant?: string | null;
+
+  /**
    * #592: külső naptárból (iCalendar) importált liturgia. Ezeket a napi szinkron
    * teljes cserével írja újra, ezért itt nem szerkeszthetők — a szerkesztő
    * felajánlás helyett magyarázatot mutat. A backend származtatja, nem tárolt mező.
