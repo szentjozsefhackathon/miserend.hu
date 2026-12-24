@@ -3279,9 +3279,9 @@
     }
   },
   "_meta": {
-    "generated_at": "2026-12-24T08:17:29+01:00",
+    "generated_at": "2026-12-24T09:20:02+01:00",
     "source_schema": "miserend",
-    "initdb_fingerprint": "f14c2dfa3d0141ddf78e467b2ab0412c0ec32fd45c09813de59b066d273c16ed",
+    "initdb_fingerprint": "661823a653fede0a798f154522a91c383bd7987313f034adf37b5cc829247572",
     "initdb_files": {
       "00-users.sh": "e4f1149c70b9b0b44ce0ba172110ca07ad099fffaf720876e45e8a0a5cb910f8",
       "01-create-database.sql": "dec66da6495a0d5ee007beda9e2be684b104cb4875b12ba0cf21ebae81874385",
@@ -3302,7 +3302,8 @@
       "15-attributes-unique.sql": "613796ef5bbdc06f736176b57b5e8da288ed40d07ed75858caa8302fb2fbac5b",
       "16-notification-digest.sql": "3f6e22de9be67f2a753224d108afa56bda1b88d20be26c71f3dbc2c2f20819f2",
       "17-external-calendar-errors.sql": "e8e0b42a47762638180a12ee0a64278a6bab03f70ec501fac5c54688133c67b6",
-      "17-ismetlodesi-szabalyok.sql": "2f00a6b86e1a2e48d88085692eca5a69595d9df75286c865f6c677e01be0d99a"
+      "17-ismetlodesi-szabalyok.sql": "2f00a6b86e1a2e48d88085692eca5a69595d9df75286c865f6c677e01be0d99a",
+      "19-latogatoi-megerosites.sql": "678af2a53f71e50bfb84cec05fb13c64fd4cf7e3e2a21f7ed50c1f0d49dd87a9"
     }
   }
 }
