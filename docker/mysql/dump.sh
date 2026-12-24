@@ -101,6 +101,9 @@ sanitize=(
   # #959: az importhiba szövege
   "external_calendars.last_error=NULL"
   "external_calendars.last_error_at=NULL"
+  # #946: ki töltötte fel, és ki hagyta jóvá a képet
+  "photos.uploaded_by_user_id=NULL"
+  "photos.reviewed_by_user_id=NULL"
 )
 
 # A jelszót a kliensek a környezetből veszik: a parancssorban a `ps` bárkinek megmutatná.
