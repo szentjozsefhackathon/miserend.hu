@@ -21,7 +21,8 @@ on:
         required: true
         default: latest
 
-# A futás ragadjon be helyett bukjon el, és egy ág egyszerre csak egyszer fusson.
+# A futás ragadjon be helyett bukjon el, és egy ág eseményenként egyszerre csak
+# egyszer fusson.
 #
 # Két baj volt egyszerre:
 #  1. Nincs `concurrency`, ezért új pusholás NEM állította le a korábbi futást. Egy
@@ -30,12 +31,21 @@ on:
 #  2. Nincs `timeout-minutes`, ezért a beakadás nem is derült ki: a funkcionális
 #     (Panther/Chrome) lépés normálisan ~80 másodperc, beragadva viszont órákig ült.
 #
-# `cancel-in-progress: true` — itt szándékosan más, mint a deploy-workflow-knál: ott
-# a félbehagyott deploy sérült állapotot hagyna, egy tesztfutás megszakítása viszont
-# ártalmatlan.
+# Megszakítani csak PR-futást szabad: ott az új push úgyis felülírja a régi fejet. A
+# masteren a push-futás a beolvasztott állapot egyetlen biztos próbája (a master →
+# production PR futása csak addig fedi, amíg ilyen PR nyitva van); ott a futó
+# végigmegy, az új vár rá.
+#
+# Az esemény is a csoport része. A `workflow_run` `github.ref`-je mindig a master, a
+# masterről indított `workflow_dispatch`-é is, ezért eddig a master push-futásával egy
+# csoportba esett, és kilőtte — akkor is, ha a saját jobja aztán kimaradt, mert a
+# kiváltó image-build elbukott.
+#
+# Egy csoportban egy futó és egy várakozó lehet. Ha sűrűn jön több merge, a közbülsők
+# várakozóként kiesnek; a futó és a legutolsó lefut.
 concurrency:
-  group: phpunit-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: phpunit-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   COMPOSE_FILES: -f docker/compose.yml -f docker/compose.dev.yml -f docker/compose.coverage.yml
