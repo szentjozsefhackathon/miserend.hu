@@ -19,7 +19,8 @@ class ChurchesInBBox extends Ajax {
          * misékre. Mérve: 91 templomra 1,0 s, 460-ra 4,0 s, 4628-ra 35,5 s.
          *
          * Most minden köteges: egy lekérdezés a templomokra (fotókkal együtt), egy az
-         * attribútumokra, és EGY Elasticsearch-hívás az összes hétvégi misére.
+         * attribútumokra. A hétvégi miséket a térkép csak a megnyitott templomhoz kéri le
+         * (l. WeekendMasses), ezért itt nincs Elasticsearch-hívás.
          * A lat/lon közvetlenül az oszlopból jön — a `location` accessor a boundaries
          * táblát is húzta, holott itt csak a koordináta kell.
          */
@@ -44,8 +45,6 @@ class ChurchesInBBox extends Ajax {
             })
             ->toArray();
 
-        $weekendMasses = \Eloquent\Church::weekendMassesForChurches($churchIds);
-
         $return = [];
         global $user;
         $isAdmin = isset($user->isadmin) && $user->isadmin;
@@ -65,7 +64,6 @@ class ChurchesInBBox extends Ajax {
                 'lat'=> $church->lat,
                 'lon'=> $church->lon,
                 'church_type' => $attributes['church:type'] ?? 'other',
-                'weekend_masses' => $weekendMasses[$churchId] ?? ['saturday' => [], 'sunday' => []],
                 // Az admin-linkekhez a sablon csak az id-t használja.
                 'adminLinks' => $isAdmin ? ['id' => $churchId] : []
             ];
