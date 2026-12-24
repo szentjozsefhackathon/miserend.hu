@@ -168,6 +168,20 @@ megnyitott szerkesztőlap a régi listát küldheti vissza, mentéskor vagy java
 „Kell-e még?” bármelyik száma >0, futtasd újra a `957-53-het.sql`-t, utána az
 `updateMasses()`-t és az `\Api\Sqlite::cron()`-t, mint fent.
 
+### `959-naptar-import-hiba.sql`
+
+Két oszlop az `external_calendars`-ra: a naptár legutóbbi importhibája és ideje (#959). Csak
+hozzáad. **A kóddal együtt, vagy előtte kell lefutnia**: enélkül minden naptár mentése
+`Unknown column` hibával elhasal, a cron piros marad, a /health pedig a naptár-lista helyén
+ezt a hibát írja ki.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='external_calendars' AND COLUMN_NAME='last_error';
+-- 0 -> még kell
+```
+
 ### `496-497-498-oszlopok-eldobasa.sql` — **ezt olvasd el, mielőtt futtatod**
 
 Eldobja a `templomok.orszag`, `.megye`, `.varos` oszlopokat és az `orszagok`, `megye`,

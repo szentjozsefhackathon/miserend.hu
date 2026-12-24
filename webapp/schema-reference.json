@@ -1495,6 +1495,18 @@
           "default": null,
           "extra": ""
         },
+        "last_error": {
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "last_error_at": {
+          "type": "datetime",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
         "created_at": {
           "type": "timestamp",
           "nullable": false,
