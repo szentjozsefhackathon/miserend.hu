@@ -10,9 +10,10 @@ podman run -d \
   -e MYSQL_DATABASE=miserend \
   -e MYSQL_USER="${MYSQL_USER:-user}" \
   -e MYSQL_PASSWORD="${MYSQL_PASSWORD:-pw}" \
-  -v "$(pwd)/mysql/mysql.conf.d:/etc/mysql/mysql.conf.d" \
+  -v "$(pwd)/mysql/mysql.conf.d:/etc/mysql/conf.d:ro" \
+  --tmpfs /var/lib/mysql-files:mode=1777 \
   -v "/tmp/db_data:/var/lib/mysql" \
-  -v "$(pwd)/mysql/initdb.d:/docker-entrypoint-initdb.d" \
+  -v "$(pwd)/mysql/initdb.d:/docker-entrypoint-initdb.d:ro" \
   mariadb:12
 
 mkdir -p /tmp/elasticsearch_data
