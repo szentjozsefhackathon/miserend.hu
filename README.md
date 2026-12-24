@@ -91,7 +91,7 @@ Az alkalmazás keresőmotorját az Elasticsearch adja. A fent leírt standard ko
 
 #### Ezeket kézileg is lehet frissíteni:
 
-A templom kereső frissítéséhez az `Externalapi\ElasticsearchApi::updateChurches()` függvényt, a szentmisék keresésének frissítéséhez az `Externalapi\ElasticsearchApi::updateMasses()` függvényt kell futtatni. Legkönnyebb a [/index.php?q=cron&cron_id=38](http:/localhost:8000/index.php?q=cron&cron_id=38) és [/index.php?q=cron&cron_id=39](http:/localhost:8000/index.php?q=cron&cron_id=39) cron oldalak betöltése révén.
+A templom kereső frissítéséhez az `Externalapi\ElasticsearchApi::updateChurches()` függvényt, a szentmisék keresésének frissítéséhez az `Externalapi\ElasticsearchApi::updateMasses()` függvényt kell futtatni. Legkönnyebb a `/health` oldal „Időzített feladatok” táblájából: a sor neve a futtató link (`/index.php?q=cron&cron_id=<id>`). Az azonosító környezetenként más — élesben például a 39-es a szentségimádás-cron.
 
 Vigyázat! Az 5000 misézőhelyhez évente több mint 500 ezer (!) konkrét liturgikus esemény tartozik, így az updateMass() eltarthat fél óráig is! 
 
