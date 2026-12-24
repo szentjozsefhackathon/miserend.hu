@@ -269,6 +269,28 @@ span.toggle.active {
   margin-bottom: 2px;
 }
 
+/* Frissesség-sáv a templomoldalon: állapot, alatta a két gomb, alatta a lenyíló segítség. */
+.alert.church-freshness { padding: 0; overflow: hidden; }
+.church-freshness__main { display: flex; gap: 12px; padding: 14px 16px; }
+.church-freshness__icon { font-size: 22px; line-height: 22px; }
+.church-freshness__text { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.church-freshness__text strong { font-size: 16px; line-height: 22px; }
+.church-freshness__subtitle { font-size: 13px; }
+.church-freshness__warning { margin-top: 6px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, .12); font-size: 14px; }
+.church-freshness__warning strong { font-size: inherit; line-height: inherit; }
+.church-freshness__warning a { color: inherit; text-decoration: underline; }
+.church-freshness__actions,
+.church-freshness__help { padding: 12px 16px; background: rgba(255, 255, 255, .6); border-top: 1px solid rgba(0, 0, 0, .08); }
+.church-freshness__actions { display: flex; align-items: center; gap: 10px; }
+.church-freshness__chevron { margin-left: 4px; font-size: 11px; transition: transform .2s ease; }
+[aria-expanded="true"] > .church-freshness__chevron { transform: rotate(180deg); }
+.church-freshness__help { color: #333; }
+.church-freshness__help .list-group { margin: 10px 0; }
+.church-freshness__help .list-group-item { display: flex; align-items: center; gap: 14px; border-width: 1px; color: inherit; }
+.church-freshness__help .list-group-item .fa { flex: 0 0 22px; font-size: 20px; text-align: center; color: #6d3c8d; }
+.church-freshness__help button.list-group-item { width: 100%; text-align: left; }
+.church-freshness__help p:last-child { margin: 0; }
+
 /* ══════════════════════════════════════════════════════════════
    2026 Church Mobile Redesign + Home/Search Results Redesign
    @media (max-width: 575.98px) – desktop nézetet NEM érinti
@@ -352,162 +374,18 @@ span.toggle.active {
     letter-spacing: 0.01em;
   }
 
-  /* ── Frissesség jelzés – közös alap ── */
-  .church-freshness {
-    margin-bottom: var(--ch-gap);
-    padding: 0 !important;
-    /* Desktop: panel kinézet */
-    background: #fff !important;
-    color: var(--ch-text) !important;
-    border: var(--ch-border) !important;
-    border-radius: var(--ch-radius) !important;
-    box-shadow: var(--ch-shadow) !important;
-    /* bal oldali vastag szín-csík, felülírandó per-szint */
-    border-left-width: 4px !important;
-    border-left-style: solid !important;
+  /* ── Frissesség-sáv: teljes szélességű, erősebb színnel ── */
+  .alert.church-freshness {
+    margin: 0 calc(-1 * var(--ch-px)) var(--ch-gap);
+    border-width: 0 0 0 4px;
+    border-radius: 0;
   }
+  .church-freshness--fresh  { background: #d1e7dd; border-color: #0f5132; color: #0f5132; }
+  .church-freshness--medium { background: #fff3cd; border-color: #664d03; color: #664d03; }
+  .church-freshness--stale  { background: #f8d7da; border-color: #842029; color: #842029; }
 
-  /* Szint-specifikus bal szín desktopra */
-  .church-freshness--fresh  { border-left-color: #28a745 !important; }
-  .church-freshness--medium { border-left-color: #ffc107 !important; }
-  .church-freshness--stale  { border-left-color: #dc3545 !important; }
-
-  /* Desktop: ikonszín */
-  .church-freshness--fresh  .church-freshness__icon { color: #28a745; }
-  .church-freshness--medium .church-freshness__icon { color: #856404; }
-  .church-freshness--stale  .church-freshness__icon { color: #dc3545; }
-
-  /* Desktop: szöveg sötét (panel-szerű), ne az alert-szín legyen */
-  .church-freshness .church-freshness__main { color: var(--ch-text); }
-
-  .church-freshness__main {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px 16px;
-  }
-
-  .church-freshness__icon {
-    font-size: 1.3em;
-    flex-shrink: 0;
-  }
-
-  .church-freshness__text {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--ch-text);
-  }
-
-  .church-freshness__subtitle,
-  .church-freshness__date {
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--ch-muted);
-  }
-
-  .church-freshness__help-toggle {
-    margin-left: auto;
-    font-size: 13px;
-    white-space: nowrap;
-    font-weight: 600;
-    text-decoration: none;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--ch-purple);
-  }
-
-  .church-freshness__help-toggle:hover {
-    text-decoration: underline;
-    color: var(--ch-purple);
-  }
-
-  .church-freshness__chevron {
-    transition: transform 0.2s ease;
-  }
-
-  .church-freshness__help-toggle[aria-expanded="true"] .church-freshness__chevron {
-    transform: rotate(180deg);
-  }
-
-  .church-freshness__collapse {
-    border-top: var(--ch-border);
-  }
-
-  .church-freshness__help-body {
-    padding: 12px 16px 14px;
-    font-size: 14px;
-    color: var(--ch-text);
-    line-height: 1.55;
-  }
-
-  .church-freshness__help-body ul {
-    margin: 6px 0 0 0;
-    padding-left: 20px;
-  }
-
-  .church-freshness__help-body li {
-    margin-bottom: 4px;
-  }
-
-  .church-freshness__help-body a {
-    color: var(--ch-purple);
-    font-weight: 600;
-  }
-
-  /* ── Mobil: vissza az alert stílusra (teljes szín, flush szélek) ── */
-  @media (max-width: 575px) {
-    .church-freshness {
-      border-radius: 0 !important;
-      margin-left: calc(-1 * var(--ch-px));
-      margin-right: calc(-1 * var(--ch-px));
-      box-shadow: none !important;
-      border-top: none !important;
-      border-right: none !important;
-      border-bottom: none !important;
-    }
-
-    .church-freshness--fresh {
-      background: #d1e7dd !important;
-      border-left-color: #0f5132 !important;
-    }
-    .church-freshness--medium {
-      background: #fff3cd !important;
-      border-left-color: #664d03 !important;
-    }
-    .church-freshness--stale {
-      background: #f8d7da !important;
-      border-left-color: #842029 !important;
-    }
-
-    .church-freshness--fresh  .church-freshness__icon { color: #0f5132; }
-    .church-freshness--medium .church-freshness__icon { color: #664d03; }
-    .church-freshness--stale  .church-freshness__icon { color: #842029; }
-
-    .church-freshness--fresh  .church-freshness__text { color: #0f5132; }
-    .church-freshness--medium .church-freshness__text { color: #664d03; }
-    .church-freshness--stale  .church-freshness__text { color: #842029; }
-
-    .church-freshness--fresh  .church-freshness__date,
-    .church-freshness--fresh  .church-freshness__subtitle,
-    .church-freshness--medium .church-freshness__date,
-    .church-freshness--medium .church-freshness__subtitle,
-    .church-freshness--stale  .church-freshness__date,
-    .church-freshness--stale  .church-freshness__subtitle {
-      color: inherit;
-      opacity: 0.8;
-    }
-
-    .church-freshness__help-toggle { color: inherit; font-weight: 700; }
-    .church-freshness__help-body   { color: inherit; }
-    .church-freshness__help-body a { color: inherit; text-decoration: underline; }
-  }
+  .church-freshness__actions > * { flex: 1 1 calc(50% - 5px); }
+  .church-freshness__actions .btn { width: 100%; min-height: 44px; }
 
   /* ── 3. Térkép – full-bleed ── */
   #panel-map .panel-body {

@@ -1,0 +1,107 @@
+{# Frissesség-sáv a templomoldalon: mennyire friss a miserend, mit jeleztek a látogatók, és két gomb.
+   A `sav` tömböt a church.twig adja: szint, alert, ikon, cim, alcim. #}
+{% macro answer_fields(id, answer) %}
+    {{ csrf_field() }}
+    <input type="hidden" name="tid" value="{{ id }}">
+    <input type="hidden" name="day" value="{{ "now"|date("Y-m-d") }}">
+    <input type="hidden" name="answer" value="{{ answer }}">
+    <input type="text" name="website" class="d-none" tabindex="-1" autocomplete="off" aria-hidden="true">
+{% endmacro %}
+{% set help_id = 'freshness-help-' ~ id %}
+<div class="church-freshness church-freshness--{{ sav.szint }} alert alert-{{ sav.alert }}">
+    <div class="church-freshness__main">
+        <i class="church-freshness__icon fa {{ sav.ikon }}" aria-hidden="true"></i>
+        <div class="church-freshness__text">
+            <strong>{{ sav.cim }}</strong>
+            <span class="church-freshness__subtitle">{{ sav.alcim }}</span>
+            <span class="church-freshness__subtitle" id="church-good"{% if not confirmation.good %} hidden{% endif %}><span id="church-good-text">{{ confirmation.good }}</span></span>
+            <span class="church-freshness__warning" id="church-wrong"{% if not confirmation.wrong %} hidden{% endif %}>
+                <strong id="church-wrong-text">{{ confirmation.wrong }}</strong>
+                {% if parishPage %}
+                    Indulás előtt nézd meg <a href="{{ parishPage }}" target="_blank" rel="noopener">a plébánia oldalán</a>.
+                {% else %}
+                    Indulás előtt kérdezd meg a plébániát.
+                {% endif %}
+            </span>
+        </div>
+    </div>
+    <div class="church-freshness__actions">
+        {% if canConfirm %}
+            <div id="church-confirm" role="status">
+                <form method="POST" action="/ajax/confirmschedule">
+                    {{ _self.answer_fields(id, 'good') }}
+                    <button type="submit" class="btn btn-success"><i class="fa fa-check" aria-hidden="true"></i> Jók az időpontok</button>
+                </form>
+            </div>
+        {% endif %}
+        <button type="button" class="btn btn-default collapsed" id="church-report" data-toggle="collapse" data-bs-toggle="collapse"
+                data-target="#{{ help_id }}" data-bs-target="#{{ help_id }}" aria-expanded="false" aria-controls="{{ help_id }}">
+            {{- canConfirm ? 'Nem jók' : 'Hibát találtál?' }} <i class="fa fa-chevron-down church-freshness__chevron" aria-hidden="true"></i></button>
+    </div>
+    <div class="collapse" id="{{ help_id }}">
+        <div class="church-freshness__help">
+            <p>Köszönjük, hogy segítesz. Válaszd, ami neked a legegyszerűbb:</p>
+            <div class="list-group">
+                {# Az importált miséket a plébánia naptára adja, azokra a naptárban nem lehet javaslatot tenni. #}
+                {% if miseaktiv == 1 and not confirmation.imported %}
+                    <a class="list-group-item" id="church-fix-in-calendar" href="#church-calendar">
+                        <i class="fa fa-calendar" aria-hidden="true"></i>
+                        <span><strong>Javítom a naptárban</strong><br>Kattints a hibás misére, majd a „Javaslat küldése” gombra.</span>
+                    </a>
+                {% endif %}
+                <a class="list-group-item" href="javascript:OpenNewWindow('/templom/{{ id }}/ujeszrevetel',450,530);">
+                    <i class="fa fa-pencil" aria-hidden="true"></i>
+                    <span><strong>Megírom, mi változott</strong><br>Elég néhány szó, a többit a szerkesztők intézik.</span>
+                </a>
+                {% if canConfirm %}
+                    <form method="POST" action="/ajax/confirmschedule" id="church-just-report">
+                        {{ _self.answer_fields(id, 'wrong') }}
+                        <button type="submit" class="list-group-item">
+                            <i class="fa fa-flag" aria-hidden="true"></i>
+                            <span><strong>Csak jelzem, hogy nem jók</strong><br>Nincs más dolgod. A többi látogató látja, hogy indulás előtt nézzen utána.</span>
+                        </button>
+                    </form>
+                {% endif %}
+            </div>
+            <p class="church-freshness__subtitle">A javítás akkor jelenik meg az oldalon, ha egy szerkesztő jóváhagyta.</p>
+        </div>
+    </div>
+</div>
+<script>
+(function() {
+    // „Jók az időpontok" és „Csak jelzem": helyben, új oldal nélkül. JavaScript nélkül az űrlapok maguktól működnek.
+    var box = document.getElementById('church-confirm');
+    var report = document.getElementById('church-report');
+    var justReport = document.getElementById('church-just-report');
+    var show = function(id, text) {
+        document.getElementById(id + '-text').textContent = text;
+        document.getElementById(id).hidden = !text;
+    };
+    [box && box.querySelector('form'), justReport].forEach(function(form) {
+        if (form) form.addEventListener('submit', function(event) {
+            event.preventDefault();
+            form.querySelector('button').disabled = true;
+            fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                .then(function(response) { return response.json(); })
+                .then(function(answer) {
+                    box.textContent = answer.message;
+                    show('church-good', answer.good);
+                    show('church-wrong', answer.wrong);
+                    if (form === justReport) report.click();
+                    justReport.remove();
+                    report.firstChild.data = 'Hibát találtál? ';
+                })
+                .catch(function() { box.textContent = 'Nem sikerült elküldeni. Töltsd újra az oldalt, és próbáld meg ismét.'; });
+        });
+    });
+
+    // Telefonon a naptár csak gombnyomásra töltődik be: itt magától induljon el.
+    var fix = document.getElementById('church-fix-in-calendar');
+    if (fix) fix.addEventListener('click', function(event) {
+        event.preventDefault();
+        var open = document.getElementById('naptar-megnyitasa');
+        if (open && !open.hidden) open.click();
+        document.getElementById('church-calendar').scrollIntoView({behavior: 'smooth'});
+    });
+})();
+</script>

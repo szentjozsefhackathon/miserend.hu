@@ -13,6 +13,7 @@ class EditSchedule extends \Html\Html {
     public $isOutdated;
     public $monthsSinceUpdate;
     public $yearsSinceUpdate;
+    public $confirmation;
 
     public function __construct($path) {
         $this->tid = $path[0];
@@ -59,6 +60,8 @@ class EditSchedule extends \Html\Html {
                 $this->yearsSinceUpdate = floor($daysSinceUpdate / 365);
             }
         }
+
+        $this->confirmation = \VisitorConfirmation::forChurch($this->church);
 
         // DIAGNOSTIC LOG: Check if the church has masses in ElasticSearch
         $search = new \Search('masses');

@@ -94,6 +94,10 @@ class Church extends \Html\Html {
     public $fullNetwork;
     public $miserendLista;
     public $jsonLd;
+    /** A látogatók jelzései (\VisitorConfirmation), és hogy most lehet-e jelezni. */
+    public $confirmation;
+    public $canConfirm = false;
+    public $parishPage;
 
     public function __construct($path) {
         global $user;
@@ -248,6 +252,12 @@ class Church extends \Html\Html {
                 error_log('Templomoldal: a miserendlista nem készült el (templom '
                     . $church->id . '): ' . $e->getMessage());
             }
+        }
+        if ($church->miseaktiv == 1 && ($this->confirmation = \VisitorConfirmation::forChurch($church))) {
+            // A gomb a kiírt időpontokról szól, ezért lista nélkül nincs.
+            $this->canConfirm = !empty($this->miserendLista) && !$this->miserendLista['ures']
+                && !$this->confirmation['imported'] && $this->confirmation['changed'] < date('Y-m-d');
+            $this->parishPage = \VisitorConfirmation::parishPage($this->links ?? []);
         }
         $this->jsonLd = self::jsonLd($church, $this->miserendLista);
     }

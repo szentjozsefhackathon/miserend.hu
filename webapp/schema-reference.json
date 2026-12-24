@@ -3244,6 +3244,38 @@
           ]
         }
       }
+    },
+    "visitor_confirmations": {
+      "engine": "InnoDB",
+      "collation": "utf8mb4_uca1400_ai_ci",
+      "columns": {
+        "church_id": {
+          "type": "int(11)",
+          "nullable": false,
+          "default": null,
+          "extra": ""
+        },
+        "good_on": {
+          "type": "date",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "wrong_on": {
+          "type": "date",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        }
+      },
+      "indexes": {
+        "PRIMARY": {
+          "unique": true,
+          "columns": [
+            "church_id"
+          ]
+        }
+      }
     }
   },
   "_meta": {
