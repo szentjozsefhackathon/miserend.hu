@@ -1035,6 +1035,24 @@
           "nullable": false,
           "default": null,
           "extra": ""
+        },
+        "until": {
+          "type": "datetime",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "confessor": {
+          "type": "varchar(100)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
         }
       },
       "indexes": {

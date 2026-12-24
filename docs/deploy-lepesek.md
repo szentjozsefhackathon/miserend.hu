@@ -300,6 +300,20 @@ SELECT COUNT(*) FROM cal_masses
          AND JSON_TYPE(JSON_EXTRACT(rrule, '$.bysetpos')) IN ('INTEGER', 'DOUBLE', 'STRING')
          AND JSON_LENGTH(JSON_EXTRACT(rrule, '$.byweekday')) > 1));
 -- >0 -> kell futtatni
+
+### `285-gyontatas-kezi-kapcsolas.sql`
+
+Három NULL-ozható oszlop a `confessions`-re (`until`, `user_id`, `confessor`): a mobilapp
+kézi gyóntatás-kapcsolása (#285). Csak hozzáad, és bármikor futhat: a régi kód nem látja az
+új oszlopokat. Amíg nem futott le, csak az új végpont (`POST /api/v4/confession`) ad hibát;
+a templomoldal, a naptár és az API az érzékelős sorokat ugyanúgy olvassa. **A mobilapp
+bekötése előtt kell.**
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='confessions' AND COLUMN_NAME='until';
+-- 0 -> még kell
 ```
 
 ---
