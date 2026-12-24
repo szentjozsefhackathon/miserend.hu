@@ -96,6 +96,33 @@ final class PhotoUploadMetadataTest extends TestCase {
             'az XMP, az IPTC és a megjegyzés sem maradhat kint');
     }
 
+    /**
+     * A memóriába nem férő képet a mozgatás ELŐTT utasítjuk el: a memóriahiba nem kivétel,
+     * az eredeti fájl a metaadataival együtt a nyilvános könyvtárban maradna.
+     */
+    public function testTooLargeImageIsRefusedBeforeItGetsPublic(): void {
+        // Csak a fejléc óriási: a getimagesize() ennyit olvas, dekódolni nem kell.
+        $ihdr = 'IHDR' . pack('NNCCCCC', 20000, 20000, 8, 2, 0, 0, 0);
+        $png = "\x89PNG\r\n\x1a\n" . pack('N', 13) . $ihdr . pack('N', crc32($ihdr));
+
+        try {
+            $this->feltolt($png);
+            self::fail('Az óriási képet el kellett volna utasítani.');
+        } catch (\PHPUnit\Framework\AssertionFailedError $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            self::assertStringContainsString('20000×20000', $e->getMessage());
+        }
+        self::assertSame([], glob($this->gyoker . '/' . $this->churchId . '/*.*') ?: []);
+        self::assertSame(0, DB::table('photos')->where('church_id', $this->churchId)->count());
+    }
+
+    /** A szokásos telefonos képek (12 MP) a 128 MB-os alapkorlátba is beleférnek. */
+    public function testOrdinaryPhonePhotosFitTheDefaultLimit(): void {
+        self::assertLessThan(100 * 1024 * 1024, \Eloquent\Photo::memoriaIgeny(4000, 3000));
+        self::assertLessThan(ini_parse_quantity(\Eloquent\Photo::FELTOLTES_MEMORIA), \Eloquent\Photo::memoriaIgeny(8160, 6120));
+    }
+
     /** A LÉNYEG (#947): a törölt kép mindkét fájlja eltűnik a lemezről. */
     public function testDeleteRemovesBothFiles(): void {
         $photo = $this->feltolt(JpegFixture::negyszinu(300, 200));
