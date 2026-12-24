@@ -101,8 +101,14 @@ services:
     image: mariadb:12
     volumes:
       - db_data:/var/lib/mysql
-      - ./mysql/initdb.d:/docker-entrypoint-initdb.d
-      - ./mysql/mysql.conf.d:/etc/mysql/mysql.conf.d
+      - ./mysql/initdb.d:/docker-entrypoint-initdb.d:ro
+      # A mariadb image csak az /etc/mysql/conf.d és az /etc/mysql/mariadb.conf.d alól
+      # olvas; az /etc/mysql/mysql.conf.d a MySQL-image útvonala, ott a my.cnf hatástalan volt.
+      - ./mysql/mysql.conf.d:/etc/mysql/conf.d:ro
+    # A my.cnf secure-file-priv könyvtára: nélküle a szerver el sem indul. A mode is kell,
+    # mert nélküle újraindítás után a mysql felhasználó nem tudna ide írni.
+    tmpfs:
+      - /var/lib/mysql-files:mode=1777
     ports:
       - ${MYSQL_PORT:-3306}:3306
     restart: always
