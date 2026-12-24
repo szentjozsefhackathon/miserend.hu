@@ -2,10 +2,12 @@
 -- PHP által írt TIMESTAMP oszlopok egyszeri helyretolása.
 --
 --
--- !!! ELŐTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-890.sql
+-- !!! ELŐTTE TELJES MENTÉS (a docker/mysql/dump.sh NEM mentés, az csak a fejlesztői seedet írja):
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases miserend' \
+--      | gzip > ~/PRE-890.sql.gz
 --
 -- Futtatás (az alkalmazás ÁLLJON, l. docs/deploy-lepesek.md):
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/890-idozona-europe-budapest.sql
 --
 --
@@ -53,7 +55,8 @@ USE `miserend`;
  * NOT NULL oszlopba írt NULL ERROR 1048-cal MEGÁLLÍTJA a futást, és mivel a
  * kliens `--force` nélkül fut, a lenti UPDATE-ek el sem indulnak.
  *
- * Ha itt elszáll:  mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root -p mysql
+ * Ha itt elszáll:
+ *   docker exec miserend-prod-mysql-1 sh -c 'mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" mysql'
  */
 DROP TEMPORARY TABLE IF EXISTS `_tz890_or`;
 CREATE TEMPORARY TABLE `_tz890_or` (

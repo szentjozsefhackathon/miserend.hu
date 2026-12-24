@@ -240,6 +240,10 @@ class SchemaCheck {
         }
 
         foreach ($actualTables as $table => $have) {
+            // A #890 naplója: ez teszi egyszer futóvá az időzóna-migrációt, eldobni tilos.
+            if ($table === 'tz_migracio_890') {
+                continue;
+            }
             if (!isset($expectedTables[$table])) {
                 $findings[] = self::finding(self::WARNING, $table, 'extra_table',
                     'Nálunk nincs ilyen tábla — vélhetően rég kivezetett, eldobható.');
