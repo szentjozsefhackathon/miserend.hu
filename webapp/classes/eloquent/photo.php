@@ -31,8 +31,13 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
                 });
     }
 
+    /*
+     * Álló kép: magasabb, mint széles. A `where('height', '>', 'width')` a „width"-et
+     * szövegként kötötte be, az adatbázis 0-ra alakította, és a feltétel `height > 0`
+     * lett: minden méretes kép „álló" volt. Oszlopot oszloppal a whereColumn() vet össze.
+     */
     public function scopeVertical($query) {
-        return $query->where('height', '>', 'width');
+        return $query->whereColumn('height', '>', 'width');
     }
 
     public function getUrlAttribute($value) {
