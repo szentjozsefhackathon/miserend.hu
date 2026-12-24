@@ -651,6 +651,9 @@ class ExternalCalendarImporter {
     /**
      * Custom iCalendar parser - extracts VEVENT blocks and their properties
      * Returns array of event objects with SUMMARY, DTSTART, DTEND, DURATION, RRULE properties
+     *
+     * A sorozatok EXDATE-jében az egyenként módosított alkalmak is benne vannak,
+     * l. excludeOverriddenOccurrences().
      */
     private static function parseIcsEvents($icsContent) {
         $events = [];
@@ -682,6 +685,9 @@ class ExternalCalendarImporter {
                 'DESCRIPTION' => null,
                 'GEO' => null,
                 'STATUS' => null,
+                // A sorozat egyetlen módosított alkalmánál: melyik sorozat, melyik alkalma.
+                'UID' => null,
+                'RECURRENCE-ID' => null,
             ];
             
             /*
@@ -760,10 +766,62 @@ class ExternalCalendarImporter {
                 $event->{'LAST-MODIFIED'} = trim($m[1]);
             }
 
+            if (preg_match('/^UID(?:;[^:]*)?:(.*)$/im', $eventData, $m)) {
+                $event->UID = trim($m[1]);
+            }
+            if (preg_match('/^RECURRENCE-ID(?:;|:)(.*)$/im', $eventData, $m)) {
+                $event->{'RECURRENCE-ID'} = trim($m[1]);
+            }
+
             $events[] = $event;
         }
-        
+
+        self::excludeOverriddenOccurrences($events);
+
         return $events;
+    }
+
+    /**
+     * A sorozatból kiveszi azokat az alkalmakat, amelyeket a feed egyenként módosított.
+     *
+     * Ha a plébánia egy ismétlődő mise egyetlen alkalmát teszi át vagy írja át, a feedben a
+     * sorozat változatlan marad, és mellé kerül egy azonos UID-ű esemény, amelynek a
+     * `RECURRENCE-ID`-je a kiváltott alkalom EREDETI kezdete (RFC 5545 3.8.4.4). Enélkül a
+     * régi és az új időpont is misének látszana. A kiváltott alkalom ezért a sorozat
+     * kizárt napjai közé kerül; a módosított alkalom a saját eseményéből lesz mise, vagy ha
+     * lemondták, semmi.
+     *
+     * Külön kör a beolvasás után, mert a módosítás a sorozat előtt is állhat a fájlban.
+     *
+     * @param object[] $events
+     */
+    private static function excludeOverriddenOccurrences(array $events): void {
+        $kivaltott = [];
+        foreach ($events as $event) {
+            if ($event->UID === null || $event->{'RECURRENCE-ID'} === null) {
+                continue;
+            }
+            try {
+                // Zóna nélküli helyi idő. A nyers értékből az extractExDates() a saját zónája
+                // szerinti napot venné, ami éjfél körül nem a mi napunk.
+                $eredeti = self::parseIcsDateTime($event->{'RECURRENCE-ID'});
+            } catch (\Exception $e) {
+                // Egy olvashatatlan érték miatt ne álljon le a naptár: a sorozat egészben marad.
+                error_log('[miserend] ExternalCalendarImporter: ' . $event->UID . ': olvashatatlan RECURRENCE-ID: '
+                    . $event->{'RECURRENCE-ID'});
+                continue;
+            }
+            $kivaltott[$event->UID][] = str_replace(['-', ':'], '', $eredeti);
+        }
+
+        foreach ($events as $event) {
+            if ($event->UID === null || $event->{'RECURRENCE-ID'} !== null) {
+                continue;
+            }
+            foreach ($kivaltott[$event->UID] ?? [] as $alkalom) {
+                $event->EXDATE[] = $alkalom;
+            }
+        }
     }
 
     /**
@@ -1083,6 +1141,12 @@ class ExternalCalendarImporter {
 
         if(!empty($event->EXDATE)) {
             $exdates = self::extractExDates($event);
+        }
+
+        // Ismétlődés nélkül (pl. át nem vehető szabálynál) egyetlen alkalom van. Ha a feed
+        // épp azt zárta ki vagy váltotta ki, nem marad belőle mise.
+        if ($rrules === [null] && in_array(substr($startDate, 0, 10), $exdates ?? [], true)) {
+            return [];
         }
 
         $title = self::trimSummary($summary);

@@ -206,9 +206,17 @@ class IcalEventProperties {
         return isset(self::LANG_WORDS[$alap]) ? $alap : null;
     }
 
-    /** A bejegyzés rítusa a címből. */
+    /**
+     * A bejegyzés rítusa a címből.
+     *
+     * Az igeliturgia nem a görögkatolikus Szent Liturgia, ezért a „liturgia" minta nem
+     * találhatja meg a szó végét. Szóhatárt viszont nem kérhetünk: a „Szentliturgia" az.
+     */
     public static function detectRite(string $summary): string {
-        return self::firstMatch(self::normalize($summary), self::RITE_PATTERNS) ?? self::DEFAULT_RITE;
+        $cim = self::normalize($summary);
+        $cim = preg_replace('/\bige[\s-]*liturgia/u', '', $cim) ?? $cim;
+
+        return self::firstMatch($cim, self::RITE_PATTERNS) ?? self::DEFAULT_RITE;
     }
 
     /**
