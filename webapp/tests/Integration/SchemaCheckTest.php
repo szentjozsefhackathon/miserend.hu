@@ -57,6 +57,13 @@ final class SchemaCheckTest extends TestCase {
         self::assertSame(\SchemaCheck::WARNING, $findings[0]['severity']);
     }
 
+    /* A #890 naplótáblája nélkül az időzóna-migráció újrafuttatása mindent még egyszer eltolna. */
+    public function testTheTimezoneMigrationLogIsNotOfferedForDeletion(): void {
+        $actual = ['tables' => ['tz_migracio_890' => self::table(['tabla' => self::column('varchar(64)')])]];
+
+        self::assertSame([], \SchemaCheck::compare(['tables' => []], $actual));
+    }
+
     public function testMissingColumnIsADanger(): void {
         $expected = ['tables' => ['templomok' => self::table(['id' => self::column(), 'lat' => self::column('decimal(11,7)', true)])]];
         $actual   = ['tables' => ['templomok' => self::table(['id' => self::column()])]];

@@ -317,7 +317,7 @@ SELECT (SELECT COUNT(*) FROM mysql.time_zone_name)                   AS zonak,
        CONVERT_TZ('2026-01-15 10:00:00','Europe/Budapest','+05:00')  AS tel;
 -- elvárt: zonak > 0, nyar = '2026-07-15 13:00:00', tel = '2026-01-15 14:00:00'
 -- NULL vagy eltérés -> a tz-tábla hiányzik. NE menj tovább, töltsd be:
---   mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root -p mysql
+--   docker exec miserend-prod-mysql-1 sh -c 'mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" mysql'
 ```
 A MariaDB a tz-táblát CSAK üres adatkönyvtárnál tölti be, a prod deploy pedig soha nem
 üríti a volume-ot — tehát nem lehet feltételezni, hogy megvan. Ha hiányzik, a `CONVERT_TZ`
@@ -336,8 +336,8 @@ migráció ezeket az oszlopokat kihagyja, így ezt az esetet önmagában nem jav
 2. `docker compose ... stop miserend`, és a hoszt crontab `q=cron` sora kikommentelve;
    várd meg a már futó alkalmazás- és cronfolyamatok leállását
 3. friss mentés a leállított írók mellett:
-   `mariadb-dump --single-transaction --databases miserend | gzip > ~/backups/miserend-PRE-890-$(date +%F_%H%M%S).sql.gz`
-4. `docker exec -i mysql mariadb -u root -p miserend < docker/mysql/migrations/890-idozona-europe-budapest.sql`
+   `docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --databases miserend' | gzip > ~/miserend-PRE-890.sql.gz`
+4. `docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < docker/mysql/migrations/890-idozona-europe-budapest.sql`
 5. utóellenőrzés (lent), továbbra is leállított alkalmazással
 6. csak sikeres ellenőrzés után indítsd a **javított image-et** és engedélyezd a cront;
    a `docker compose start` önmagában a régi konténert indítaná újra, nem cseréli az image-et
@@ -361,7 +361,8 @@ külön vizsgálatot igényel. A sikeres klienskilépést és az alábbi adatell
 meg kell várni.
 
 A migráció **idempotens**: a `tz_migracio_890` napló miatt a második futás nulla sort ír.
-Enélkül nem lenne az — az eltolt időbélyeg ugyanolyan hihető, mint az eredeti.
+Enélkül nem lenne az — az eltolt időbélyeg ugyanolyan hihető, mint az eredeti. **A naplótáblát
+ezért ne dobd el**: nélküle egy újrafuttatás még egyszer eltolna mindent.
 
 **Utóellenőrzés, még leállított alkalmazás mellett.** A migráció ELŐTT jegyezd fel néhány
 sor értékét egy `+05:00`-s munkamenetből; utána ugyanannak kell visszajönnie egy
