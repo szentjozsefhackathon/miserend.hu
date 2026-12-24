@@ -54,7 +54,7 @@ cd webapp && composer install
 ```bash
 docker exec -it miserend bash
 docker exec miserend php index.php q=health
-docker exec -it mysql mysql -u root -p miserend
+docker exec -it miserend-mysql-1 mariadb -u root -p miserend
 ```
 
 ## Architecture
