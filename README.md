@@ -206,7 +206,7 @@ A [compose.yml](docker/compose.yml) a `miserend` service-t a `localhost/miserend
 
 ## 🗃️ Dump készítés
 
-Ha dump-ot szeretnénk készíteni az adatbázisról fejlesztési célra, a kényes adatok eltávolításáról gondoskodni kell, erre a `docker/mysql/dump.sh` szkript szolgál. A fájl elején lévő változóktat környezeti változóként lehet felülbírálni.
+A `docker/mysql/dump.sh` egy adatbázisból újragenerálja a nyilvános fejlesztői seedet (`docker/mysql/initdb.d`). Csak a szkriptben felsorolt táblák adatát írja ki, a személyes és titkos oszlopokat kitakarítva; a forrás-adatbázist csak olvassa. Nem mentés: mentéshez `mariadb-dump` kell. A kapcsolat adatait (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB`) környezeti változóként lehet megadni. Eldobható konténerekben futó próbája: `docker/mysql/dump-test.sh`.
 
 
 ## Windows 
