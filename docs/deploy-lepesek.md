@@ -250,6 +250,15 @@ Ha a sor `mar_van_ejfeli` oszlopa nem üres, a templomnak már van 25-ei éjfél
 javítás után kettő látszik, a fölöslegeset kézzel kell törölni. Utána a /health
 „Időzített feladatok” alól `updateMasses`, majd `\Api\Sqlite::cron()`.
 
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM cal_masses
+ WHERE start_date REGEXP '[T ]24:'
+    OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
+-- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
+-- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
+```
+
 ### `979-ismetlodesi-szabalyok.sql` — **2027. jan. 1. előtt**
 
 A 2026. januári átállásból maradt három szabály-alakot javítja a `cal_masses`-ban, amit a
@@ -278,11 +287,6 @@ vagy a templomtól tudható. A futtatás után a hét-nap sem marad meg: a list�
 **Kell-e még?**
 ```sql
 SELECT COUNT(*) FROM cal_masses
- WHERE start_date REGEXP '[T ]24:'
-    OR JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.dtstart')) REGEXP '[T ]24:';
--- >0 -> még kell; ha futtatás után is >0, azt a sort kézzel kell eldönteni
--- 0 esetén is nézd meg a fájl 4. lekérdezését (szenteste 00 órás misék)
-
  WHERE external_calendar_id IS NULL
    AND ((LOWER(JSON_UNQUOTE(JSON_EXTRACT(rrule, '$.freq'))) = 'yearly'
          AND (JSON_CONTAINS_PATH(rrule, 'one', '$.byweekday')
