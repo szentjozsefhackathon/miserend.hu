@@ -52,7 +52,7 @@ describe('ChurchComponent', () => {
   it('az útvonalból vett azonosítóval tölti be a templomot', () => {
     fixture.detectChanges();
 
-    const req = httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID);
+    const req = httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID + '?dates=1');
     expect(req.request.method).toBe('GET');
     req.flush({id: TEMPLOM_ID, name: 'Teszt templom', masses: []});
   });
@@ -60,7 +60,7 @@ describe('ChurchComponent', () => {
   it('a betöltött miséket azonosító szerint tárolja', () => {
     fixture.detectChanges();
 
-    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID).flush({
+    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID + '?dates=1').flush({
       id: TEMPLOM_ID,
       name: 'Teszt templom',
       masses: [{id: 10, churchId: TEMPLOM_ID}, {id: 11, churchId: TEMPLOM_ID}],
@@ -73,7 +73,7 @@ describe('ChurchComponent', () => {
   it('az érzékelő-eseményeket külön veszi át', () => {
     fixture.detectChanges();
 
-    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID).flush({
+    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID + '?dates=1').flush({
       id: TEMPLOM_ID, masses: [], eventsFromSensor: [{id: 'confession_1'}],
     });
 
@@ -87,7 +87,7 @@ describe('ChurchComponent', () => {
   it('hiba esetén magyarázatot ad, nem üres lapot', () => {
     fixture.detectChanges();
 
-    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID)
+    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID + '?dates=1')
       .flush('nem elérhető', {status: 500, statusText: 'Server Error'});
 
     expect(component.loadError).toBeTruthy();
@@ -98,7 +98,7 @@ describe('ChurchComponent', () => {
   it('hiba után nem marad ottfelejtett adat', () => {
     fixture.detectChanges();
 
-    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID)
+    httpMock.expectOne(environment.apiUrl + 'church/' + TEMPLOM_ID + '?dates=1')
       .flush('hiba', {status: 500, statusText: 'Server Error'});
 
     expect(component.masses.size).toBe(0);
