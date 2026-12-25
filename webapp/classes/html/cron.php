@@ -87,16 +87,64 @@ class Cron extends Html {
         }
     }
 
+    /**
+     * #1066: egy kör eddig egyetlen munkát futtatott, a hoszt crontabja pedig 5 percenként
+     * kopog: óránként legfeljebb 12 munka. A hajnali 1–6 közti ablakban a registry ennél
+     * többet kér, ezért élesben a 15 perces Email::sendQueued() kiszorult az ablakából, és
+     * a sorban álló levelek a következő éjjelig vártak.
+     *
+     * Most egy kör addig visz, amíg van esedékes munka, de e keret után újat nem indít. A
+     * futót nem szakítja meg. Ha egy munka átnyúlik a következő kopogásba, az a zár miatt
+     * kihagyja a kört, és az attempts sem nő (l. CronOverlapTest).
+     */
+    private const ROUND_SECONDS = 240;
+
+    /**
+     * Webről (kézi futás a böngészőből) egy munka jár, mint eddig: a kérés ne lógjon
+     * perceken át. Parancssorból (hoszt crontab, cron-loop.sh) a teljes keret.
+     */
+    protected function roundSeconds(): int {
+        return PHP_SAPI === 'cli' ? self::ROUND_SECONDS : 0;
+    }
+
+    /** A memória felénél sem indítunk újat: a maradék a következő kopogással friss folyamatot kap. */
+    private static function memoryIsRunningLow(): bool {
+        $limit = ini_parse_quantity((string) ini_get('memory_limit'));
+        return $limit > 0 && memory_get_usage(true) > $limit / 2;
+    }
+
     private function run(): void {
         if ($jobId = \Request::Integer('cron_id')) {
-            $nextjob = \Eloquent\Cron::find($jobId);
-        } else {
-            // A legrégebben esedékes munka, amelyiknek most nyitva van az ablaka.
-            $nextjob = \Eloquent\Cron::nextDue();
+            // Kézi futás: pontosan a kért munka, akkor is, ha nem esedékes.
+            if ($job = \Eloquent\Cron::find($jobId)) {
+                $this->runOne($job);
+            }
+            return;
         }
-        if (!$nextjob) return;
-		
-		$job = $nextjob;
+
+        $roundStart = microtime(true);
+        $done = [];
+        // Mindig a legrégebben esedékes munka, amelyiknek most nyitva van az ablaka.
+        while ($job = \Eloquent\Cron::nextDue()) {
+            // Siker és bukás után is előre lép a deadline_at, tehát egy munka nem jöhet
+            // újra ugyanabban a körben. Ha mégis, álljunk meg, ne forogjunk körbe.
+            if (isset($done[$job->id])) {
+                break;
+            }
+            $done[$job->id] = true;
+
+            $this->runOne($job);
+
+            if (microtime(true) - $roundStart >= $this->roundSeconds() || self::memoryIsRunningLow()) {
+                break;
+            }
+        }
+    }
+
+    private function runOne(\Eloquent\Cron $job): void {
+        // Minden munka a saját 300 másodpercét kapja, mint amikor külön folyamat volt.
+        set_time_limit(300);
+        $failed = false;
         $job->attempts++;
         $job->save();
         $start = microtime(true);
@@ -107,7 +155,10 @@ class Cron extends Html {
             // ezért eddig átment ezen a catch-en, megölte az egész kérést, és a job
             // némán annyiban maradt — se hibaüzenet, se success. Így akadt el hónapokra
             // a \User::deleteNonActivatedUsers() is.
-            $this->error = true;
+            //
+            // #1066: helyi jelző, nem a példány $this->error-ja: az a kör többi munkájára is
+            // ráragadna, és azok sikerét sem írnánk be. Mást az a mező nem jelzett.
+            $failed = true;
 
             /*
              * A hiba eddig CSAK a kimenetre ment. A konténerbeli cron-loop ezt a
@@ -126,7 +177,7 @@ class Cron extends Html {
             $job->backOff();
         }
 
-        if (!isset($this->error)) {
+        if (!$failed) {
             $job->success();
         }
         $elapsed = microtime(true) - $start;
