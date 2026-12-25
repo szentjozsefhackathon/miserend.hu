@@ -19,7 +19,6 @@ import {GeneratedPeriod} from '../../model/generated-period';
 import {Rite} from '../../enum/rites';
 import {Day} from '../../enum/day';
 import {DialogResponse} from '../../enum/dialog-response';
-import {SuggestionUtil} from '../../util/suggestion-util';
 
 /**
  * Az új, még el nem küldött misénél a kiürített mező kulcsa hiányzik. A változatlanság-őr
@@ -31,8 +30,6 @@ const NAPTARBOL = 'a naptárból';
 
 /** A szerkesztett mise időszaka: 2-es súlyú, tehát a kisebb súlyúak miséiből kizárja magát. */
 const IDOSZAK = 10;
-/** Kisebb súlyú időszak. */
-const ALAP_IDOSZAK = 11;
 
 const templom: Church = {id: 1, name: 'Teszt templom', rite: Rite.ROMAN_CATHOLIC, timeZone: 'Europe/Budapest', masses: []};
 
@@ -52,13 +49,6 @@ function taroltMise(mezok: Partial<Mass> = {}): Mass {
   } as Mass;
 }
 
-/** Ugyanez kitöltetlen mezőkkel, ahogy a legtöbb mise áll az adatbázisban. */
-function uresMise(): Mass {
-  return taroltMise({
-    duration: null, experiod: null, manualExperiod: null, exdate: null,
-    locationLat: null, locationLon: null, locationName: null,
-  });
-}
 
 describe('Még el nem küldött új mise mezőjének kiürítése (#1030)', () => {
 
@@ -153,27 +143,29 @@ describe('Még el nem küldött új mise mezőjének kiürítése (#1030)', () =
     for (const k of Object.keys(m)) { if (m[k] === undefined) delete m[k]; }
     return m as Mass;
   }
-  function reopen(mise: Mass, mod: (e: DialogEvent) => void): any {
+  function reopen(honnan: string, mise: Mass, mod: (e: DialogEvent) => void): any {
     component.changes.set(mise.id, mise);
-    szerkeszt(LISTABOL, mise, mod);
+    szerkeszt(honnan, mise, mod);
     component.masses.delete(mise.id);
     component.onSendToApprove();
     return kuldott('suggestions/church/1').suggestions[0].changes;
   }
-  it('a két órás hossz egy órára állítható', () => {
-    const c = reopen(pendingNew({duration: {hours: 2}}), e => { e.duration = {hours: 1}; });
-    expect(c.duration ?? null).toBeNull();
-  });
-  it('a saját helyszín törölhető', () => {
-    const c = reopen(pendingNew({locationLat: 46, locationLon: 20, locationName: 'x'}), e => { e.locationLat = null; e.locationLon = null; e.locationName = null; });
-    expect(c.locationLat ?? null).toBeNull();
-  });
-  it('az utolsó kizárt nap törölhető', () => {
-    const c = reopen(pendingNew({exdate: ['2027-03-14T10:00:00']}), e => { e.exdate = null; });
-    expect(c.exdate ?? null).toBeNull();
-  });
-  it('a kézi időszak-kizárás törölhető', () => {
-    const c = reopen(pendingNew({manualExperiod: [13]}), e => { e.manualExperiod = null; });
-    expect(c.manualExperiod ?? null).toBeNull();
-  });
+  for (const honnan of [LISTABOL, NAPTARBOL]) {
+    it(`${honnan}: a két órás hossz egy órára állítható`, () => {
+      const c = reopen(honnan, pendingNew({duration: {hours: 2}}), e => { e.duration = {hours: 1}; });
+      expect(c.duration ?? null).toBeNull();
+    });
+    it(`${honnan}: a saját helyszín törölhető`, () => {
+      const c = reopen(honnan, pendingNew({locationLat: 46, locationLon: 20, locationName: 'x'}), e => { e.locationLat = null; e.locationLon = null; e.locationName = null; });
+      expect(c.locationLat ?? null).toBeNull();
+    });
+    it(`${honnan}: az utolsó kizárt nap törölhető`, () => {
+      const c = reopen(honnan, pendingNew({exdate: ['2027-03-14T10:00:00']}), e => { e.exdate = null; });
+      expect(c.exdate ?? null).toBeNull();
+    });
+    it(`${honnan}: a kézi időszak-kizárás törölhető`, () => {
+      const c = reopen(honnan, pendingNew({manualExperiod: [13]}), e => { e.manualExperiod = null; });
+      expect(c.manualExperiod ?? null).toBeNull();
+    });
+  }
 });
