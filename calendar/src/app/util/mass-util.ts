@@ -103,8 +103,57 @@ export class MassUtil {
         locationLat: dialogEvent.locationLat,
         locationLon: dialogEvent.locationLon,
         locationName: dialogEvent.locationName ?? null,
-      })
+      }),
+      /*
+       * #921: a celebráns nevét csak akkor küldjük, ha a dialógus megkapta. A kiürített
+       * mező KIFEJEZETT null — enélkül a szerver nyers UPDATE-je a régi nevet hagyná a
+       * helyén (a helyszínnél épp ez a minta: ott a hiányzó kulcs nem töröl).
+       * Ha a mise nem hozta a kulcsot, mi sem küldjük: így nincs fantom-javaslat (#352).
+       */
+      ...(dialogEvent.celebrant !== undefined && {celebrant: MassUtil.normalizeCelebrant(dialogEvent.celebrant)}),
     };
+  }
+
+  /** #921: a `cal_masses.celebrant` oszlop hossza. */
+  public static readonly CELEBRANT_MAX_LENGTH = 100;
+
+  /**
+   * #921: a celebráns nevének tisztítása — egy sorba, vágva, az üres érték `null`.
+   *
+   * A szerver ugyanezt teszi (`CalMass::normalizeCelebrant`), ugyanazzal a
+   * karakterosztállyal és karakterre (nem UTF-16 egységre) vágva. Ha a kettő eltérne,
+   * egy már tárolt nevet a kliens „megváltozottnak" látna, és fantom-javaslat lenne
+   * belőle (#352).
+   */
+  public static normalizeCelebrant(value: string | null | undefined): string | null {
+    if (typeof value !== 'string') {
+      return null;
+    }
+    const nev = value.replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim();
+    if (nev === '') {
+      return null;
+    }
+    return Array.from(nev).slice(0, MassUtil.CELEBRANT_MAX_LENGTH).join('').trim();
+  }
+
+  /** #921: a misék celebránsai, ismétlés nélkül, magyar ábécérendben (a szűrőhöz). */
+  public static celebrantsOf(masses: Iterable<Mass>): string[] {
+    const nevek = new Set<string>();
+    for (const mass of masses) {
+      const nev = MassUtil.normalizeCelebrant(mass.celebrant);
+      if (nev !== null) {
+        nevek.add(nev);
+      }
+    }
+    return [...nevek].sort((a, b) => a.localeCompare(b, 'hu'));
+  }
+
+  /** #921: a szűrő engedi-e az eseményt. Szűrő nélkül (`null`) minden látszik. */
+  public static matchesCelebrant(celebrant: string | null | undefined, filter: string | null | undefined): boolean {
+    if (filter == null || filter === '') {
+      return true;
+    }
+    return MassUtil.normalizeCelebrant(celebrant) === filter;
   }
 
   /**
@@ -239,6 +288,14 @@ export class MassUtil {
         calendarEvents.forEach(event => {
           event.title = otherChurch + ' — ' + event.title;
           event.extendedProps = { ...(event.extendedProps ?? {}), churchId: mass.churchId, churchName: otherChurch };
+        });
+      }
+
+      // #921: ki tartja — a szűrő és a listás nézet innen olvassa.
+      const celebrant = MassUtil.normalizeCelebrant(mass.celebrant);
+      if (celebrant !== null) {
+        calendarEvents.forEach(event => {
+          event.extendedProps = { ...(event.extendedProps ?? {}), celebrant };
         });
       }
 
@@ -420,6 +477,8 @@ export class MassUtil {
       locationLat: mass.locationLat ?? null,
       locationLon: mass.locationLon ?? null,
       locationName: mass.locationName ?? null,
+      // #921: a hiányzó kulcs hiányzó marad — l. createMass.
+      ...(mass.celebrant !== undefined && {celebrant: mass.celebrant}),
       /*
        * #506: a mise SAJÁT templomát is vissza kell adni.
        *

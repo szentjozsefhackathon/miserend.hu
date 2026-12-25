@@ -6,6 +6,8 @@ class CalendarApi extends \Html\Html {
 
     public $template = "layout_empty.twig";
     public $format = 'json';
+    // #921: eddig dinamikus tulajdonság volt — PHP 8.2 óta elavultsági figyelmeztetést ad.
+    public $content;
 
     public function __construct($path) {
         // #391: nem tükrözzük vissza a kérést (l. Html\Ajax\Ajax). A naptár-végpontok

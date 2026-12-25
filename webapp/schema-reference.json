@@ -343,6 +343,12 @@
           "default": null,
           "extra": ""
         },
+        "celebrant": {
+          "type": "varchar(100)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
         "created_at": {
           "type": "date",
           "nullable": false,
@@ -2113,6 +2119,30 @@
           "default": "i",
           "extra": ""
         },
+        "status": {
+          "type": "enum('pending','approved')",
+          "nullable": true,
+          "default": "pending",
+          "extra": ""
+        },
+        "uploaded_by_user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "reviewed_by_user_id": {
+          "type": "int(11)",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
+        "reviewed_at": {
+          "type": "datetime",
+          "nullable": true,
+          "default": null,
+          "extra": ""
+        },
         "height": {
           "type": "int(11)",
           "nullable": true,
@@ -2155,6 +2185,13 @@
           "unique": true,
           "columns": [
             "id"
+          ]
+        },
+        "status_church": {
+          "unique": false,
+          "columns": [
+            "status",
+            "church_id"
           ]
         }
       }
@@ -3247,9 +3284,9 @@
     }
   },
   "_meta": {
-    "generated_at": "2026-12-24T08:17:29+01:00",
+    "generated_at": "2026-12-25T04:24:00+01:00",
     "source_schema": "miserend",
-    "initdb_fingerprint": "f14c2dfa3d0141ddf78e467b2ab0412c0ec32fd45c09813de59b066d273c16ed",
+    "initdb_fingerprint": "0e295b9dba28947af1ef599c499800282a19fa6a216514b3a1c18d3c4471fcc0",
     "initdb_files": {
       "00-users.sh": "e4f1149c70b9b0b44ce0ba172110ca07ad099fffaf720876e45e8a0a5cb910f8",
       "01-create-database.sql": "dec66da6495a0d5ee007beda9e2be684b104cb4875b12ba0cf21ebae81874385",
@@ -3270,7 +3307,9 @@
       "15-attributes-unique.sql": "613796ef5bbdc06f736176b57b5e8da288ed40d07ed75858caa8302fb2fbac5b",
       "16-notification-digest.sql": "3f6e22de9be67f2a753224d108afa56bda1b88d20be26c71f3dbc2c2f20819f2",
       "17-external-calendar-errors.sql": "e8e0b42a47762638180a12ee0a64278a6bab03f70ec501fac5c54688133c67b6",
-      "17-ismetlodesi-szabalyok.sql": "2f00a6b86e1a2e48d88085692eca5a69595d9df75286c865f6c677e01be0d99a"
+      "17-ismetlodesi-szabalyok.sql": "2f00a6b86e1a2e48d88085692eca5a69595d9df75286c865f6c677e01be0d99a",
+      "17-mass-celebrant.sql": "b996feb437a04ed1272056bc579a76516cf1d657c10669a5a703d0657591f231",
+      "17-photo-approval.sql": "b6e0ad578566b6c25657ba512cc4fc76595a12df76fd888396d872714933f65a"
     }
   }
 }

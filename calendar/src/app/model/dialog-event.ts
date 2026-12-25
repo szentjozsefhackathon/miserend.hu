@@ -46,4 +46,10 @@ export interface DialogEvent {
   locationLat?: number | null;
   locationLon?: number | null;
   locationName?: string | null;
+
+  /**
+   * #921: ki tartja. `undefined`: a dialógus nem kapta meg (a mise nem hozta a kulcsot),
+   * ilyenkor a mentés sem küldi. Az üres szöveg mentéskor `null`, vagyis törlés.
+   */
+  celebrant?: string | null;
 }
