@@ -8,13 +8,41 @@ class Cron extends Html {
     public $template = 'layout_empty.twig';
 
     public function __construct($path = false) {
+        // Az őr áll legelöl: jogosulatlan kérésre semmi ne fusson, a registry-szinkron
+        // (ami töröl is) sem.
+        global $user;
+        if (!self::mayRun(static::sapi(), $user)) {
+            if (!headers_sent()) {
+                http_response_code(403);
+            }
+            throw new \Exception('A cron webes indításához miserend jogú bejelentkezés kell.');
+        }
+
+        // Webről a jog sem elég: POST és CSRF-token kell. A `token` süti a felső szintű
+        // GET-navigációval idegen oldalról is elmegy, így egy link vagy átirányítás az
+        // admin nevében indított munkát. A /health gombjai tokenes POST-ot küldenek. A
+        // parancssor nem küld tokent, rá ez nem vonatkozik.
+        if (static::sapi() !== 'cli') {
+            \Csrf::guard();
+        }
+
+        // A munkák kimenete külső forrásból jövő szöveget is visszaír, escapelés nélkül: a
+        // naptár-feed nevét (X-WR-CALNAME) és URL-jét, az OSM url:miserend értékét, a
+        // szentségimádás-oldal HTML-jét. HTML-oldalként ez tárolt XSS lenne az admin
+        // munkamenetében, szövegként nem. Parancssorban (docker logs) nincs fejléc.
+        if (static::sapi() !== 'cli' && !headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('X-Content-Type-Options: nosniff');
+        }
+
         set_time_limit('300');
         ini_set('memory_limit', '512M');
 
         // #638: az éles adatbázis nem futtatja újra az initdb seedet, ezért új cron-függvénynél
         // eddig kézzel kellett INSERT INTO-t nyomni. A registry (webapp/fajlok/crons.php)
         // hiányzó sorait itt vesszük fel; meglévőt nem módosít, nem töröl.
-        // Deploy után célzottan is futtatható: /index.php?q=cron&cron_init=1
+        // Deploy után célzottan is futtatható: `php index.php q=cron cron_init=1` (a deploy
+        // így hívja). Böngészőből a /health futtató gombjai is lefuttatják, miserend joggal.
         $created = \Eloquent\Cron::init();
         foreach ($created as $job) {
             echo "Új cron felvéve: " . htmlspecialchars($job) . "<br>\n";
@@ -61,9 +89,35 @@ class Cron extends Html {
         }
     }
 
+    /**
+     * Indíthat-e cront ez a kérés?
+     *
+     * A parancssor mindig: a konténer cron-loop.sh-ja, a hoszt crontabja és a deploy
+     * (`php index.php q=cron …`) így hív, bejelentkezés nélkül. Webről csak `miserend`
+     * joggal. Eddig a `/index.php?q=cron&cron_id=<id>` bárkinek lefuttatta a munkát, a
+     * nehezeket (SQLite-export, ES-újraindexelés) is, akárhányszor egymás után.
+     *
+     * A `cli-server` (a PHP beépített webszervere) nem parancssor: HTTP-kérést szolgál ki.
+     */
+    public static function mayRun(string $sapi, $user): bool {
+        if ($sapi === 'cli') {
+            return true;
+        }
+        return $user instanceof \User && $user->checkRole('miserend');
+    }
+
+    /** A futtató környezet. Külön metódus, hogy a teszt webes kérést is mérhessen. */
+    protected static function sapi(): string {
+        return PHP_SAPI;
+    }
+
     private const LOCK_NAME = 'miserend_cron';
 
-    private static function acquireLock(): bool {
+    /**
+     * A cron zárja. A /josm kézi OSM-szinkronja is ezt veszi fel, hogy ne fusson egyszerre
+     * az éjszakaival (l. Html\Josm).
+     */
+    public static function acquireLock(): bool {
         try {
             $row = \Illuminate\Database\Capsule\Manager::selectOne(
                 'SELECT GET_LOCK(?, 0) AS acquired', [self::LOCK_NAME]
@@ -77,7 +131,7 @@ class Cron extends Html {
         return (int) ($row->acquired ?? 0) === 1;
     }
 
-    private static function releaseLock(): void {
+    public static function releaseLock(): void {
         try {
             \Illuminate\Database\Capsule\Manager::selectOne(
                 'SELECT RELEASE_LOCK(?)', [self::LOCK_NAME]
