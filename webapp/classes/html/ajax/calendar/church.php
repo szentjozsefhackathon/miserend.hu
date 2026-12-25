@@ -109,7 +109,7 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
                     'hasExternalCalendar' => $this->church->hasExternalCalendar,
                     'eventsFromSensor' => $confessions,
                     'sensorEvents' => $confessions,
-                    'masses' => $this->getEventsByChurchId($this->tid)
+                    'masses' => $this->getEventsByChurchId($this->tid, self::celebrantVisible($this->church))
                     
                 ];
 
@@ -145,8 +145,35 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
         }
     }
 
-    public function getEventsByChurchId(int $churchId): array {
-        return CalMass::where('church_id', $churchId)->get()->toArray();
+    /**
+     * #921: a templom miséi a naptár-válaszba.
+     *
+     * @param bool $withCelebrant kimehet-e a celebráns neve (l. `celebrantVisible()`)
+     */
+    public function getEventsByChurchId(int $churchId, bool $withCelebrant): array {
+        return CalMass::forCalendar($churchId, $withCelebrant);
+    }
+
+    /**
+     * #921: látszhat-e a celebráns neve ennek a templomnak a naptár-válaszában.
+     *
+     * Nyilvános templomnál igen, ha a szerkesztő kitöltötte (A változat): a templom
+     * naptárában, a plébánia közös naptárában és a widgetben is. A kitöltés maga a
+     * hozzájárulás jele. A rejtett vagy jóváhagyásra váró templom oldalát a látogató nem
+     * látja, a naptár-JSON-ja viszont bárkinek lekérhető: ott a név csak annak jár, aki a
+     * templomot szerkesztheti. Ez a `checkReadAccess()` szabálya, de nyilvános templomnál
+     * nem kérdezi le a jogosultságot.
+     *
+     * Ha csak a szerkesztők láthatnák (B változat), az `ok`-feltétel kimarad.
+     *
+     * @param bool|null $writeAccess ha a hívó már kiszámolta (családtagok), ne kérdezzük újra
+     */
+    public static function celebrantVisible(\Eloquent\Church $church, ?bool $writeAccess = null): bool {
+        if ($church->ok === 'i') {
+            return true;
+        }
+
+        return $writeAccess ?? (bool) $church->writeAccess;
     }
 
     /**
@@ -167,6 +194,8 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
                 continue;
             }
             $tagChurch->append(['writeAccess']);
+            // #921: egyszer kérdezzük le; a `writable` és a celebráns láthatósága is ebből megy.
+            $irhato = (bool) $tagChurch->writeAccess;
 
             $family[] = [
                 'id'        => (int) $tagChurch->id,
@@ -177,9 +206,9 @@ class Church extends \Html\Ajax\Calendar\CalendarApi {
                 // A rítus templomonként más lehet (görögkatolikus fília római
                 // plébánia alatt), és az új esemény alapértelmezését ez adja.
                 'rite'      => strtoupper((string) $tagChurch->denomination),
-                'writable'  => (bool) $tagChurch->writeAccess,
+                'writable'  => $irhato,
                 'isCurrent' => (int) $tagChurch->id === (int) $church->id,
-                'masses'    => $this->getEventsByChurchId((int) $tagChurch->id),
+                'masses'    => $this->getEventsByChurchId((int) $tagChurch->id, self::celebrantVisible($tagChurch, $irhato)),
             ];
         }
 

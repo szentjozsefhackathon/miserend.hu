@@ -2,18 +2,67 @@
 
 namespace Eloquent;
 
+use Illuminate\Database\Capsule\Manager as DB;
+
 class Photo extends \Illuminate\Database\Eloquent\Model {
+
+    /*
+     * #946: a kép állapota. Nyilvános CSAK a jóváhagyott; a NULL is rejtett (l. a
+     * 946-os migrációt). Az oszlop alapértéke 'pending': ami elfelejti megadni, az
+     * rejtett képet hoz létre, nem nyilvánosat.
+     */
+    const FUGGO = 'pending';
+    const JOVAHAGYOTT = 'approved';
+
+    /*
+     * #946: a jóváhagyásra váró kép fájlja ezzel a toldalékkal áll a lemezen. A
+     * `kepek/.htaccess` fehérlistája (és a vhost) csak kép-kiterjesztést ad ki, tehát a
+     * `….jpg.fuggo` a régi címén sem tölthető le. Jóváhagyáskor átnevezzük.
+     */
+    const FUGGO_UTOTAG = '.fuggo';
 
     protected $table = 'photos';
     public $timestamps = true; // Enable automatic timestamp handling
-    
+
+    // #946: a status és a feltöltő/jóváhagyó szándékosan nincs itt — csak a kód állítja.
     protected $fillable = ['church_id', 'filename', 'title', 'weight', 'flag', 'height', 'width'];
-    
+
     protected $urlToPhotos = '/kepek/templomok';
     protected $appends = array('pathToPhoto', 'url', 'smallUrl');
 
     public function church() {
         return $this->belongsTo('\Eloquent\Church');
+    }
+
+    /** #946: a feltöltő (uid, login, nev), vagy null, ha vendég volt. */
+    public function getUploaderAttribute() {
+        $uid = (int) ($this->attributes['uploaded_by_user_id'] ?? 0);
+        if ($uid <= 0) {
+            return null;
+        }
+        return DB::table('user')->select('uid', 'login', 'nev')->where('uid', $uid)->first();
+    }
+
+    /** #946: csak a jóváhagyott képek — minden nyilvános kimenet ezen megy át. */
+    public function scopeApproved($query) {
+        return $query->where('photos.status', self::JOVAHAGYOTT);
+    }
+
+    /** #946: a jóváhagyásra várók — a NULL állapotú is (l. isPending()). */
+    public function scopePending($query) {
+        return $query->where(function ($q) {
+            $q->where('photos.status', self::FUGGO)->orWhereNull('photos.status');
+        });
+    }
+
+    /**
+     * #946: vár-e jóváhagyásra? Minden, ami nem kifejezetten jóváhagyott: a NULL is (az
+     * oszlop csak az additív migráció miatt NULL-ozható), és az állapot nélküli új
+     * példány is — ugyanúgy, ahogy az oszlop alapértéke 'pending'. Így az a kód, amelyik
+     * elfelejt dönteni, rejtett képet hoz létre, `.fuggo` fájllal.
+     */
+    public function isPending(): bool {
+        return ($this->attributes['status'] ?? null) !== self::JOVAHAGYOTT;
     }
 
     public function scopeOrdered($query) {
@@ -40,7 +89,15 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         return $query->whereColumn('height', '>', 'width');
     }
 
+    /*
+     * #946: a jóváhagyásra váró kép címe a bejelentkezéshez kötött előnézet
+     * (Html\Church\FuggoKep). Ha egy függő kép mégis kikerülne valahová, ott is csak
+     * írási joggal nyílik meg.
+     */
     public function getUrlAttribute($value) {
+        if ($this->isPending()) {
+            return '/templom/' . $this->church_id . '/fuggokep/' . $this->id;
+        }
         return $this->urlToPhotos . "/" . $this->church_id . "/" . $this->filename;
     }
 
@@ -49,7 +106,24 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
     }
 
     public function getSmallUrlAttribute($value) {
+        if ($this->isPending()) {
+            return '/templom/' . $this->church_id . '/fuggokep/' . $this->id . '/kicsi';
+        }
         return $this->urlToPhotos . "/" . $this->church_id . "/kicsi/" . $this->filename;
+    }
+
+    /**
+     * #946: a kép (vagy a bélyegképe) fájlja a lemezen.
+     *
+     * A függő kép a `.fuggo` toldalékos néven áll. Ha mégsem ott van — a migráció és a
+     * kód telepítése között a régi kód töltötte fel —, a toldalék nélküli nevet adjuk.
+     */
+    public function fajlUt(bool $kicsi = false): string {
+        $ut = $this->pathToPhotos . '/' . $this->church_id . ($kicsi ? '/kicsi/' : '/') . $this->filename;
+        if ($this->isPending() && (is_file($ut . self::FUGGO_UTOTAG) || !is_file($ut))) {
+            return $ut . self::FUGGO_UTOTAG;
+        }
+        return $ut;
     }
 
     /**
@@ -66,17 +140,20 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
      * és nagybetűt, az ékezetet nem különbözteti meg, a lemez viszont igen: a régi adatban öt
      * templom+fájlnév pár csak a betű méretében tér el (pl. `veroce2.jpg` és `veroce2.JPG`),
      * és ezek külön fájlok. Az illesztés szerint a törölt kép fájlja „használatban" maradt.
+     *
+     * #946: ez az elutasítás is — a függő kép `.fuggo` fájljai ugyanígy tűnnek el.
      */
     public function delete() {
         $fajlnev = (string) ($this->attributes['filename'] ?? '');
+        // A törlés előtt: utána a sor már nincs, de a fájlok helye az állapotától függ.
+        $fajlok = [$this->fajlUt(), $this->fajlUt(true)];
         $torolve = parent::delete();
 
         // A basename-összevetés a régi, kézzel bevitt soroknak szól: a fájlnév ne
         // vezethessen ki a templom könyvtárából.
         if ($torolve && $fajlnev !== '' && $fajlnev === basename($fajlnev)
                 && !self::where('church_id', $this->church_id)->whereRaw('BINARY `filename` = ?', [$fajlnev])->exists()) {
-            $konyvtar = $this->pathToPhotos . "/" . $this->church_id;
-            foreach ([$konyvtar . "/" . $fajlnev, $konyvtar . "/kicsi/" . $fajlnev] as $fajl) {
+            foreach ($fajlok as $fajl) {
                 if (is_file($fajl) && !@\unlink($fajl)) {
                     error_log('[miserend] a törölt kép fájlja nem törölhető: ' . $fajl);
                 }
@@ -84,6 +161,151 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         }
 
         return $torolve;
+    }
+
+    /**
+     * #946: ki kerülheti meg a jóváhagyást?
+     *
+     * Akinek írási joga van a templomhoz: miserend-admin, gondnok (öröklött is, #819),
+     * egyházmegyei felelős. Mindenki más képe vár: vendég, jogosultság nélküli
+     * felhasználó, token nélküli API-hívás. Ha a szabály változik, csak ezt kell átírni.
+     */
+    public static function kezdoAllapot(\User $feltolto, Church $templom): string {
+        return ((int) $feltolto->uid > 0 && $templom->checkWriteAccess($feltolto))
+            ? self::JOVAHAGYOTT
+            : self::FUGGO;
+    }
+
+    /**
+     * #946: feltöltés a jóváhagyási szabállyal együtt — a webes és az API-s út is ezt hívja.
+     *
+     * Az állapotot és a feltöltőt az uploadFile() ELŐTT állítjuk be: az menti a sort, és a
+     * függő kép fájlját is már `.fuggo` néven írja. Nincs pillanat, amikor nyilvános volna.
+     */
+    public static function feltolt(array $fajl, Church $templom, \User $feltolto, string $cim = '', ?string $kiemeles = null): self {
+        $photo = new static();
+        $photo->church_id = $templom->id;
+        $photo->status = self::kezdoAllapot($feltolto, $templom);
+        $photo->uploaded_by_user_id = (int) $feltolto->uid > 0 ? (int) $feltolto->uid : null;
+        if ($kiemeles !== null) {
+            $photo->flag = $kiemeles;
+        }
+        $photo->weight = 0;
+        $photo->uploadFile($fajl);
+
+        if ($cim !== '') {
+            $photo->title = $cim;
+            $photo->save();
+        }
+
+        try {
+            $photo->ertesit($templom, $feltolto);
+        } catch (\Throwable $e) {
+            // A kép elkészült; az értesítés hibája ne tüntesse el, és ne mondja a
+            // feltöltőnek, hogy nem sikerült.
+            error_log('[miserend] képértesítő hiba (kép: ' . $photo->id . '): ' . $e->getMessage());
+        }
+
+        return $photo;
+    }
+
+    /**
+     * #946: jóváhagyás. A fájlok a nyilvános nevükre kerülnek, és rögzítjük, ki és mikor.
+     *
+     * Előbb nevezünk át, utána mentünk; ha a mentés elhasal, visszanevezünk. Így nincs
+     * olyan állapot, hogy a sor jóváhagyott, de a fájl hiányzik.
+     */
+    public function approve(\User $kezelo): void {
+        if (!$this->isPending()) {
+            return;
+        }
+
+        $atnevezve = [];
+        try {
+            foreach ([false, true] as $kicsi) {
+                $honnan = $this->fajlUt($kicsi);
+                $hova = substr($honnan, -strlen(self::FUGGO_UTOTAG)) === self::FUGGO_UTOTAG
+                    ? substr($honnan, 0, -strlen(self::FUGGO_UTOTAG))
+                    : $honnan;
+                if ($honnan === $hova || !is_file($honnan)) {
+                    continue;   // a régi kód töltötte fel, már a nyilvános néven áll
+                }
+                if (!@\rename($honnan, $hova)) {
+                    throw new \Exception('A jóváhagyott kép fájlját nem sikerült a helyére tenni: ' . basename($hova));
+                }
+                $atnevezve[$hova] = $honnan;
+            }
+
+            $this->status = self::JOVAHAGYOTT;
+            $this->reviewed_by_user_id = (int) $kezelo->uid > 0 ? (int) $kezelo->uid : null;
+            $this->reviewed_at = date('Y-m-d H:i:s');
+            $this->save();
+        } catch (\Throwable $e) {
+            foreach ($atnevezve as $hova => $honnan) {
+                @\rename($hova, $honnan);
+            }
+            $this->status = self::FUGGO;
+            throw $e;
+        }
+    }
+
+    /**
+     * #946: kiket értesítünk az új képről? Admin, egyházmegyei felelős, gondnokok — a
+     * függő képnél épp ők hagyhatják jóvá. A feltöltő magát nem kapja meg.
+     *
+     * @return array<string, array{0:string,1:string,2:object}> e-mail => [sablon, e-mail, címzett]
+     */
+    public function ertesitendok(Church $templom, ?\User $feltolto = null): array {
+        $cimzettek = [];
+        foreach (DB::table('user')->where('jogok', 'LIKE', '%miserend%')->where('notifications', 1)->get() as $admin) {
+            $cimzettek[$admin->email] = ['image_admin', $admin->email, $admin];
+        }
+        $felelos = DB::table('egyhazmegye')->select('user.*')
+                ->where('egyhazmegye.id', $templom->egyhazmegye)
+                ->leftJoin('user', 'user.login', '=', 'egyhazmegye.felelos')
+                ->where('notifications', 1)
+                ->first();
+        if ($felelos) {
+            $cimzettek[$felelos->email] = ['image_diocese', $felelos->email, $felelos];
+        }
+        // #819: a származtatott gondnokok is (l. notifiableHolders()).
+        foreach ($templom->notifiableHolders() as $gondnok) {
+            $cimzettek[$gondnok->email] = ['image_responsible', $gondnok->email, $gondnok];
+        }
+
+        $feltoltoUid = $feltolto !== null ? (int) $feltolto->uid : 0;
+        if ($feltoltoUid > 0) {
+            $cimzettek = array_filter($cimzettek, fn($c) => (int) ($c[2]->uid ?? 0) !== $feltoltoUid);
+        }
+        unset($cimzettek['']);
+
+        return $cimzettek;
+    }
+
+    /**
+     * #946: értesítés az új képről — eddig csak a webes feltöltés küldött, az API-s
+     * némán ment ki. A #872 szerint a napi/heti összefoglalóba kerül, ha a címzett azt
+     * kérte; a függő kép címe „Jóváhagyásra váró kép", a link a szerkesztőre mutat.
+     */
+    public function ertesit(Church $templom, ?\User $feltolto = null, ?array $cimzettek = null): void {
+        $cimzettek ??= $this->ertesitendok($templom, $feltolto);
+        $cim = $this->isPending() ? 'Jóváhagyásra váró kép' : 'Új kép érkezett';
+        $url = '/templom/' . (int) $templom->id . '/editphotos';
+
+        foreach ($cimzettek as [$sablon, $email, $cimzett]) {
+            if (\DigestQueue::halaszt($cimzett, 'image', (int) $templom->id, $cim, $url)) {
+                continue;
+            }
+            $mail = new \Eloquent\Email();
+            $mail->render($sablon, [
+                'tid' => (int) $templom->id,
+                'church' => $templom,
+                'photo' => $this,
+                'fuggo' => $this->isPending(),
+                'addressee' => $cimzett,
+            ]);
+            $mail->send($email);
+        }
     }
 
     /*/
@@ -200,8 +422,12 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         $Random_Number = rand(0, 9999999999); //Random number to be added to name.
         $this->filename = $Random_Number . $safeExtension; //new file name
                 
+        // #946: a jóváhagyásra váró kép fájlja rögtön a nem kiszolgált `.fuggo` néven
+        // születik — egy pillanatra sem áll a nyilvános címén.
+        $utotag = $this->isPending() ? self::FUGGO_UTOTAG : '';
+
         // Handle both regular uploads and API uploads (temporary files)
-        $target_path = $konyvtar . "/" . $this->filename;
+        $target_path = $konyvtar . "/" . $this->filename . $utotag;
         $move_success = false;
         
         // Check if this is a real uploaded file or a temporary file (from API)
@@ -228,7 +454,7 @@ class Photo extends \Illuminate\Database\Eloquent\Model {
         }
 
         $kimenet = $target_path;
-        $kimenet1 = $konyvtar . "/kicsi/" . $this->filename;
+        $kimenet1 = $konyvtar . "/kicsi/" . $this->filename . $utotag;
 
         /*
          * #709: ha a feldolgozás elhasal, NE maradjon ott a fájl.

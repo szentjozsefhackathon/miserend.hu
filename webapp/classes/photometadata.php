@@ -170,7 +170,17 @@ class PhotoMetadata {
                 continue;
             }
             $tid = (int) $templom;
-            $nevek = array_flip(DB::table('photos')->where('church_id', $tid)->pluck('filename')->all());
+            // #946: a jóváhagyásra váró kép fájlja `.fuggo` toldalékkal áll — az sem árva.
+            // A toldalék nélküli nevet is elfogadjuk: a migráció és a kódtelepítés között
+            // feltöltött függő kép még a régi módon, nyilvános néven került ki. A `.fuggo`
+            // nevet a jóváhagyott sorhoz is elfogadjuk: ha a sor és a fájl állapota elválik
+            // (visszaálláskor eldobott, majd a migrációval újra felvett oszlop minden sort
+            // jóváhagyottá tesz; vagy kézi javítás), a fájl a kép egyetlen példánya.
+            $nevek = [];
+            foreach (DB::table('photos')->where('church_id', $tid)->pluck('filename') as $fajlnev) {
+                $nevek[$fajlnev] = true;
+                $nevek[$fajlnev . \Eloquent\Photo::FUGGO_UTOTAG] = true;
+            }
 
             foreach (['', '/kicsi'] as $al) {
                 $konyvtar = $gyoker . '/' . $templom . $al;
@@ -319,7 +329,7 @@ class PhotoMetadata {
             if ($tajolas >= 5 && $tid !== null) {
                 $j['meretcsere'] += DB::table('photos')
                     ->where('church_id', $tid)
-                    ->whereRaw('BINARY `filename` = ?', [$nev])
+                    ->whereRaw('BINARY `filename` = ?', [self::sorNev($nev)])
                     ->where('width', $szelesseg)
                     ->where('height', $magassag)
                     ->update(['width' => $magassag, 'height' => $szelesseg]);
@@ -405,7 +415,7 @@ class PhotoMetadata {
      */
     private static function arva(string $ut, string $nev, bool $torolheto, bool $lista, array &$j): void {
         $j['arva']++;
-        $kep = in_array(strtolower(pathinfo($nev, PATHINFO_EXTENSION)), self::KEP_KITERJESZTESEK, true);
+        $kep = in_array(strtolower(pathinfo(self::sorNev($nev), PATHINFO_EXTENSION)), self::KEP_KITERJESZTESEK, true);
         $friss = $kep && (int) @filemtime($ut) > time() - self::ARVA_TURELMI_IDO;
         if (!$kep) {
             $j['arva_nem_kep']++;
@@ -425,6 +435,13 @@ class PhotoMetadata {
         } else {
             $j['hibak'][$ut] = 'az árva fájl nem törölhető';
         }
+    }
+
+    /** #946: a fájlnév a `photos` sorban — a függő kép `.fuggo` toldaléka nélkül. */
+    private static function sorNev(string $nev): string {
+        return str_ends_with($nev, \Eloquent\Photo::FUGGO_UTOTAG)
+            ? substr($nev, 0, -strlen(\Eloquent\Photo::FUGGO_UTOTAG))
+            : $nev;
     }
 
     /** Egy könyvtár bejegyzései, rendezve, a . és .. nélkül. */

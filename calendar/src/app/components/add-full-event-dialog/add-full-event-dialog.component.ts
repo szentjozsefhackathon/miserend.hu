@@ -142,6 +142,24 @@ export class AddFullEventDialogComponent {
       : this.translateService.instant('DIFFERENT_LOCATION');
   }
 
+  /**
+   * #921: megadhatja-e, ki tartja a misét. Csak a templom szerkesztője — javaslatnál
+   * a mező nem is látszik, és az érték érintetlenül megy tovább (nincs fantom-változás).
+   */
+  public readonly canSetCelebrant: boolean = this.data.canSetCelebrant === true;
+
+  /**
+   * #921: a templom eddigi celebránsai közül azok, amelyek illenek a beírt szövegre.
+   * A pontosan egyező nevet nem kínáljuk fel újra.
+   */
+  public celebrantOptions(): string[] {
+    const beirt = (this.data.event.celebrant ?? '').trim().toLocaleLowerCase('hu');
+    return (this.data.celebrants ?? []).filter(nev => {
+      const kisbetus = nev.toLocaleLowerCase('hu');
+      return kisbetus !== beirt && kisbetus.includes(beirt);
+    });
+  }
+
   // #454: Új dátum hozzáadásához használt ideiglenes változó
   public newExceptionDate: Date | null = null;
 

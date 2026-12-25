@@ -105,6 +105,18 @@ SELECT COUNT(*) FROM information_schema.COLUMNS
 -- 0 -> még kell
 ```
 
+### `921-mise-celebrans.sql`
+
+Egy oszlop a `cal_masses`-re: ki tartja a misét (#921). **A kód ELŐTT kell lefuttatni**,
+különben a naptár mentése elszáll, amint valaki kitölti az új mezőt. Csak hozzáad.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='cal_masses' AND COLUMN_NAME='celebrant';
+-- 0 -> még kell
+```
+
 ### `748-distances-normalizalas.sql`
 
 A `distances` tábla oda-vissza duplikátumait szedi ki. Nem sürgős, csak helyet és
@@ -179,6 +191,21 @@ ezt a hibát írja ki.
 ```sql
 SELECT COUNT(*) FROM information_schema.COLUMNS
  WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='external_calendars' AND COLUMN_NAME='last_error';
+-- 0 -> még kell
+```
+
+### `285-gyontatas-kezi-kapcsolas.sql`
+
+Három NULL-ozható oszlop a `confessions`-re (`until`, `user_id`, `confessor`): a mobilapp
+kézi gyóntatás-kapcsolása (#285). Csak hozzáad, és bármikor futhat: a régi kód nem látja az
+új oszlopokat. Amíg nem futott le, csak az új végpont (`POST /api/v4/confession`) ad hibát;
+a templomoldal, a naptár és az API az érzékelős sorokat ugyanúgy olvassa. **A mobilapp
+bekötése előtt kell.**
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='confessions' AND COLUMN_NAME='until';
 -- 0 -> még kell
 ```
 
@@ -299,6 +326,40 @@ SELECT COUNT(*) FROM cal_masses
 -- >0 -> kell futtatni
 ```
 
+### `946-kepek-jovahagyasa.sql` — **a kód telepítése ELŐTT**
+
+A feltöltött kép jóváhagyásig rejtett (#946). Négy oszlop a `photos`-ra (`status`,
+`uploaded_by_user_id`, `reviewed_by_user_id`, `reviewed_at`) és egy index. Csak hozzáad;
+a meglévő képek jóváhagyottak lesznek. Az új kód a `status` oszlopot olvassa, enélkül a
+templomoldal és az API hibára fut — ezért előbb a migráció.
+
+**Kell-e még?**
+```sql
+SELECT COUNT(*) FROM information_schema.COLUMNS
+ WHERE TABLE_SCHEMA='miserend' AND TABLE_NAME='photos' AND COLUMN_NAME='status';
+-- 0 -> még kell
+```
+
+Utána: `SELECT status, COUNT(*) FROM photos GROUP BY status;` — közvetlenül a futtatás
+után csak `approved` állhat benne.
+
+- **A két lépés közti rés legyen rövid.** Ami a migráció után még a régi kóddal jön be,
+  az `pending` lesz, de a fájlja a nyilvános nevén áll. Az új kód ezt is jóváhagyhatóként
+  mutatja; a régi címén viszont addig letölthető, amíg jóvá nem hagyják vagy nem törlik.
+- **Visszaállás a régi kódra:** az a függő képeket is kiteszi, a fájljuk viszont
+  `.fuggo` néven áll, tehát törött kép lesz belőlük. Előtte hagyd jóvá vagy töröld őket.
+  Az oszlop alapértéke `pending`, a régi kód pedig nem tölti ki: amit a visszaállás alatt
+  töltenek fel, az az új kód visszatérésekor eltűnne a nyilvános oldalról. Ezért a
+  visszaállással együtt:
+  ```sql
+  ALTER TABLE `photos` ALTER COLUMN `status` SET DEFAULT 'approved';
+  ```
+  Az új kód újratelepítése előtt a migrációt futtasd újra: újrafuttatható, és visszaállítja
+  a `pending` alapértéket. A visszaállás alatti feltöltések jóváhagyottak maradnak, ahogy a
+  #946 előtt minden kép.
+- Az `/api/vN/upload` token nélkül küldött képe jóváhagyásra vár (a válasz `status`
+  mezője `pending`). A KAPP fejlesztőit érdemes előre szólni.
+
 ---
 
 ## Nem SQL, de deploy után kell
@@ -368,6 +429,7 @@ docker exec $K php $T --delete-orphans
 Élő oldal mellett is futtatható: a friss árvát nem törli, a futás közben törölt képet nem
 hozza vissza. A nem kép árva fájlt (pl. `.txt`) nem törli, és a kilépési kódot sem rontja:
 azt a `tools/photo-audit.php` mutatja meg.
+A jóváhagyásra váró képek `.fuggo` fájljait (#946) is megtisztítja, és nem tekinti árvának.
 
 **A mentés ugyanazokat a metaadatokat tartalmazza**, amiket eltávolítunk: az ellenőrzés
 után töröld (`rm "$M"`). A fájlnevek nem változnak, tehát az URL-ek, az API és az

@@ -594,7 +594,7 @@ class Sqlite extends Api {
     }
 
     function insertDataKepek() {
-        $photos = \Eloquent\Photo::orderBy('church_id')->get();
+        $photos = self::kepekForras()->get();
         if (!$photos) {
             throw new Exception("There are no valid churches.");
         }
@@ -608,6 +608,11 @@ class Sqlite extends Api {
             $inserts[] = $insert;
         }
         $this->insertDataSql('kepek', $inserts);
+    }
+
+    /** #946: az sqlite `kepek` táblájának forrása — csak jóváhagyott kép mehet ki. */
+    public static function kepekForras() {
+        return \Eloquent\Photo::approved()->orderBy('church_id');
     }
 
     function insertDataSql($table, $inserts) {

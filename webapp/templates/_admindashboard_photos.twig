@@ -1,0 +1,30 @@
+{# #946: a jóváhagyásra váró képek — az adminok várólistája. Azoké a templomoké is,
+   ahol nincs gondnok: ott rajtuk és az egyházmegyei felelősön múlik. #}
+{% if "miserend" in user.roles and admindashboard.photos|length > 0 %}
+	<h4>Jóváhagyásra váró képek</h4>
+	<i>A legrégebbi elöl. Jóváhagyni vagy törölni a templom „Fotók kezelése” oldalán lehet.</i>
+	<table class="table table-hover table-condensed table-striped">
+		<tr>
+			<th>kép</th>
+			<th>templom</th>
+			<th>beküldte</th>
+			<th>mikor</th>
+		</tr>
+		{% for photo in admindashboard.photos %}
+			<tr>
+				<td>
+					<a href="/templom/{{ photo.church_id }}/editphotos#photo-{{ photo.id }}">
+						<img src="{{ photo.smallUrl }}" class="img-thumbnail" style="max-width: 80px;" loading="lazy" alt="">
+					</a>
+				</td>
+				<td>
+					<a href="/templom/{{ photo.church_id }}/editphotos#photo-{{ photo.id }}">
+						{% if photo.church %}{{ photo.church.names.0 }}{% else %}#{{ photo.church_id }}{% endif %}
+					</a>
+				</td>
+				<td>{% if photo.uploader %}{{ photo.uploader.nev }} ({{ photo.uploader.login }}){% else %}vendég{% endif %}</td>
+				<td>{{ photo.created_at }}</td>
+			</tr>
+		{% endfor %}
+	</table>
+{% endif %}

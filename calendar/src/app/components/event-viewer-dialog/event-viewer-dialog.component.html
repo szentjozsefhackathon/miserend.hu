@@ -81,6 +81,14 @@
       </p>
     }
 
+    <!-- #921: ki tartja. -->
+    @if (celebrant) {
+      <p class="celebrant">
+        <mat-icon class="mcal-celebrant-icon">person</mat-icon>
+        <span>{{ 'CELEBRANT_BADGE' | translate:{name: celebrant} }}</span>
+      </p>
+    }
+
     @if (data.mass.comment && data.mass.comment.length > 0) {
       <p class="comment">
         {{ data.mass.comment }}

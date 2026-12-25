@@ -657,3 +657,84 @@ describe('AddFullEventDialogComponent (#958 24:00)', () => {
     expect(component.dialogRef.close).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * #921: ki tartja a misét. Csak a templom szerkesztője adhatja meg — a kitöltés az ő
+ * vállalása, hogy az érintett hozzájárult. Javaslatnál a mező nem jelenik meg, és a
+ * meglévő érték érintetlenül megy tovább.
+ */
+describe('AddFullEventDialogComponent (#921 ki tartja)', () => {
+  let component: AddFullEventDialogComponent;
+  let fixture: ComponentFixture<AddFullEventDialogComponent>;
+
+  async function setup(extra: Record<string, any>, eventOverrides: Record<string, any> = {}) {
+    const periodServiceMock = {
+      getSelectableGeneratedPeriodsByDate: jasmine.createSpy().and.returnValue(of([])),
+      getPeriodById: jasmine.createSpy().and.returnValue(null),
+      getSpecialPeriodType: jasmine.createSpy().and.returnValue(null),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [AddFullEventDialogComponent],
+      providers: [
+        provideTranslateService(),
+        {provide: MAT_DIALOG_DATA, useValue: {...makeDialogData(null, [], eventOverrides), ...extra}},
+        {provide: MatDialogRef, useValue: {close: jasmine.createSpy()}},
+        {provide: PeriodService, useValue: periodServiceMock},
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddFullEventDialogComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  function mezo(): HTMLInputElement | null {
+    return fixture.nativeElement.querySelector('input[name="celebrant"]');
+  }
+
+  it('a szerkesztőnek megjelenik a mező, a hozzájárulásról szóló figyelmeztetéssel', async () => {
+    await setup({canSetCelebrant: true});
+
+    expect(mezo()).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('CELEBRANT_HINT');
+  });
+
+  it('javaslatnál (nem szerkesztő) nincs mező', async () => {
+    await setup({});
+
+    expect(mezo()).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('CELEBRANT_HINT');
+  });
+
+  it('nem szerkesztőnél a meglévő név érintetlen marad — nincs fantom-változás', async () => {
+    await setup({}, {celebrant: 'Pál Ferenc'});
+
+    expect(component.data.event.celebrant).toBe('Pál Ferenc');
+  });
+
+  it('a mező legfeljebb 100 karaktert enged', async () => {
+    await setup({canSetCelebrant: true});
+
+    expect(mezo()!.maxLength).toBe(100);
+  });
+
+  it('a templom eddigi nevei közül a beírtra illőket kínálja fel', async () => {
+    await setup({canSetCelebrant: true, celebrants: ['Ács Gábor', 'Pál Ferenc', 'Pál Gergely']}, {celebrant: 'pál'});
+
+    expect(component.celebrantOptions()).toEqual(['Pál Ferenc', 'Pál Gergely']);
+  });
+
+  it('üres mezőnél az összes eddigi nevet felkínálja', async () => {
+    await setup({canSetCelebrant: true, celebrants: ['Ács Gábor', 'Pál Ferenc']});
+
+    expect(component.celebrantOptions()).toEqual(['Ács Gábor', 'Pál Ferenc']);
+  });
+
+  it('a pontosan egyező nevet nem kínálja fel újra', async () => {
+    await setup({canSetCelebrant: true, celebrants: ['Pál Ferenc']}, {celebrant: 'Pál Ferenc'});
+
+    expect(component.celebrantOptions()).toEqual([]);
+  });
+});
