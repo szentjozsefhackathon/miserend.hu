@@ -88,7 +88,7 @@ Amit *nem* érdemes:
 
 ## 🅰️ Angular naptár (`calendar/`)
 
-A naptárnézet és naptár-szerkesztő Angular 19 alkalmazás, FullCalendar + Angular Material alapokon. A `miserend` PHP konténerba a `webapp/js/mcal/` alá kerül buildelve.
+A naptárnézet és naptár-szerkesztő Angular 22 alkalmazás, FullCalendar + Angular Material alapokon. A `miserend` PHP konténerba a `webapp/js/mcal/` alá kerül buildelve.
 
 ### Tesztek (Karma + Jasmine)
 

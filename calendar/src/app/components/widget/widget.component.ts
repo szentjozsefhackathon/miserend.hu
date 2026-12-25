@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute } from '@angular/router';
 import { EventService } from '../../event.service';
@@ -10,6 +10,7 @@ import { ChurchCalendarComponent } from '../church-calendar/church-calendar.comp
   standalone: true,
   imports: [CommonModule, ChurchCalendarComponent],
   templateUrl: './widget.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./widget.component.css']
 })
 export class WidgetComponent implements OnInit {

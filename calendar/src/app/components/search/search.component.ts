@@ -7,7 +7,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatNativeDateModule } from '@angular/material/core';
 import {MatCardModule} from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
-import {Component, OnInit} from '@angular/core';
+import {Component, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import { MatExpansionModule } from '@angular/material/expansion';
 import {SearchService} from '../../services/search.service';
 
@@ -26,6 +26,7 @@ import {SearchService} from '../../services/search.service';
     MatAutocompleteModule,
     MatExpansionModule
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./search.component.css']
 })
 export class SearchComponent implements OnInit {

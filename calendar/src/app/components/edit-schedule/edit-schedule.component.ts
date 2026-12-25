@@ -1,4 +1,4 @@
-import {Component, HostListener, OnInit, ViewChild} from '@angular/core';
+import {Component, HostListener, OnInit, ViewChild, ChangeDetectionStrategy} from '@angular/core';
 import {ChurchCalendarComponent} from '../church-calendar/church-calendar.component';
 import {ActivatedRoute} from '@angular/router';
 import {EventService} from '../../event.service';
@@ -12,6 +12,7 @@ import {Church} from '../../model/church';
     ChurchCalendarComponent
   ],
   templateUrl: './edit-schedule.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './edit-schedule.component.css'
 })
 export class EditScheduleComponent implements OnInit {
