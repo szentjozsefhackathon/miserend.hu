@@ -208,6 +208,8 @@ A [compose.yml](docker/compose.yml) a `miserend` service-t a `localhost/miserend
 
 A `docker/mysql/dump.sh` egy adatbázisból újragenerálja a nyilvános fejlesztői seedet (`docker/mysql/initdb.d`). Csak a szkriptben felsorolt táblák adatát írja ki, a személyes és titkos oszlopokat kitakarítva; a forrás-adatbázist csak olvassa. Nem mentés: mentéshez `mariadb-dump` kell. A kapcsolat adatait (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB`) környezeti változóként lehet megadni. Eldobható konténerekben futó próbája: `docker/mysql/dump-test.sh`.
 
+A `cal_masses.celebrant` (ki tartja a misét, #921) személyes adat: fejlesztői dumpba csak NULL-ként kerülhet, bármivel készül a dump. A `dump.sh` ezt egy eldobható másolaton intézi, az éles sorokhoz nem nyúl.
+
 
 ## Windows 
 

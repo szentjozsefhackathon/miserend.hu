@@ -78,3 +78,15 @@ button[mat-flat-button] {
   width: 20px;
 }
 .own-location a { font-size: 0.9rem; }
+
+/* #921: ki tartja. */
+.celebrant {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.celebrant .mcal-celebrant-icon {
+  font-size: 20px;
+  height: 20px;
+  width: 20px;
+}
