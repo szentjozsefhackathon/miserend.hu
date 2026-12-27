@@ -1,0 +1,36 @@
+name: 📦 Kiadás-PR
+
+# Mindig legyen egy nyitott master → production PR, amelynek a leírásából látszik, mi vár
+# kiadásra és melyikhez kell migráció (#1068).
+#
+# Kiadni továbbra is kézzel kell: a PR beolvasztása indítja a deploy-production.yml-t.
+#
+# Egyszeri beállítás: Settings → Actions → General → „Allow GitHub Actions to create and
+# approve pull requests”. A leíráshoz nem kell, csak a PR megnyitásához.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  release-pr:
+    # A forkok masterén ne nyisson PR-t.
+    if: ${{ github.repository == 'szentjozsefhackathon/miserend.hu' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Kiadás-PR megnyitása vagy frissítése
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/release-pr.sh
