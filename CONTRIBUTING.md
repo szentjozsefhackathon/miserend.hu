@@ -148,6 +148,8 @@ python ../docker/miserend/calendar_deploy.py
 - `master` ➜ staging környezet (`staging.miserend.hu`)
 - `production` ➜ éles honlap (`miserend.hu`)
 
+A kiadás-PR-t (`master` ➜ `production`) a `release-pr.yml` nyitja meg, és a leírásában vezeti, mi megy ki vele. Kiadni a beolvasztásával kell.
+
 ### Konténerekbe belépés
 
 ```sh
