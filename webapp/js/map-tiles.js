@@ -24,10 +24,20 @@
  * futásidejű globálisra sem támaszkodhat (a szerkesztő-oldal a Leafletet magát is csak
  * menet közben tölti be). Ha itt módosítasz, módosítsd ott is.
  */
+/**
+ * #914: a CARTO 2026 nyara óta kulcsot kér. Kulcs nélkül minden csempe egy
+ * „API KEY REQUIRED" feliratú kép, és a térkép üres. A kulcs ingyenes:
+ * https://carto.com/basemaps/apikey (a CARTO-oldalon a miserend.hu-ra korlátozható).
+ * A kulcs a böngészőben úgyis látszik, ezért itt a helye, nem a .env-ben.
+ * Ugyanez a kulcs kell a `calendar/src/app/map-tiles.ts`-be is.
+ */
+var CARTO_KULCS = 'cb1_2srj_1_579bcd67e7512f78c81f7aa6';
+
 window.MISEREND_CSEMPE = {
-    /** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. */
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    /** A `{r}` a retina-változatot kéri; a Leaflet 1.9 magától kezeli. A `{kulcs}`-ot a Leaflet a beállításból tölti ki. */
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key={kulcs}',
     beallitas: {
+        kulcs: CARTO_KULCS,
         subdomains: 'abcd',
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'

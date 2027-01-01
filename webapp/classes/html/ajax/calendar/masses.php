@@ -296,7 +296,10 @@ class Masses extends \Html\Ajax\Calendar\CalendarApi {
                 unset($massData['id']);
             }
 
-            if (isset($massData['id']) && CalMass::find($massData['id'])) {
+            $tarolt = isset($massData['id']) ? CalMass::find($massData['id']) : null;
+            $massData = CalMass::withoutPeriodIfOneOff($massData, $tarolt);
+
+            if ($tarolt) {
                 // Frissítés
                 CalMass::where('id', $massData['id'])->update($massData);
             } else {

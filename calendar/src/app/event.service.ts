@@ -23,9 +23,12 @@ export class EventService {
    *
    * Alapértelmezésben KIKAPCSOLVA, hogy az egy-templomos betöltés kérése és válasza
    * változatlan maradjon.
+   *
+   * `withDates` esetén az első hetek szerveren kibontott időpontjai is jönnek.
    */
-  getChurch(churchId: number, withFamily: boolean = false): Observable<Church> {
-    const url = environment.apiUrl + 'church/' + churchId + (withFamily ? '?family=1' : '');
+  getChurch(churchId: number, withFamily: boolean = false, withDates: boolean = false): Observable<Church> {
+    const query = [...(withFamily ? ['family=1'] : []), ...(withDates ? ['dates=1'] : [])].join('&');
+    const url = environment.apiUrl + 'church/' + churchId + (query && '?' + query);
     return this.http.get<Church>(url).pipe(
       catchError(error => {
         console.error('[EventService] Hiba a templom adatainak betöltésekor:', error);
@@ -33,6 +36,15 @@ export class EventService {
         return throwError(() => error);
       })
     );
+  }
+
+  /**
+   * A templom miséinek kezdetei a szervertől: mise azonosítója → falióra szerinti időpontok.
+   * Az `until` napja már nincs benne.
+   */
+  getOccurrences(churchId: number, from: string, until: string): Observable<Record<string, string[]>> {
+    return this.http.get<Record<string, string[]>>(
+      `${environment.apiUrl}occurrences/${churchId}?from=${from}&until=${until}`);
   }
 
   saveChanges(churchId: number, masses: Mass[], deletedMasses: number[]): Observable<Mass[]> {

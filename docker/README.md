@@ -6,6 +6,8 @@ CI/CD környezetben (lásd [.github/workflows](.github/workflows)) egy php base 
 
 Ha bármelyek commit-et tag-eljük a tárolóban, az [.github/workflows/app-release.yaml](.github/workflows/app-release.yaml) munkafolyamat helyben előkészíti a npm függőségeket (ezek cache-elve is vannak), majd futtatja a [miserend/Dockerfile.github](miserend/Dockerfile.github) Dockerfile-t, amelynek alapja a php-base image-ünk, és így jóval egyszerűbb, mint a helyi build-re szolgáló változat.
 
+A staging és a production deploy image-ét a [.github/workflows/build-image.yml](../.github/workflows/build-image.yml) építi a GitHub gépén, a szerver csak letölti és elindítja. Ez a [miserend/Dockerfile](miserend/Dockerfile)-t használja, így ugyanaz az image megy ki, mint amit korábban a szerver épített. A lassú lépések (npm, PHP-kiterjesztések) registry-cache-ből jönnek, amíg az alapképük nem változik. Az image neve `ghcr.io/szentjozsefhackathon/miserend.hu:production-<commit>`, illetve `staging-<commit>`; a commitot az `org.opencontainers.image.revision` címke is tartalmazza, a deploy ebből látja, mi fut a szerveren.
+
 # Docker Compose
 
 ## compose.yml – Alap Compose fájl

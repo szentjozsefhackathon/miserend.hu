@@ -1,0 +1,27 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//miserend.hu teszt//naptar-import//HU
+X-WR-CALNAME:Szabály-alakok (nem átvehető)
+X-WR-TIMEZONE:Europe/Budapest
+BEGIN:VEVENT
+UID:utolso-hetkoznap@miserend.test
+DTSTART;TZID=Europe/Budapest:20270129T180000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1
+SUMMARY:Szentmise a hónap utolsó hétköznapján
+END:VEVENT
+BEGIN:VEVENT
+UID:utolso-elotti-vasarnap@miserend.test
+DTSTART;TZID=Europe/Budapest:20270124T100000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=-2SU
+SUMMARY:Szentmise a hónap utolsó előtti vasárnapján
+END:VEVENT
+BEGIN:VEVENT
+UID:nyari-vasarnap@miserend.test
+DTSTART;TZID=Europe/Budapest:20270606T080000
+DURATION:PT1H
+RRULE:FREQ=WEEKLY;BYMONTH=6,7,8;BYDAY=SU
+SUMMARY:Nyári vasárnapi szentmise
+END:VEVENT
+END:VCALENDAR

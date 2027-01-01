@@ -37,6 +37,25 @@ class DigestQueue {
     const HETI_HATARIDO_NAP = 7;
 
     /**
+     * Egy összefoglaló legfeljebb ennyi tételt sorol fel, a legújabbakat. A többit egy
+     * „…és még N korábbi tétel" sor foglalja össze.
+     *
+     * A szokásos forgalom nem éri el (a legterheltebb cím is napi 21 értesítőnél állt
+     * meg). Felgyűlt sornál és tömeges eseménynél (pl. sok kép egyszerre) számít.
+     */
+    const MAX_TETEL = 100;
+
+    /**
+     * A levéltörzs felső határa bájtban.
+     *
+     * Az `emails.body` TEXT, tehát legfeljebb 65 535 bájt. Ennél nagyobb törzsnél a
+     * sorba tétel „Data too long for column 'body'" hibával elszállt, a tételek nem
+     * kaptak `sent_at`-et, és másnap még nagyobb levéllel ugyanez történt. A tartalék a
+     * `send()` debug-módjáé, ami a törzs végére írja az eredeti címzettet.
+     */
+    const MAX_TORZS_BAJT = 60000;
+
+    /**
      * Halasszuk-e ennek a címzettnek az értesítést?
      *
      * @return bool  true, ha a sor bekerült a várólistába — ilyenkor a hívó NE küldjön
@@ -89,6 +108,7 @@ class DigestQueue {
      * ne csússzon a következő hétre az egész.
      *
      * @return int a kiküldött összefoglalók száma
+     * @throws \RuntimeException ha valamelyik címzetté nem ment ki (a többieké igen)
      */
     public static function sendDue(): int {
         $varakozok = DB::table('notification_digest_items')
@@ -96,13 +116,37 @@ class DigestQueue {
             ->selectRaw('MIN(created_at) AS legregebbi')
             ->whereNull('sent_at')
             ->groupBy('uid')
+            ->orderBy('uid')
             ->get();
 
         $kuldott = 0;
+        $hibas = [];
         foreach ($varakozok as $sor) {
-            if (self::kikuldheto((int) $sor->uid, $sor->legregebbi)) {
-                $kuldott += self::kuldEgynek((int) $sor->uid) ? 1 : 0;
+            $uid = (int) $sor->uid;
+            /*
+             * Egy címzett hibája nem állíthatja meg a többiekét.
+             *
+             * Eddig egyetlen kivétel kiugrott a ciklusból: a sorban utána jövők semmit
+             * nem kaptak, és mivel a sorrend uid szerinti, másnap ugyanők maradtak ki.
+             * A hibás címzett tételei várnak a következő futásra.
+             */
+            try {
+                if (self::kikuldheto($uid, $sor->legregebbi) && static::kuldEgynek($uid)) {
+                    $kuldott++;
+                }
+            } catch (\Throwable $e) {
+                logThrowable('Összefoglaló (uid ' . $uid . ')', $e);
+                $hibas[] = $uid;
             }
+        }
+
+        // A végén viszont jelezzük: így a cron-futtató bukottnak könyveli el, és a /health
+        // is mutatja. Különben egy tartós hiba csak a (nem tartós) docker logs-ban látszana.
+        if ($hibas !== []) {
+            throw new \RuntimeException(sprintf(
+                '%d címzett összefoglalója nem ment ki (uid: %s), a többi %d kiment. Az ok: docker logs | grep "Összefoglaló (uid"',
+                count($hibas), implode(', ', $hibas), $kuldott
+            ));
         }
 
         return $kuldott;
@@ -149,15 +193,22 @@ class DigestQueue {
         return strtotime((string) $legregebbi) < strtotime('-' . self::HETI_HATARIDO_NAP . ' days');
     }
 
-    /** Egy címzett összefoglalója. */
-    private static function kuldEgynek(int $uid): bool {
+    /**
+     * Egy címzett összefoglalója.
+     *
+     * Védett, nem privát: a teszt egy alosztállyal szimulálja egy címzett hibáját.
+     */
+    protected static function kuldEgynek(int $uid): bool {
+        // A legújabb elöl: ha nem fér el minden, a régebbiek maradnak ki a felsorolásból.
         $tetelek = DB::table('notification_digest_items')
             ->where('uid', $uid)
             ->whereNull('sent_at')
-            ->orderBy('created_at')
-            ->get();
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get()
+            ->all();
 
-        if ($tetelek->isEmpty()) {
+        if ($tetelek === []) {
             return false;
         }
 
@@ -166,15 +217,64 @@ class DigestQueue {
             return false;
         }
 
-        // Templomonként csoportosítva — a gondnok így egyben látja, melyik templomával
-        // mi történt, nem eseménytípusonként szétszórva.
+        $user->digestCount = count($tetelek);
+        $nevek = [];
+
+        /*
+         * Legfeljebb MAX_TETEL tételt sorolunk fel. Ha a törzs így is nagyobb a
+         * MAX_TORZS_BAJT-nál (hosszú, ékezetes, sok escape-elt karaktert tartalmazó
+         * címek), arányosan kevesebbet. Felsorolt tétel nélkül a törzs pár sor, tehát a
+         * ciklus mindig véget ér.
+         */
+        $db = min(count($tetelek), self::MAX_TETEL);
+        while (true) {
+            $user->digestChurches = self::templomonkent(array_slice($tetelek, 0, $db), $nevek);
+            $user->digestKimaradt = count($tetelek) - $db;
+
+            $mail = new \Eloquent\Email();
+            $mail->render('user_digest', $user);
+
+            $meret = strlen((string) $mail->body);
+            if ($meret <= self::MAX_TORZS_BAJT || $db === 0) {
+                break;
+            }
+            $db = min($db - 1, (int) floor($db * self::MAX_TORZS_BAJT / $meret));
+        }
+
+        $mail->to = $user->email;
+        $mail->addToQueue();
+
+        /*
+         * A felsorolt ÉS az összefoglalt tételek is kimentek, különben a sor a végtelenségig
+         * nőne. Pontosan a betöltötteket jelöljük: ami közben érkezett, a következő levélbe
+         * kerül. Darabolva, mert egy prepared statement legfeljebb 65 535 paramétert visz.
+         */
+        $most = date('Y-m-d H:i:s');
+        foreach (array_chunk(array_column($tetelek, 'id'), 1000) as $darab) {
+            DB::table('notification_digest_items')->whereIn('id', $darab)->update(['sent_at' => $most]);
+        }
+
+        return true;
+    }
+
+    /**
+     * Templomonként csoportosítva — a gondnok így egyben látja, melyik templomával mi
+     * történt, nem eseménytípusonként szétszórva. Templomon belül időrendben.
+     *
+     * @param object[] $tetelek a legújabb elöl
+     * @param array    $nevek   templom-id => név; az újrarenderelés ne kérdezze le újra
+     */
+    private static function templomonkent(array $tetelek, array &$nevek): array {
         $templomok = [];
-        foreach ($tetelek as $tetel) {
+        foreach (array_reverse($tetelek) as $tetel) {
             $kulcs = (int) $tetel->church_id;
             if (!isset($templomok[$kulcs])) {
-                $templom = $kulcs > 0 ? \Eloquent\Church::find($kulcs) : null;
+                if (!array_key_exists($kulcs, $nevek)) {
+                    $templom = $kulcs > 0 ? \Eloquent\Church::find($kulcs) : null;
+                    $nevek[$kulcs] = $templom ? $templom->fullName : 'Egyéb';
+                }
                 $templomok[$kulcs] = [
-                    'nev' => $templom ? $templom->fullName : 'Egyéb',
+                    'nev' => $nevek[$kulcs],
                     'id' => $kulcs,
                     'tetelek' => [],
                 ];
@@ -182,19 +282,6 @@ class DigestQueue {
             $templomok[$kulcs]['tetelek'][] = $tetel;
         }
 
-        $user->digestChurches = array_values($templomok);
-        $user->digestCount = count($tetelek);
-
-        $mail = new \Eloquent\Email();
-        $mail->to = $user->email;
-        $mail->render('user_digest', $user);
-        $mail->addToQueue();
-
-        DB::table('notification_digest_items')
-            ->where('uid', $uid)
-            ->whereNull('sent_at')
-            ->update(['sent_at' => date('Y-m-d H:i:s')]);
-
-        return true;
+        return array_values($templomok);
     }
 }

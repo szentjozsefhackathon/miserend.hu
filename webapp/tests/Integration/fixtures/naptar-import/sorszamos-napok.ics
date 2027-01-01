@@ -1,0 +1,41 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//miserend.hu teszt//naptar-import//HU
+X-WR-CALNAME:Szabály-alakok (sorszámos BYDAY)
+X-WR-TIMEZONE:Europe/Budapest
+BEGIN:VEVENT
+UID:elso-pentek-szombat@miserend.test
+DTSTART;TZID=Europe/Budapest:20270101T180000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=1FR,1SA
+SUMMARY:Első pénteki és első szombati szentmise
+END:VEVENT
+BEGIN:VEVENT
+UID:templomszenteles@miserend.test
+DTSTART;TZID=Europe/Budapest:20261025T100000
+DURATION:PT1H
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+SUMMARY:Templomszentelés évfordulója
+END:VEVENT
+BEGIN:VEVENT
+UID:elsovasarnap@miserend.test
+DTSTART;TZID=Europe/Budapest:20270103T083000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=1SU
+SUMMARY:Elsővasárnapi szentmise
+END:VEVENT
+BEGIN:VEVENT
+UID:masodik-negyedik-csutortok@miserend.test
+DTSTART;TZID=Europe/Budapest:20270114T170000
+DURATION:PT1H
+RRULE:FREQ=MONTHLY;BYDAY=2TH,4TH
+SUMMARY:Szentségimádás a hónap 2. és 4. csütörtökén
+END:VEVENT
+BEGIN:VEVENT
+UID:bucsu@miserend.test
+DTSTART;TZID=Europe/Budapest:20190820T100000
+DURATION:PT1H
+RRULE:FREQ=YEARLY
+SUMMARY:Szent István-napi búcsú
+END:VEVENT
+END:VCALENDAR

@@ -2,6 +2,8 @@
 
 namespace Html\Church;
 
+use Carbon\Carbon;
+
 class Church extends \Html\Html {
 
     /**
@@ -90,6 +92,8 @@ class Church extends \Html\Html {
     public $ancestors;
     public $descendants;
     public $fullNetwork;
+    public $miserendLista;
+    public $jsonLd;
 
     public function __construct($path) {
         global $user;
@@ -215,9 +219,9 @@ class Church extends \Html\Html {
           $cim .= "<br/>";
          */
                 
-        $this->photos;
-        if (isset($this->photos[0])) {
-            $this->addExtraMeta("og:image", "/kepek/templomok/" . $tid . "/" . $this->photos[0]->fajlnev);
+        $ogKep = self::ogImagePhoto($this->photos ?? []);
+        if ($ogKep !== null) {
+            $this->addExtraMeta("og:image", self::ogImage($ogKep));
         }
 
         if ($user->checkFavorite($tid)) {
@@ -232,9 +236,128 @@ class Church extends \Html\Html {
         $this->ancestors   = $church->ancestors;
         $this->descendants = $church->descendants;
         $this->fullNetwork = $church->fullNetwork;
-  
 
-  
+        // A miserend a HTML-ben is benne van, hogy ne kelljen megvárni a naptárat.
+        // A plébánia közös lapján a naptár a fíliák miséit is mutatja: ott az egy templom
+        // listája félrevezetne, ezért a naptár a régi módon tölt be.
+        if ($church->miseaktiv == 1 && !self::isFamilyPage()) {
+            try {
+                $this->miserendLista = \WeekSchedule::churchPageList($church, Carbon::now()->startOfDay());
+            } catch (\Throwable $e) {
+                // Egy hibás szabály miatt ne legyen elérhetetlen az oldal: a naptár megmarad.
+                error_log('Templomoldal: a miserendlista nem készült el (templom '
+                    . $church->id . '): ' . $e->getMessage());
+            }
+        }
+        $this->jsonLd = self::jsonLd($church, $this->miserendLista);
+    }
+
+    /** #830: a plébánia-család közös lapja (`/plebania/:id` vagy `?csalad=1`)? */
+    private static function isFamilyPage(): bool {
+        return \Request::get('csalad') === '1'
+            || preg_match('#(^|/)' . self::CSALAD_UTVONAL . '/[0-9]+#i', (string) \Request::get('q')) === 1;
+    }
+
+    /** Az alkalom helye: a saját helyszíne, ha van (#431), egyébként a templom. */
+    private static function eventPlace(?array $hely, string $templomNev, array $templomCim): array {
+        if (!$hely) {
+            return ['@type' => 'Place', 'name' => $templomNev, 'address' => $templomCim];
+        }
+        // Máshol tartott alkalomnál a templom címe nem igaz: csak az megy ki, amit a helyről tudunk.
+        return array_filter([
+            '@type' => 'Place',
+            'name'  => $hely['nev'],
+            'geo'   => $hely['lat'] === null ? null
+                : ['@type' => 'GeoCoordinates', 'latitude' => $hely['lat'], 'longitude' => $hely['lon']],
+        ]);
+    }
+
+    /** A templom és a következő hét nap alkalmai a keresőmotoroknak (schema.org). */
+    private static function jsonLd(\Eloquent\Church $church, ?array $lista): string {
+        $location = $church->location;
+        $url = DOMAIN . '/templom/' . $church->id;
+        $nev = $church->names[0];
+        $cim = array_filter([
+            '@type'           => 'PostalAddress',
+            'streetAddress'   => trim((string) ($location->address ?: $church->cim)),
+            'addressLocality' => $location->city['name'] ?? '',
+            'addressCountry'  => $location->country['name'] ?? '',
+        ]);
+
+        $adat = [
+            '@context' => 'https://schema.org',
+            '@type'    => 'CatholicChurch',
+            'name'     => $nev,
+            'url'      => $url,
+            'address'  => $cim,
+        ];
+        if ((float) $church->lat && (float) $church->lon) {
+            $adat['geo'] = [
+                '@type'     => 'GeoCoordinates',
+                'latitude'  => (float) $church->lat,
+                'longitude' => (float) $church->lon,
+            ];
+        }
+        foreach ($lista['napok'] ?? [] as $nap) {
+            foreach ($nap['alkalmak'] as $alkalom) {
+                if ($alkalom['ismeretlen']) {
+                    continue; // ismeretlen időpontot nem adunk a keresőnek
+                }
+                $adat['event'][] = [
+                    '@type'     => 'Event',
+                    'name'      => $alkalom['cim'],
+                    'startDate' => $alkalom['kezdet'],
+                    'location'  => self::eventPlace($alkalom['hely'], $nev, $cim),
+                ];
+            }
+        }
+
+        // JSON_HEX_TAG: a <script> blokkot egy név sem zárhatja le.
+        return json_encode($adat, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * Ennél kisebb képet a Facebook nem fogad el megosztási előnézetnek (og:image).
+     */
+    const OG_IMAGE_MIN_PX = 200;
+
+    /**
+     * Melyik kép kerüljön a megosztási előnézetbe?
+     *
+     * Az első, az oldal sorrendjében, amelyik legalább 200×200-as. A sorrend az álló
+     * képeket veszi előre, és a régi, kézzel feltöltött álló képek gyakran 200 pontnál
+     * keskenyebbek (pl. 197×300): a fejlesztői adatban 4303 képes, nyilvános templomból
+     * 440-nél ilyen az első kép, és 347-nél van mellette elég nagy is. Ha egyik kép sem
+     * ismerten elég nagy, marad az első: kis kép is jobb, mint a semmi.
+     *
+     * @param iterable<\Eloquent\Photo> $photos a templom képei, az oldal sorrendjében
+     */
+    static function ogImagePhoto(iterable $photos): ?\Eloquent\Photo {
+        $elso = null;
+        foreach ($photos as $photo) {
+            $elso ??= $photo;
+            if ((int) $photo->width >= self::OG_IMAGE_MIN_PX && (int) $photo->height >= self::OG_IMAGE_MIN_PX) {
+                return $photo;
+            }
+        }
+        return $elso;
+    }
+
+    /**
+     * A megosztási előnézet (og:image) képének abszolút címe.
+     *
+     * Eddig egy nem létező `fajlnev` mezőt olvastunk. Az Eloquent erre hiba helyett
+     * null-t ad, így az og:image a templom képkönyvtára lett (`/kepek/templomok/<id>/`,
+     * amire 403 jön), ráadásul relatív címmel: a megosztott templomoldal előnézetében
+     * soha nem volt kép. A címet a megosztó oldal (Facebook, Messenger stb.) tölti le,
+     * nem a böngésző, ezért abszolút — ahogy az sqlite-export `kep` mezőjében is.
+     *
+     * A fájlnevet kódoljuk: a régi, kézzel feltöltött képek között van szóközös, ékezetes
+     * és szögletes zárójeles név is, és a meta-tag tartalmát az addExtraMeta() nem escape-eli.
+     */
+    static function ogImage(\Eloquent\Photo $photo): string {
+        return DOMAIN . '/kepek/templomok/' . $photo->church_id . '/' . rawurlencode((string) $photo->filename);
     }
 
     static function factory($path) {

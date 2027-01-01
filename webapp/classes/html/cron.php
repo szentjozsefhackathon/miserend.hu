@@ -33,6 +33,7 @@ class Cron extends Html {
         }
 
         if (\Request::Integer('cron_init')) {
+            self::refreshSearchData();
             if ($created === [] && $healed === [] && $removed === []) {
                 echo "Minden cron a helyén van, nem kellett újat felvenni.<br>\n";
             }
@@ -87,29 +88,13 @@ class Cron extends Html {
     }
 
     private function run(): void {
-        if($jobId = \Request::Integer('cron_id')) {
+        if ($jobId = \Request::Integer('cron_id')) {
             $nextjob = \Eloquent\Cron::find($jobId);
-			if (!$nextjob) return;
+        } else {
+            // A legrégebben esedékes munka, amelyiknek most nyitva van az ablaka.
+            $nextjob = \Eloquent\Cron::nextDue();
         }
-		
-		else {
-            $jobs = \Eloquent\Cron::nextJobs()->get();
-			
-			if(count($jobs) < 1) 
-				return;
-			
-			foreach($jobs as $job) {
-				if( 
-					( $job->from == '' AND $job->until == '' ) or
-					( strtotime($job->from) < time() AND time() < strtotime($job->until) )
-				) {
-						// Itt az idő vagy nem kell idő
-						$nextjob = $job; 
-						break;
-				} 				
-			}			
-		}
-		if(!$nextjob) return;
+        if (!$nextjob) return;
 		
 		$job = $nextjob;
         $job->attempts++;
@@ -159,6 +144,28 @@ class Cron extends Html {
         $parts[] = $s . ' second' . ($s != 1 ? 's' : '');
 
         echo "Cron job " . $job->class . "->" . $job->function . "() completed in " . implode(' ', $parts) . ".<br>\n";
+    }
+
+    /**
+     * Ha az új kód mást ír a keresőindexbe, mint ami benne van, az index és az app adatbázisa
+     * a következő kopogásokkal frissül, nem a 6 órás és a napi ütem szerint.
+     */
+    private static function refreshSearchData(): void {
+        try {
+            if (!\ExternalApi\ElasticsearchApi::massIndexIsOutdated()) {
+                return;
+            }
+            // Az app adatbázisa az indexből készül, ezért a második.
+            \Eloquent\Cron::moveToFront([
+                ['\ExternalApi\ElasticsearchApi', 'updateMasses'],
+                ['\Api\Sqlite', 'cron'],
+            ]);
+            echo "A keresőindex elavult, az újraépítése a következő cron-futással indul.<br>\n";
+        } catch (\Throwable $e) {
+            // A deploy ettől nem állhat meg: legrosszabb esetben marad a szokásos ütem.
+            logThrowable('A keresőindex ellenőrzése', $e);
+            echo "A keresőindex állapotát nem sikerült megnézni, marad a szokásos ütem.<br>\n";
+        }
     }
 
     function runJob($job) {

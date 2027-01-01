@@ -36,27 +36,14 @@ use Carbon\Carbon;
 class Nyomtat extends \Html\Html {
 
     /** Meddig soroljuk előre az alkalmi miséket. */
-    private const ALKALMI_NAPOK = 90;
+    private const ALKALMI_NAPOK = \WeekSchedule::ALKALMI_NAPOK;
 
     /** Meddig keressük előre a rend megváltozását. */
     private const ELORETEKINTES_NAPOK = 400;
 
-    private const HONAPOK = [
-        1 => 'január', 2 => 'február', 3 => 'március', 4 => 'április',
-        5 => 'május', 6 => 'június', 7 => 'július', 8 => 'augusztus',
-        9 => 'szeptember', 10 => 'október', 11 => 'november', 12 => 'december',
-    ];
+    private const HONAPOK = \WeekSchedule::HONAPOK;
 
-    /** Vasárnappal kezdünk: a miserendet is így olvassák. */
-    private const NAPOK = [
-        0 => 'Vasárnap',
-        1 => 'Hétfő',
-        2 => 'Kedd',
-        3 => 'Szerda',
-        4 => 'Csütörtök',
-        5 => 'Péntek',
-        6 => 'Szombat',
-    ];
+    private const NAPOK = \WeekSchedule::NAPOK;
 
     /*
      * A property-ket kiírjuk. PHP 8.2 óta a dinamikus property elavult, és bár a régebbi
@@ -100,7 +87,7 @@ class Nyomtat extends \Html\Html {
         $this->church = $church;
         $this->nyomtatasNapja = Carbon::now()->startOfDay();
 
-        $naptar = $this->occurrencesByDate($church, $this->nyomtatasNapja);
+        $naptar = \WeekSchedule::occurrencesByDate($church, $this->nyomtatasNapja, self::ELORETEKINTES_NAPOK);
 
         $this->hetiRend   = $this->weeklySchedule($naptar, $this->nyomtatasNapja);
         $this->alkalmak   = $this->upcomingOneOffs($naptar, $this->nyomtatasNapja);
@@ -147,52 +134,6 @@ class Nyomtat extends \Html\Html {
         }
         $value = \Request::get('id');
         return is_numeric($value) ? (int) $value : null;
-    }
-
-    /**
-     * Nap → alkalmak. A szabályokat ugyanazzal a motorral bontjuk ki, amivel a naptár;
-     * a `SimpleRRule` a kizárt napokat (`exdate`) is figyelembe veszi, tehát ami itt
-     * megjelenik, az tényleg meg is történik.
-     *
-     * @return array<string, array<int, array{ido:string, cim:string, heti:bool}>>
-     */
-    private function occurrencesByDate(\Eloquent\Church $church, Carbon $mostantol): array {
-        $masses = \Eloquent\CalMass::where('church_id', $church->id)->get()->all();
-        if (!$masses) {
-            return [];
-        }
-
-        $evek = [(int) $mostantol->year, (int) $mostantol->year + 1];
-        $sorok = \Eloquent\CalMass::generateMassPeriodInstancesForYears($masses, [], $evek);
-
-        $hatar = $mostantol->copy()->addDays(self::ELORETEKINTES_NAPOK);
-        $naptar = [];
-
-        foreach ($sorok as $sor) {
-            if (empty($sor['rrule'])) {
-                continue;
-            }
-            $heti = ($sor['rrule']['freq'] ?? '') === 'weekly';
-
-            foreach ((new \SimpleRRule($sor['rrule']))->getOccurrences() as $alkalom) {
-                $nap = Carbon::instance($alkalom);
-                if ($nap->lt($mostantol) || $nap->gt($hatar)) {
-                    continue;
-                }
-                $naptar[$nap->toDateString()][] = [
-                    'ido'  => $nap->format('H:i'),
-                    'cim'  => (string) ($sor['title'] ?? 'Szentmise'),
-                    'heti' => $heti,
-                ];
-            }
-        }
-
-        foreach ($naptar as $nap => $alkalmak) {
-            usort($alkalmak, static fn($a, $b) => strcmp($a['ido'], $b['ido']));
-            $naptar[$nap] = $alkalmak;
-        }
-
-        return $naptar;
     }
 
     /**
