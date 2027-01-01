@@ -23,13 +23,13 @@ class SimpleRRule
     public function __construct(array $rrule, ?callable $debugCallback = null, string $timezone = 'Europe/Budapest')
     {
         $this->timezone   = $timezone;
-        $this->start      = Carbon::parse($rrule['dtstart'], $this->timezone);
+        $this->start      = $this->inNamedZoneIfSameOffset(Carbon::parse($rrule['dtstart'], $this->timezone));
         $this->until      = !empty($rrule['until']) ? Carbon::parse($rrule['until'], $this->timezone) : null;
         $this->count      = $rrule['count'] ?? null;
         $this->freq       = strtoupper($rrule['freq'] ?? 'DAILY');
         $this->interval   = $rrule['interval'] ?? 1;
-        $this->byMonth    = $rrule['bymonth'] ?? [];
-        $this->byMonthDay = $rrule['bymonthday'] ?? [];
+        $this->byMonth    = $this->normalizeIntList($rrule['bymonth'] ?? []);
+        $this->byMonthDay = $this->normalizeIntList($rrule['bymonthday'] ?? []);
         $this->byWeekday  = $this->normalizeByWeekday($rrule['byweekday'] ?? []);
         $this->bySetpos   = $rrule['bysetpos'] ?? null;
         $this->byWeekNo   = $rrule['byweekno'] ?? [];
@@ -114,7 +114,97 @@ class SimpleRRule
             }
             $out[] = $map[strtoupper((string) $d)] ?? $d;
         }
+        // #950: a BYDAY halmaz. A naptár néha kétszer menti ugyanazt a napot
+        // (`['WE', 'WE']`), és a szerver ilyenkor minden alkalmat kétszer adott ki.
+        return array_values(array_unique($out, SORT_REGULAR));
+    }
+
+    /**
+     * #950: a dtstart a beállított zónában, ha az eltolása azzal egyezik.
+     *
+     * A generált időszak-példányok dtstart-ja rögzített eltolással érkezik
+     * (`2027-03-25T08:00:00+01:00`). Az első hét vagy hónap alkalmai ebből készülnek,
+     * tehát az óraátállításon túliak egy órával elcsúsztak: 2027 húsvétvasárnapja
+     * épp az átállítás napja, és minden húsvéti mise egy órával később látszott.
+     *
+     * A budapesti templomoknál az eltolás mindig a zónáé, ott névvel adott zónában
+     * számolunk tovább. Ha eltér (más zónájú templom), marad a régi viselkedés.
+     */
+    private function inNamedZoneIfSameOffset(Carbon $time): Carbon
+    {
+        $named = $time->copy()->setTimezone($this->timezone);
+        return $named->getOffset() === $time->getOffset() ? $named : $time;
+    }
+
+    /**
+     * #950: a `bymonth` és a `bymonthday` SKALÁRKÉNT is érkezhet.
+     *
+     * A naptár karácsonyi szabálya `bymonth: 12`-t ment (számot), a `bymonthday`-t
+     * viszont tömbként. A tömböt váró kód a skalárt vagy nem vette észre, vagy a
+     * `foreach` elhasalt rajta.
+     *
+     * @param mixed $values
+     * @return int[]
+     */
+    private function normalizeIntList($values): array
+    {
+        if ($values === null || $values === '') {
+            return [];
+        }
+        if (!is_array($values)) {
+            $values = [$values];
+        }
+
+        $out = [];
+        foreach ($values as $v) {
+            if (is_numeric($v)) {
+                $out[] = (int) $v;
+            }
+        }
         return $out;
+    }
+
+    /**
+     * #950: a BYDAY nélküli havi szabály napjai az adott hónapban.
+     *
+     * A BYMONTHDAY sorolja fel őket; ha üres, a dtstart napja számít (RFC 5545). A
+     * negatív érték a hónap végéről számol (-1 = utolsó nap). A hónapban nem létező
+     * napot (február 30.) kihagyjuk, nem csordítjuk át a következő hónapra — a
+     * naptár rrule.js-e is így tesz.
+     *
+     * @return int[] növekvő sorrendben, ismétlés nélkül
+     */
+    private function daysOfMonth(int $year, int $month): array
+    {
+        $daysInMonth = Carbon::create($year, $month, 1, 0, 0, 0, $this->timezone)->daysInMonth;
+        $days = [];
+        foreach (!empty($this->byMonthDay) ? $this->byMonthDay : [(int) $this->start->day] as $day) {
+            if ($day < 0) {
+                $day = $daysInMonth + $day + 1;
+            }
+            if ($day >= 1 && $day <= $daysInMonth) {
+                $days[$day] = $day;
+            }
+        }
+        ksort($days);
+        return array_values($days);
+    }
+
+    /**
+     * #950: a következő havi lépés kezdete.
+     *
+     * A hónap ELEJÉRŐL lépünk, és a falióra szerinti évből-hónapból. A régi
+     * `addMonths()->startOfMonth()` két ponton csúszott:
+     *  - a 29–31-éről induló szabály átcsordult: aug. 31. + 1 hónap a Carbonnál
+     *    okt. 1., és a szeptember kimaradt;
+     *  - a dtstart rögzített eltolású (+02:00), a hónap eleje viszont már téli időre
+     *    esik: nov. 1. 00:00+02:00 Budapesten okt. 31. 23:00, tehát az október
+     *    még egyszer sorra került, a november pedig kimaradt.
+     */
+    private function nextMonthStart(Carbon $current): Carbon
+    {
+        return Carbon::create($current->year, $current->month, 1, 0, 0, 0, $this->timezone)
+            ->addMonths($this->interval);
     }
 
     public function getOccurrences(): array
@@ -222,9 +312,16 @@ class SimpleRRule
                     break;
 
                 case 'MONTHLY':
+                    /*
+                     * #950: a BYMONTH a havi szabálynál SZŰRŐ: csak a felsorolt
+                     * hónapokban van alkalom (RFC 5545, és a naptár rrule.js-e is így
+                     * bontja ki). Eddig egyik ág sem nézte.
+                     */
+                    $monthAllowed = empty($this->byMonth) || in_array((int) $current->month, $this->byMonth, true);
+
                     // Havi frekvencia: ha van BYDAY → hónapon belüli napokat számoljuk
                     if (!empty($this->byWeekday)) {
-                        foreach ($this->byWeekday as $weekday) {
+                        foreach ($monthAllowed ? $this->byWeekday : [] as $weekday) {
                             $monthStart = $current->copy()->startOfMonth();
                             if ($this->bySetpos) {
                                 if($this->bySetpos > 0) {
@@ -263,22 +360,33 @@ class SimpleRRule
                                 ]);
                             }
                         }
-                        // For BYDAY case, move to start of next month interval
-                        $current = $current->copy()->addMonths($this->interval)->startOfMonth()->setTimezone($this->timezone);  
+                        $current = $this->nextMonthStart($current);
                     } else {
-                        // Nincs BYDAY → simán ugyanaz a nap minden hónapban
-                        $occurrence = $current->copy();
-                        if ((!$this->until || $occurrence->lte($this->until)) &&
-                            (!$this->count || $generated < $this->count)) {
-                            $occurrences[] = $occurrence;
-                            $generated++;
-                            $this->logDebug("Monthly occurrence (no BYDAY)", [
-                                'date' => $occurrence->toIso8601String(),
-                                'generated' => $generated
-                            ]);
+                        /*
+                         * #950: BYDAY nélkül a BYMONTHDAY adja a napot. Eddig itt a
+                         * dtstart napja ismétlődött havonta, a BYMONTHDAY-t senki nem
+                         * nézte. A Karácsony időszak szabályai pedig épp így néznek ki:
+                         * a dtstart mindig 12-24 (az időszak kezdete), a valódi napot a
+                         * `bymonthday` mondja meg. Ezért került minden 25-i és 26-i mise
+                         * 24-ére a v4 API-ban, az sqlite-exportban és az iCal-ban.
+                         */
+                        foreach ($monthAllowed ? $this->daysOfMonth((int) $current->year, (int) $current->month) : [] as $day) {
+                            $occurrence = $current->copy()
+                                ->setDate((int) $current->year, (int) $current->month, $day)
+                                ->setTime($this->start->hour, $this->start->minute, $this->start->second, 0)
+                                ->setTimezone($this->timezone);
+                            if ($occurrence->gte($this->start) &&
+                                (!$this->until || $occurrence->lte($this->until)) &&
+                                (!$this->count || $generated < $this->count)) {
+                                $occurrences[] = $occurrence;
+                                $generated++;
+                                $this->logDebug("Monthly occurrence (no BYDAY)", [
+                                    'date' => $occurrence->toIso8601String(),
+                                    'generated' => $generated
+                                ]);
+                            }
                         }
-                        // For no-BYDAY case, just add months without resetting time/day
-                        $current = $current->copy()->addMonths($this->interval)->setTimezone($this->timezone);
+                        $current = $this->nextMonthStart($current);
                     }
                     break;
                 
@@ -337,6 +445,11 @@ class SimpleRRule
         }
 
         $occurrences = $this->filterDates($occurrences);
+
+        // #950: időrendben adjuk vissza, mint az rrule.js. A heti ág a napokat a
+        // felsorolás sorrendjében gyűjti (`['SU', 'TU']` → előbb a vasárnap), az
+        // iCal és a templomoldal pedig a lista ELSŐ elemét veszi kezdetnek.
+        usort($occurrences, fn($a, $b) => $a <=> $b);
 
         $this->logDebug("getOccurrences vége", ['total' => count($occurrences)]);
         return $occurrences;

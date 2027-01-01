@@ -1,7 +1,7 @@
 <div class="widget-root" *ngIf="!loading">
   <div *ngIf="error" class="widget-error">{{ error }}</div>
   <div *ngIf="church">
-    <app-church-calendar [showHeader]="true" [showFooter]="false" [editable]="false" [suggestible]="false" [currentChurch]="church" [masses]="massesMap"></app-church-calendar>
+    <app-church-calendar [showHeader]="true" [showFooter]="false" [editable]="false" [suggestible]="false" [serverDates]="true" [currentChurch]="church" [masses]="massesMap"></app-church-calendar>
 
     <!-- widget footer: link back to original church page on miserend.hu -->
     <div class="widget-footer" *ngIf="church?.id">

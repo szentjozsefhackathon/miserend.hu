@@ -150,7 +150,10 @@ class Html {
     }
 
     function addExtraMeta($name, $content) {
-        $this->extraMeta .= "\n<meta name='" . $name . "' content='" . $content . "'>";
+        // Az Open Graph címke (og:…) a szabvány szerint `property` attribútumot kap; a
+        // `name`-mel megadottat nem minden megosztó olvassa be.
+        $attributum = str_starts_with($name, 'og:') ? 'property' : 'name';
+        $this->extraMeta .= "\n<meta " . $attributum . "='" . $name . "' content='" . $content . "'>";
         return true;
     }
 

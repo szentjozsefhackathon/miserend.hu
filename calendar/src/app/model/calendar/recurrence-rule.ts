@@ -10,4 +10,6 @@ export interface RecurrenceRule {
   byweekday?: Day[] | null;
   bymonth?: number | null;
   bymonthday?: number[] | null;
+  /** #979: a hét kezdete; csak a naptárnak adjuk át (MassUtil.calendarRRule), nem mentjük. */
+  wkst?: Day | null;
 }

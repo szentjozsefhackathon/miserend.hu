@@ -19,6 +19,9 @@ class SearchResultsMasses extends Html {
     public $nearbyLookaheadDays = 7;
     public $nearbyLookaheadUrl;
     public $nearbyWiderRadiusUrls = [];
+    // #938: a keresett eseményfajta (MASS, ADORATION, …; több kategóriánál EVENT, nélküle null).
+    // Az üres állapot ezt nevezi meg, nem mindig a misét.
+    public $searchedCategory;
 
     public function __construct() {
         parent::__construct();
@@ -119,9 +122,20 @@ class SearchResultsMasses extends Html {
         $ritesReq = isset($params['rites']) ? $params['rites'] : [];
         $categoriesReq = isset($params['categories']) ? $params['categories'] : '';
 
+        $selectedCategories = !empty($categoriesReq) ? array_filter(array_map('trim', explode(',', $categoriesReq))) : [];
+
+        /*
+         * #938: csak mise nélküli kategóriára keresve (például csak szentségimádásra):
+         *  - a már folyó alkalom is találat, mert a szentségimádás órákig tart;
+         *  - a #357-es tágítás a kategóriát nem dobja el. Aki szentségimádást keres, annak
+         *    a misék listája nem válasz; az üres állapot inkább a következő alkalmat ajánlja.
+         */
+        $massDefinitions = new \MassDefinitions();
+        $csakNemMise = $massDefinitions->onlyNonMassCategories($selectedCategories);
+
         // #357: a típus/rítus/kategória szűrők a „szűkítő" filterek — ezeket iktatjuk ki,
         // ha 0 találat van, hogy legalább valamit visszaadjunk.
-        $hasNarrowingFilters = !empty($typesReq) || !empty($ritesReq) || !empty($categoriesReq);
+        $hasNarrowingFilters = !empty($typesReq) || !empty($ritesReq) || (!empty($categoriesReq) && !$csakNemMise);
 
         // #89: hely körüli keresés HELYNÉVVEL. A `hely`/`tavolsag` paramétert a kereső
         // EDDIG IS beolvasta, de soha nem alkalmazta — a találatok teljesen figyelmen
@@ -162,7 +176,7 @@ class SearchResultsMasses extends Html {
         }
 
         // ---- BASE szűrők (mindig megmaradnak): hely, egyházmegye, nyelv, kulcsszó, időtartam ----
-        $applyBaseFilters = function (\Search $search, $rangeFrom = null, $rangeUntil = null, $sortByDistance = true) use ($params, $from, $until, $nearby, $nearbyPlaceName) {
+        $applyBaseFilters = function (\Search $search, $rangeFrom = null, $rangeUntil = null, $sortByDistance = true) use ($params, $from, $until, $nearby, $nearbyPlaceName, $csakNemMise) {
             if ($params['timezone']) $search->timezone = $params['timezone'];
 
             // Boundaries' based search
@@ -216,7 +230,13 @@ class SearchResultsMasses extends Html {
             }
 
             // Time range
-            $search->timeRange($rangeFrom ?? $from, $rangeUntil ?? $until);
+            // #938: a mód a kérésé, nem a meneté: csak mise nélküli kategóriánál a tágított
+            // és az előretekintő menet is megtartja a kategóriát, így az átfedés ott is érvényes.
+            if ($csakNemMise) {
+                $search->timeRangeOverlapping($rangeFrom ?? $from, $rangeUntil ?? $until);
+            } else {
+                $search->timeRange($rangeFrom ?? $from, $rangeUntil ?? $until);
+            }
             if ($nearby) {
                 $search->nearby($nearby['lat'], $nearby['lon'], $nearby['radius'], $sortByDistance);
 
@@ -244,7 +264,9 @@ class SearchResultsMasses extends Html {
         }
 
         // ---- SZŰKÍTŐ szűrők (típus / rítus / kategória) — ezeket dobjuk a fallback-ban ----
-        $applyNarrowingFilters = function (\Search $search) use ($typesReq, $ritesReq, $categoriesReq) {
+        // #938: a típus/rítus és a kategória külön closure, mert csak mise nélküli
+        // kategóriánál a fallback a kategóriát megtartja.
+        $applyTypeAndRiteFilters = function (\Search $search) use ($typesReq, $ritesReq) {
             if (!empty($typesReq) || !empty($ritesReq)) {
                 // 1) Handle rites.must_not - exclude these rites entirely
                 if (!empty($ritesReq['must_not'])) {
@@ -325,8 +347,10 @@ class SearchResultsMasses extends Html {
                     }
                 }
             }
+        };
 
-            // Process categories filter
+        // Process categories filter
+        $applyCategoryFilter = function (\Search $search) use ($categoriesReq) {
             if (!empty($categoriesReq)) {
                 $selectedCategories = array_filter(array_map('trim', explode(',', $categoriesReq)));
 
@@ -350,8 +374,23 @@ class SearchResultsMasses extends Html {
             }
         };
 
+        $applyNarrowingFilters = function (\Search $search) use ($applyTypeAndRiteFilters, $applyCategoryFilter) {
+            $applyTypeAndRiteFilters($search);
+            $applyCategoryFilter($search);
+        };
+
+        // #938: az üres állapot szövegéhez. Az ismeretlen kulcs nem számít, mint a szűrőben sem.
+        $ervenyesKategoriak = array_values(array_intersect(
+            $selectedCategories,
+            array_column($massDefinitions->categories(), 'key')
+        ));
+        $this->searchedCategory = match (count($ervenyesKategoriak)) {
+            0 => null,
+            1 => $ervenyesKategoriak[0],
+            default => 'EVENT',
+        };
+
         // Set title based on number of selected categories
-        $selectedCategories = !empty($categoriesReq) ? array_filter(array_map('trim', explode(',', $categoriesReq))) : [];
         if (count($selectedCategories) === 1) {
             $categoryKey = reset($selectedCategories);
             $categoryTranslation = t('MASS_TITLE_CATEGORY.' . $categoryKey);
@@ -382,15 +421,22 @@ class SearchResultsMasses extends Html {
         }
 
         // #357: ha 0 találat ÉS volt szűkítő szűrő → 2. menet a szűkítők nélkül.
+        // #938: csak mise nélküli kategóriánál a kategória marad, csak a típus és a rítus esik ki.
         if ($search->total == 0 && $hasNarrowingFilters) {
             $relaxed = new \Search('masses');
             $applyBaseFilters($relaxed);
+            if ($csakNemMise) {
+                $applyCategoryFilter($relaxed);
+            }
             $relaxedResults = $relaxed->getResults($offset, $limit, false);
 
             if ($relaxed->total > 0) {
                 addMessage(
-                    'A megadott típus/rítus/kategória szűrőkkel nem találtunk misét, ezért azokat kiiktattuk. '
-                    . 'A többi feltételnek (hely, nyelv, időpont) megfelelő misék alább láthatók.',
+                    $csakNemMise
+                        ? 'A megadott típus/rítus szűrőkkel nem volt találat, ezért azokat kiiktattuk. '
+                            . 'A többi feltételnek (kategória, hely, nyelv, időpont) megfelelő alkalmak alább láthatók.'
+                        : 'A megadott típus/rítus/kategória szűrőkkel nem találtunk misét, ezért azokat kiiktattuk. '
+                            . 'A többi feltételnek (hely, nyelv, időpont) megfelelő misék alább láthatók.',
                     'info'
                 );
                 $search = $relaxed;

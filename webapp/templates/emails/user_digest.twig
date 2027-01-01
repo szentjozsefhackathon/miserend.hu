@@ -40,6 +40,22 @@ templom{% if digestChurches|length > 1 %}okhoz{% else %}hoz{% endif %}:<br/>
 	</div>
 {% endfor %}
 
+{#
+    A levél mérete korlátos (l. DigestQueue::MAX_TETEL és MAX_TORZS_BAJT): a régebbi
+    tételeket csak megszámoljuk. A link oda visz, ahol a címzett mindet látja; adminnak
+    a menü „kezelendő észrevételek" listája, mindenki másnak a templomai listája.
+#}
+{% if digestKimaradt > 0 %}
+	<p>
+		…és még {{ digestKimaradt }} korábbi tétel, ezeket a levél már nem sorolja fel.
+		{% if isadmin %}
+			A kezelendő észrevételeket a <a href="{{ domain }}/templom/list?status=Rnj&amp;orderBy=updated_at+DESC">templomlistán</a> találod.
+		{% else %}
+			A templomaidat és az észrevételeiket a <a href="{{ domain }}/user/maintainedchurches">templomaid listáján</a> találod.
+		{% endif %}
+	</p>
+{% endif %}
+
 <br/>
 {#
     A beállítás helyét minden levélben megmutatjuk. Enélkül az marad a felhasználónak,

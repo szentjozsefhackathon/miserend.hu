@@ -1,3 +1,5 @@
+import {EventInput} from '@fullcalendar/core';
+import {DateTime} from 'luxon';
 import {Renum} from '../enum/recurrence';
 import {DateTimeUtil} from './date-time-util';
 import {Mass} from '../model/mass';
@@ -22,7 +24,16 @@ export class MassUtil {
 
   private static tmpEventIdCounter: number = -1;
 
-  private static readonly oddWeeks: number[] = [1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51];
+  /*
+   * #957: az 53. hét páratlan. A „páratlan hét" az ISO-hétszám paritása (a szerver így
+   * számol), és az 53 páratlan. A 2026-os ISO-évnek 53 hete van (dec. 28. – 2027. jan. 3.);
+   * a lista eddig 51-gyel zárult, ezért a kereső, az API és az iCal ezen a héten egyetlen
+   * páros vagy páratlan heti alkalmat sem adott. Az 53. és az 1. hét így egymás után
+   * páratlan. ISO-ban 52 hetes évben nincs 53. hét. A naptár rrule.js-e viszont vasárnap
+   * kezdődő hetekkel számol (`firstDay: 7`, WKST=SU), és évhatár körüli napokat néha
+   * 53-nak vesz (pl. 2027. jan. 1–2.); ott a páratlan alkalom jelenik meg.
+   */
+  private static readonly oddWeeks: number[] = [1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53];
   private static readonly evenWeeks: number[] = [2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52];
 
   public static createSimpleCalendarEventByDate(date: Date, churchRite: Rite, massId: number, translate: TranslateService): CalendarEvent {
@@ -52,6 +63,21 @@ export class MassUtil {
 
   public static createMass(calendarEvent: CalendarEvent, dialogEvent: DialogEvent, church: Church, massId: number): Mass {
     return {
+      /*
+       * Meglévő misénél a kiüríthető mezők akkor is mennek, ha üresek: kifejezett null-lal.
+       * A szerver csak a kapott kulcsokat írja, hiányzó kulccsal a régi érték maradna (az
+       * utolsó kivett alkalom, a régi helyszín, a 2 órás hossz, a kézi kizárás). Ha van
+       * értékük, a lenti sorok felülírják. A null hossz az alapértelmezett 1 óra, ahogy új
+       * misénél is. Új misénél (negatív azonosító) a hiányzó kulcs is NULL, ott nem kell.
+       */
+      ...(massId > 0 && {
+        duration: null,
+        exdate: null,
+        manualExperiod: null,
+        locationLat: null,
+        locationLon: null,
+        locationName: null,
+      }),
       id: massId,
       churchId: church.id,
       ...(dialogEvent.period?.periodId && {periodId: dialogEvent.period?.periodId}),
@@ -111,7 +137,7 @@ export class MassUtil {
         const calEvent: CalendarEvent = {
           //id: mass.id!.toString(),
           title: mass.title,
-          rrule: ScriptUtil.clone(mass.rrule!),
+          rrule: MassUtil.calendarRRule(mass.rrule!),
           ...(mass.duration && {duration: mass.duration}),
           ...(mass.exdate && {exdate: mass.exdate}),
           ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -126,6 +152,14 @@ export class MassUtil {
         if (mass.rrule!.until) {
           calEvent.rrule!.until = period.endDate;
         }
+        // #979: az éves szabály napja az időszak kezdőnapja, a hét napját és a bysetpos-t a
+        // szerver (SimpleRRule) nem nézi. A januári átállás az újévi misékre a 2026-os napot is
+        // elmentette (`byweekday: ['TH']`), az rrule.js pedig ezt szűrőnek veszi: a mise csak
+        // abban az évben látszott, amikor jan. 1. csütörtök.
+        if (calEvent.rrule!.freq === 'yearly') {
+          delete calEvent.rrule!.byweekday;
+          delete calEvent.rrule!.bysetpos;
+        }
           calEvents.push(calEvent);
       });
     
@@ -136,7 +170,7 @@ export class MassUtil {
       const calEvent: CalendarEvent = {
         //id: mass.id!.toString(),
         title: mass.title,
-        rrule: ScriptUtil.clone(mass.rrule!),
+        rrule: MassUtil.calendarRRule(mass.rrule!),
         ...(mass.duration && {duration: mass.duration}),
         ...(mass.exdate && {exdate: mass.exdate}),
         ...(effectiveExperiod.length > 0 && {exrule: MassUtil.generateExRule(mass.rrule!, effectiveExperiod, periods)}),
@@ -170,6 +204,22 @@ export class MassUtil {
       calEvents.push(calEvent);
     }
     return calEvents;
+  }
+
+  /**
+   * #979: a tárolt szabály másolata a naptárnak, hétfői hétkezdettel (WKST=MO).
+   *
+   * Ha a szabály nem mondja meg, a FullCalendar rrule-pluginja a naptár `firstDay`-éből
+   * számolja a hét kezdetét. Nálunk ez vasárnap (`firstDay: 7`), így a naptár a hetet
+   * vasárnaptól számozta, a szerver, az iCal és az app pedig ISO-hét szerint, hétfőtől.
+   * A páros és páratlan heti alkalmak emiatt a naptárban a szomszédos hétre kerültek:
+   * 2026-ban a hétköznapiak, 2025-ben és 2027-ben a vasárnapiak. A WKST csak a hétszámos
+   * (`byweekno`) és a több hetente ismétlődő szabályt érinti.
+   *
+   * A mentett szabályba nem kerül bele: ez csak a megjelenítésnek szól.
+   */
+  private static calendarRRule(rrule: RecurrenceRule): RecurrenceRule {
+    return {...ScriptUtil.clone(rrule), wkst: Day.MO};
   }
 
   /**
@@ -210,6 +260,27 @@ export class MassUtil {
       calEvents.push(...calendarEvents);
     });
     return calEvents;
+  }
+
+  /**
+   * Események a szerver időpontjaival. A cím, a szín és a hossz a szabályból készült eseményé,
+   * a napokat a szerver mondja meg.
+   */
+  public static createEventsFromStarts(ruleEvents: CalendarEvent[], starts: Record<string, string[]>): EventInput[] {
+    // Egy misének időszak-példányonként külön eseménye van, mintának az első elég.
+    const templates = new Map<number, CalendarEvent>();
+    for (const event of ruleEvents) {
+      const massId = event.extendedProps.massId!;
+      if (!templates.has(massId)) {
+        templates.set(massId, event);
+      }
+    }
+
+    return [...templates].flatMap(([massId, {title, color, duration, extendedProps}]) =>
+      (starts[massId] ?? []).map(start => ({
+        title, color, extendedProps, start,
+        ...(duration && {end: DateTime.fromISO(start).plus(duration).toFormat("yyyy-MM-dd'T'HH:mm")}),
+      })));
   }
 
   public static createEventByPeriods(event: CalendarEvent, periods: GeneratedPeriod[]): CalendarEvent[] {
@@ -253,7 +324,8 @@ export class MassUtil {
             title: event.title,
             ...(this.getDuration(event)),
             rrule: {
-              dtstart: dtstart,
+              // #1000: az egyszeri alkalom a saját napján van, nem az időszak elején.
+              dtstart: DateTimeUtil.getIsoString(event.start),
               freq: 'daily',
               count: 1,
             },
@@ -605,6 +677,8 @@ export class MassUtil {
 
     if (rrule?.freq === 'weekly') {
       if (rrule.byweekno && rrule.byweekno.length > 0) {
+        // #957: paritást nézünk, nem a pontos listát. A migráció előtt mentett (…51) és az új
+        // (…53) páratlan lista is ODD_WEEK; a dialógusból mentve már az új lista íródik.
         const isEven = rrule.byweekno.every(n => n % 2 === 0);
         const isOdd = rrule.byweekno.every(n => n % 2 === 1);
         if (isEven) {
@@ -654,7 +728,11 @@ export class MassUtil {
       return null;
     }
 
-    const day = mass.rrule.bymonthday[0];
+    // #958: a régi miserendből átvett éjféli mise kezdése 24:00, a napja a megadott nap.
+    // A 24:00 a következő nap 00:00-ja: a dialógus ideje is az lesz (a Date átfordítja),
+    // így a napnak is a következőnek kell lennie. Enélkül a dec. 24. 24:00-ból „Szenteste
+    // 00:00" lett, és újramentéskor a 23-áról 24-ére virradó éjjel íródott ki.
+    const day = mass.rrule.bymonthday[0] + (DateTimeUtil.isHour24(mass.rrule.dtstart) ? 1 : 0);
 
     switch (day) {
       case 24: return ChristmasDay.DEC_24;

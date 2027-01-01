@@ -251,6 +251,17 @@ class Church extends \Illuminate\Database\Eloquent\Model {
     }
     
     public function getConfessionStatusAttribute() {
+        return $this->confessionStatusAt();
+    }
+
+    /**
+     * Az élő gyóntatás-jelző állapota: 'ON', 'OFF', vagy false, ha nincs érzékelő.
+     *
+     * @param int|null $now  a „most" időbélyege (teszthez); null = time()
+     */
+    public function confessionStatusAt(?int $now = null) {
+        $now = $now ?? time();
+
         // Get all confessions related to this church
         $lastConfessionData = \Eloquent\Confession::where('church_id', $this->id)->orderBy('timestamp', 'desc')->limit(1)->get();
         // Ha sosem kaptunk még ilyen adatot, az azt jelenti, hogy a templomban nincs telepítve gyóntatási kapcsoló
@@ -274,9 +285,9 @@ class Church extends \Illuminate\Database\Eloquent\Model {
          * Ezért két konstans, egyező értékkel — ha valaha eltérnek, ne kelljen
          * kibogozni, melyik miért.
          */
-        $toleranceSeconds = strtotime(self::CONFESSION_TOLERANCE) - time();
+        $toleranceSeconds = self::tartamMasodpercben(self::CONFESSION_TOLERANCE);
 
-        if ($confession->status === 'ON' && ( time() - strtotime($confession->timestamp) ) <= $toleranceSeconds ) {
+        if ($confession->status === 'ON' && ( $now - strtotime($confession->timestamp) ) <= $toleranceSeconds ) {
             $status = 'ON';
         } else {
             $status = 'OFF';
@@ -339,12 +350,14 @@ class Church extends \Illuminate\Database\Eloquent\Model {
      * @param string|null $maxDurationString  a megjelenített szakasz felső korlátja.
      *        Alapból a CONFESSION_MAX_DISPLAY; `null` esetén nincs korlát (a nyers,
      *        toleranciával lezárt szakaszok jönnek vissza).
+     * @param int|null $now  a „most" időbélyege (teszthez); null = time()
      */
-    public function getConfessions($fromString, $toleranceString, $maxDurationString = self::CONFESSION_MAX_DISPLAY)
+    public function getConfessions($fromString, $toleranceString, $maxDurationString = self::CONFESSION_MAX_DISPLAY, ?int $now = null)
     {
-        $toleranceSeconds = strtotime($toleranceString) - time();
+        $now = $now ?? time();
+        $toleranceSeconds = self::tartamMasodpercben($toleranceString);
 
-        $startTime2 = strtotime($fromString);
+        $startTime2 = strtotime($fromString, $now);
         $confessions = \Eloquent\Confession::where('church_id', $this->id)
             ->where('timestamp', '>=', date('Y-m-d H:i:s', $startTime2))
             ->orderBy('timestamp', 'asc')
@@ -435,23 +448,36 @@ class Church extends \Illuminate\Database\Eloquent\Model {
 
         //Ha az utolsó periódus még nem zárult le.
         if($current !== []) {
-            if(time() - $toleranceSeconds > $current['start']) {                
+            if($now - $toleranceSeconds > $current['start']) {                
                 $periods[] = [
                     'start' => date('Y-m-d H:i:s',$current['start']),
                     'end' => date('Y-m-d H:i:s', $current['start'] + $toleranceSeconds),
                     'duration' => $toleranceSeconds
                 ];
             } else {
-                $current['end'] = time();
+                $current['end'] = $now;
                 $periods[] = [
                     'start' => date('Y-m-d H:i:s',$current['start']),                    
-                    'duration' => time() - $current['start']
+                    'duration' => $now - $current['start']
                 ];
             }
             
         }
 
         return self::korlatozottSzakaszok($periods, $maxDurationString);
+    }
+
+    /**
+     * Egy strtotime-alakú időtartam („2 hours") hossza másodpercben, a faliórától függetlenül.
+     *
+     * Eddig `strtotime($tartam) - time()` volt. A `strtotime()` a relatív órát a FALIÓRÁHOZ
+     * adja: az óraátállítás előtti órákban a „2 hours" egy vagy három óra lett, a
+     * „20 hours" tizenkilenc vagy huszonegy. A `ConfessionDisplayLengthTest` így bukott a
+     * CI-ban 2026-10-24 reggel: 72000 helyett 75600. UTC-ben nincs óraátállítás, ott két
+     * óra mindig 7200 másodperc.
+     */
+    private static function tartamMasodpercben(string $tartam): int {
+        return (new \DateTimeImmutable('@0'))->modify($tartam)->getTimestamp();
     }
 
     /**
@@ -469,7 +495,7 @@ class Church extends \Illuminate\Database\Eloquent\Model {
             return $szakaszok;
         }
 
-        $max = strtotime($maxDurationString) - time();
+        $max = self::tartamMasodpercben($maxDurationString);
         if ($max <= 0) {
             return $szakaszok;
         }
@@ -550,12 +576,22 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         $massRRules = $this->hasMany('\Eloquent\CalMass', 'church_id')->with('period')->get()->groupBy('period_id')->toArray();
         
         $RRulesByPeriods = [];
+        $kovetkezoAlkalmak = null; // #1039: csak ha kell, l. lent
         foreach($massRRules as $periodId => $massRules) {
             $RRulesByPeriods[$periodId] = $massRules[0]['period'];
             $RRulesByPeriods[$periodId]['massrules'] = [];
             foreach($massRules as $k => $massRule) {
                 if(!empty($massRule['rrule'])) {
-                    $rrule = new \SimpleRRule($massRule['rrule']);                    
+                    // #1039: értelmezhetetlen kezdetű misét (pl. `TNaN:NaN:NaN`, #1010)
+                    // kihagyok, ahogy a generátor is. Eddig a kivétel az egész
+                    // service_times exportot vitte: minden templom helyett hibaüzenet ment ki.
+                    try {
+                        $rrule = new \SimpleRRule($massRule['rrule']);
+                    } catch (\Throwable $e) {
+                        error_log('[miserend] MassRRulesByPeriod: értelmezhetetlen kezdet, kihagyom: mise #'
+                            . $massRule['id'] . ': ' . $e->getMessage());
+                        continue;
+                    }
                     $massRule['rrule']['readable'] = $rrule->toText();
                     /*
                      * #832: a kezdőnap a SZABÁLYBÓL, nem legenerált előfordulásból.
@@ -572,7 +608,25 @@ class Church extends \Illuminate\Database\Eloquent\Model {
                      * -et írt ki. A `representativeStart()` mindig ad választ, és
                      * olcsóbb is: nem generálja le a teljes sorozatot.
                      */
-                    $massRule['start_date'] = $rrule->representativeStart()->toDateTimeString();
+                    $kezdet = $rrule->representativeStart();
+                    /*
+                     * #1039: a dátumhoz kötött szabálynál (éves, vagy hét-nap nélküli) a
+                     * szabályból számolt nap rossz: évről évre más napra esik, időszakban
+                     * a szerver az időszak napjára teszi, az éves `bymonth`/`bymonthday`-t
+                     * a `representativeStart()` nem nézi, az éves hét-napot a szerver nem
+                     * nézi. Ilyenkor a napot a szerver következő alkalmából veszem, ahogy a
+                     * kereső és a nyomtatható miserend; az időt a szabályból. Ha nincs
+                     * következő alkalom, marad a szabályból számolt nap.
+                     */
+                    if (self::datumhozKotottSzabaly($massRule['rrule'])) {
+                        $kovetkezoAlkalmak ??= $this->kovetkezoAlkalmak();
+                        if (isset($kovetkezoAlkalmak[$massRule['id']])) {
+                            $kezdet = $kovetkezoAlkalmak[$massRule['id']]->copy()
+                                ->setTimezone($kezdet->getTimezone())
+                                ->setTime($kezdet->hour, $kezdet->minute, $kezdet->second);
+                        }
+                    }
+                    $massRule['start_date'] = $kezdet->toDateTimeString();
                     $RRulesByPeriods[$periodId]['massrules'][] = $massRule;
                 }
             } 
@@ -592,6 +646,47 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         }
 
         return $RRulesByPeriods;
+    }
+
+    /**
+     * #1039: a szabály napja dátumból jön, nem hét-napból. Éves szabálynál a
+     * `SimpleRRule` a hét-napot nem nézi; hét-nap nélkül a havi napra szóló és az
+     * egyszeri alkalom napja is a dátumtól függ.
+     */
+    private static function datumhozKotottSzabaly(array $rrule): bool
+    {
+        return strtolower((string) ($rrule['freq'] ?? '')) === 'yearly' || empty($rrule['byweekday']);
+    }
+
+    /**
+     * #1039: misénként a legkorábbi mai vagy későbbi alkalom, a szerver kibontásából
+     * (`CalMass::generateMassPeriodInstancesForYears` + `SimpleRRule`). Hibánál üres,
+     * hogy egy templom ne vigye el az egész exportot.
+     *
+     * @return array<int,\Carbon\Carbon> mise-azonosító => alkalom
+     */
+    private function kovetkezoAlkalmak(): array
+    {
+        $ma = \Carbon\Carbon::now('Europe/Budapest')->startOfDay();
+        $elso = [];
+        try {
+            $peldanyok = \Eloquent\CalMass::generateMassPeriodInstancesForYears(
+                $this->massrules()->get()->all(), [], [(int) $ma->year, (int) $ma->year + 1]
+            );
+            foreach ($peldanyok as $peldany) {
+                $id = $peldany['mass_id'];
+                foreach ((new \SimpleRRule($peldany['rrule']))->getOccurrences() as $alkalom) {
+                    if ($alkalom->gte($ma) && (!isset($elso[$id]) || $alkalom->lt($elso[$id]))) {
+                        $elso[$id] = $alkalom;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[miserend] MassRRulesByPeriod: a kibontás nem sikerült, templom #'
+                . $this->id . ': ' . $e->getMessage());
+            return [];
+        }
+        return $elso;
     }
 
     
@@ -994,14 +1089,15 @@ class Church extends \Illuminate\Database\Eloquent\Model {
                      * (KAPP) mezőnként állhat át, nem egyszerre kell mindent átírnia.
                      */
                     if ($apiVersion !== null && $apiVersion >= 5) {
-                        $misek[$key]['mise_id']    = (int) ($mise->mass_id ?? 0);
-                        $misek[$key]['ritus']      = (string) ($mise->rite ?? '');
-                        $misek[$key]['megnevezes'] = (string) ($mise->title ?? '');
-                        // #334: egy misének több nyelve is lehet — ezért mindig lista.
-                        $misek[$key]['nyelvek']    = array_values($miseLangs);
-                        $misek[$key]['tipusok']    = array_values((array) ($mise->types ?? []));
-                        $misek[$key]['megjegyzes'] = (string) ($mise->comment ?? '');
-                        $misek[$key]['hossz_perc'] = (int) ($mise->duration_minutes ?? 0);
+                        // #928: a jellemzők a nearbymasses-szel közös helperből jönnek, hogy
+                        // a két végpont ne csússzon szét. A kulcsok sorrendje a régi: a `+`
+                        // a már meglévő `ritus`-t nem írja felül, a többit mögé fűzi.
+                        $jellemzok = \Eloquent\CalMass::apiAttributesFromIndex($mise);
+                        $misek[$key] += [
+                            'mise_id'    => (int) ($mise->mass_id ?? 0),
+                            'ritus'      => $jellemzok['ritus'],
+                            'megnevezes' => (string) ($mise->title ?? ''),
+                        ] + $jellemzok;
                     }
                 }
             }
@@ -2750,7 +2846,11 @@ class Church extends \Illuminate\Database\Eloquent\Model {
         \Eloquent\CalSuggestionPackage::where('church_id', $this->id)->delete();
 
         $this->remarks()->delete();
-        $this->photos()->delete();
+        // #947: soronként, a Photo::delete()-en át — a tömeges törlés azt kihagyja, és a
+        // képfájlok a lemezen, a nyilvános címükön maradnának.
+        foreach (\Eloquent\Photo::where('church_id', $this->id)->get() as $photo) {
+            $photo->delete();
+        }
 
         parent::delete();
     }
