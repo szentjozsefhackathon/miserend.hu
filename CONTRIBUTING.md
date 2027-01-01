@@ -166,6 +166,8 @@ docker exec miserend composer install|require|update
 docker build -t miserend:latest -f docker/miserend/Dockerfile .
 ```
 
+Alapból fejlesztői csomagok (phpunit, panther) nélkül épül, mint élesben; phpunit-futtatáshoz `--build-arg COMPOSER_DEV=1` kell.
+
 Ha tesztelni szeretnéd, állítsd át a `docker/compose.dev.yml`-ben a `miserend` service `image` attribútumát `localhost/miserend:latest`-re.
 
 ### Dump

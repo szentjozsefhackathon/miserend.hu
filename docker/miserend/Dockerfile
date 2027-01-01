@@ -69,8 +69,18 @@ RUN php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');" \
  && php -r "unlink('composer-setup.php');"
 
 # Backend PHP deps
+#
+# Élesben és stagingen nem kell a require-dev (phpunit, panther és a függőségeik); eddig
+# ezek is az image-be, a docroot alá kerültek. A fejlesztői compose (compose.dev.yml)
+# COMPOSER_DEV=1-gyel épít, mert ott a phpunit ugyanebben a konténerben fut
+# (scripts/docker-test.sh).
+ARG COMPOSER_DEV=0
 WORKDIR /miserend/webapp
-RUN composer install --no-interaction --no-progress
+RUN if [ "$COMPOSER_DEV" = "1" ]; then \
+        composer install --no-interaction --no-progress; \
+    else \
+        composer install --no-interaction --no-progress --no-dev; \
+    fi
 
 # PHP config
 COPY docker/miserend/php.ini /usr/local/etc/php/conf.d/php.ini

@@ -36,10 +36,13 @@ WORKDIR /miserend/webapp
 
 COPY webapp/composer.json webapp/composer.lock ./
 
+# --no-dev: a kiadott image-be nem kell a phpunit és a panther. A CI a ráépülő
+# coverage-image-ben tesztel (Dockerfile.coverage), az visszarakja őket.
 RUN --mount=type=cache,target=/root/.composer \
     composer install \
       --no-interaction \
       --no-progress \
+      --no-dev \
       --optimize-autoloader
 
 COPY webapp/ .
