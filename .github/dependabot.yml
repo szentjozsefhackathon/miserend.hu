@@ -1,0 +1,108 @@
+# Havi, csoportosított függőség-frissítés. A biztonsági PR-eket a repó
+# beállítása kapcsolja be; ez a fájl bejegyzésenként csoportosítja őket.
+# - Verziófrissítésként főverziót nem emel (a GitHub Actions kivételével),
+#   az külön feladat. A biztonsági PR-re ez nem hat: ott a dependabot az
+#   update-types tiltást eldobja, főverzió is jöhet.
+# - cooldown: egy új kiadást 7 napig nem ajánl fel. A biztonsági
+#   frissítésekre nem hat.
+# - Egy csomag az első illeszkedő csoportba kerül, ezért elöl az angular.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /calendar
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      # Az Angular-csomagok pontos verzióra hivatkoznak egymásra, csak
+      # együtt emelhetők (egyenként ERESOLVE: #917-#919, #933).
+      angular:
+        patterns:
+          - "@angular/*"
+          - "@angular-devkit/*"
+        update-types:
+          - minor
+          - patch
+      naptar:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      naptar-biztonsagi:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: npm
+    directory: /webapp
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      webapp-js:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      webapp-js-biztonsagi:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: composer
+    directory: /webapp
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      composer:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+      composer-biztonsagi:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
+
+  # A workflow-k többsége főverzió-címkére hivatkozik (actions/checkout@v7),
+  # ezekre csak főverzió-frissítés létezik, ezért itt nem tiltom. Kivétel az
+  # appleboy/ssh-action@v1.2.5 (deploy-*.yml): pontos verzió, bármilyen
+  # frissítése jöhet, és a deploy-workflow-k PR-en nem futnak. Ezért mindkét
+  # csoportból kiveszem: mindig külön PR-ben jön.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "appleboy/ssh-action"
+      actions-biztonsagi:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "appleboy/ssh-action"
