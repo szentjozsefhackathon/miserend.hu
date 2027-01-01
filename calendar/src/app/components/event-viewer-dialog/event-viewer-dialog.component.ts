@@ -1,4 +1,4 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {MAT_DIALOG_DATA, MatDialog, MatDialogClose, MatDialogRef} from '@angular/material/dialog';
 import {DialogResponse} from '../../enum/dialog-response';
 import {
@@ -41,6 +41,7 @@ import {EditConfirmationService} from '../../services/edit-confirmation.service'
     MatIconButton,
   ],
   templateUrl: './event-viewer-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../../styles.scss','./event-viewer-dialog.component.css']
 })
 export class EventViewerDialogComponent {

@@ -2,7 +2,7 @@ import {ApplicationConfig, provideZoneChangeDetection} from '@angular/core';
 import { provideRouter } from '@angular/router';
 
 import { routes } from './app.routes';
-import {provideHttpClient, HTTP_INTERCEPTORS} from '@angular/common/http';
+import {provideHttpClient, HTTP_INTERCEPTORS, withXhr} from '@angular/common/http';
 import {HttpTimeoutInterceptor} from './http.interceptor';
 import {HttpErrorInterceptor} from './http-error.interceptor';
 import {OverlayContainer} from '@angular/cdk/overlay';
@@ -20,7 +20,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
     provideRouter(routes),
-    provideHttpClient(),
+    provideHttpClient(withXhr()),
     {
       provide: HTTP_INTERCEPTORS,
       useClass: HttpTimeoutInterceptor,

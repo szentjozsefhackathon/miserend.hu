@@ -1,5 +1,5 @@
 import {ComponentFixture, TestBed} from '@angular/core/testing';
-import {provideHttpClient} from '@angular/common/http';
+import {provideHttpClient, withXhr} from '@angular/common/http';
 import {provideHttpClientTesting} from '@angular/common/http/testing';
 import {provideTranslateService} from '@ngx-translate/core';
 import {BehaviorSubject, of} from 'rxjs';
@@ -51,7 +51,7 @@ describe('ChurchCalendarComponent', () => {
     await TestBed.configureTestingModule({
       imports: [ChurchCalendarComponent],
       providers: [
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         provideTranslateService(),
         SpinnerService,

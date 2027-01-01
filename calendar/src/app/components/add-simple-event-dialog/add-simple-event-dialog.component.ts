@@ -1,4 +1,4 @@
-import {Component, inject} from '@angular/core';
+import {Component, inject, ChangeDetectionStrategy} from '@angular/core';
 import {MatIconModule} from '@angular/material/icon';
 import {MatCardModule} from '@angular/material/card';
 import {MatButtonModule} from '@angular/material/button';
@@ -26,6 +26,7 @@ import {ChurchFamilyMember} from '../../model/church';
     FormsModule
   ],
   templateUrl: './add-simple-event-dialog.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../../styles.scss', './add-simple-event-dialog.component.css']
 })
 export class AddSimpleEventDialogComponent {

@@ -1,6 +1,6 @@
 services:
   npm-init:
-    image: node:18
+    image: node:26
     volumes:
       - ../webapp:/webapp
       - node_modules_data:/webapp/node_modules

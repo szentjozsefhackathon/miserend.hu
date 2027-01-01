@@ -1,4 +1,4 @@
-import {Component, OnInit} from '@angular/core';
+import {Component, OnInit, ChangeDetectionStrategy} from '@angular/core';
 import {PeriodService} from '../../services/period.service';
 import {MatTab, MatTabGroup} from '@angular/material/tabs';
 import {TranslatePipe} from '@ngx-translate/core';
@@ -30,6 +30,7 @@ import {MatSnackBarService} from '../../services/mat-snack-bar.service';
   ],
   providers: [provideNativeDateAdapter()],
   templateUrl: './period-year-editor.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './period-year-editor.component.css'
 })
 export class PeriodYearEditorComponent {

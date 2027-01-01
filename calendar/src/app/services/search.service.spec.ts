@@ -1,5 +1,5 @@
 import {TestBed} from '@angular/core/testing';
-import {provideHttpClient} from '@angular/common/http';
+import {provideHttpClient, withXhr} from '@angular/common/http';
 import {HttpTestingController, provideHttpClientTesting} from '@angular/common/http/testing';
 
 import {SearchService} from './search.service';
@@ -33,7 +33,7 @@ describe('SearchService', () => {
     TestBed.configureTestingModule({
       providers: [
         SearchService,
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         {provide: MatSnackBarService, useValue: snackBar},
       ],
