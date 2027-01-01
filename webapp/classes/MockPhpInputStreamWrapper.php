@@ -66,11 +66,19 @@ class MockPhpInputStreamWrapper {
 
     /**
      * Helper method to restore php://input stream
+     *
+     * A beépített php:// wrappert teszi vissza. Eddig csak leregisztrálta a mockot, így a
+     * folyamat végéig nem volt php:// (memory, temp, input): a PHPUnit sem tudta megírni a
+     * bukások diffjét, ezért az összehasonlító bukásokból csak warning lett, a futás zöld.
+     *
+     * Mock nélkül és többször hívva is ártalmatlan: az unregister után a restore nem ad
+     * „never changed” noticet.
      */
     static public function restorePhpInput() {
         $wrappers = stream_get_wrappers();
         if (in_array('php', $wrappers)) {
             stream_wrapper_unregister('php');
         }
+        stream_wrapper_restore('php');
     }
 }

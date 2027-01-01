@@ -8,6 +8,7 @@ name: 🚀 Deploy to staging
 #    (a legyártott fájlok így sosem ütköznek — mindig tiszta lap).
 #  - A staging a MEGÉPÍTETT image-et futtatja (a Dockerfile multi-stage buildje a
 #    calendar-t is legyártja) → nincs host-oldali `npm build`, nincs git-pull-gubanc.
+#    Az image-et a GitHub építi (build-image.yml), a szerver csak letölti és elindítja.
 #  - A staging példány EL van különítve a prod-tól: külön projekt-név (`PROJECT`),
 #    külön image-tag (`MISEREND_IMAGE`) és külön portok — mind a `.env.staging`-ben.
 #  - Env `staging` (nem `production`) → a layout.twig noindex-et rak ki (#547).
@@ -25,8 +26,8 @@ on:
     branches: [master]
   workflow_dispatch: {}
 
-# #662: a staging ÉS a production UGYANAZON a gépen fut, és mindkét deploy teljes
-# `docker build`-et csinál (Angular + PHP multi-stage). Egyszerre indulva egymásra
+# #662: a staging ÉS a production UGYANAZON a gépen fut, és akkor még mindkét deploy ott
+# építette az image-et (Angular + PHP multi-stage). Egyszerre indulva egymásra
 # torlódtak — a gép ettől elérhetetlenné vált. Egyszerre csak EGY deploy nyúlhat a
 # szerverhez; ez a kikötés érvényben marad, csak a helye változott.
 #
@@ -38,9 +39,8 @@ on:
 # 08-24). Külön csoporttal a staging már nem érhet a kiadás sorához.
 #
 # A `cancel-in-progress` MARAD false, és ez fontos: a job leállítása a GitHub oldalán öli
-# meg a futást, a szerveren a docker daemonban FUTÓ build viszont attól még dolgozik
-# tovább — a cancel nem szabadítja fel a gépet, csak elveszti a naplót. Sőt: a megszakadt
-# ssh-munkamenettel a lentebbi zár is elengedne, miközben a build még fut. Tehát nem
+# meg a futást, a szerveren viszont félbehagyhatja a deployt a `down` és az `up` között,
+# és a megszakadt ssh-munkamenettel a lentebbi zár is elengedne. Tehát nem
 # kilövünk, hanem a záron sorbaállunk, és ha nem kapjuk meg, KIMARADUNK — borazslo
 # szavaival „a deploy to staging mindig várhat, kimaradhat ha kell". A következő pusholás
 # úgyis hoz újat.
@@ -49,8 +49,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build:
+    uses: ./.github/workflows/build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      branch: master
+      ng_config: staging
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
+    permissions: {}
     # #903: felső korlát, mert enélkül egy beragadt futás a GitHub 6 órás
     # alaplimitjéig fogja a `deploy-server` csoportot — és vele mindent, ami
     # mögötte áll. 2026-08-27-én pontosan ez történt: a 07:26-os staging deploy
@@ -58,10 +69,10 @@ jobs:
     # `command_timeout`-ja ellenére), a mögötte várakozó KIADÁS deployja pedig
     # törlődött. A production így a régi kódot szolgálta ki, és semmi nem szólt.
     #
-    # 50 perc: a 40 perces parancs-korlát fölött annyi ráhagyással, hogy a
+    # 20 perc: a 15 perces parancs-korlát fölött annyi ráhagyással, hogy a
     # kapcsolódás és a lépés-overhead is elférjen, de a blokkolás órák helyett
     # legfeljebb egy munkamenetnyi legyen.
-    timeout-minutes: 50
+    timeout-minutes: 20
     steps:
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.5
@@ -70,11 +81,11 @@ jobs:
           username: ${{ secrets.STAGING_SSH_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
           port: ${{ secrets.STAGING_SSH_PORT || 22 }}
-          command_timeout: 40m   # a Dockerfile-build (npm + calendar + PHP) + a friss seed hosszú
+          command_timeout: 15m   # az image letöltése + a friss seed
           # A KAPCSOLÓDÁS felső korlátja (alapértelmezés 30s). A 2026-08-16-i futás
           # pont 30 másodpercnél halt el `dial tcp ... i/o timeout`-tal: az előző
-          # deploy buildje még dolgozott, a gép nem ért rá válaszolni. A parancs
-          # futhat sokáig, a kézfogásra viszont ne másodperceken múljon a deploy.
+          # deploy buildje még dolgozott, a gép nem ért rá válaszolni. A
+          # kézfogásra ne másodperceken múljon a deploy.
           timeout: 2m
           script: |
             set -euo pipefail
@@ -94,45 +105,56 @@ jobs:
             DEPLOY_DIR=/var/www/staging.miserend.hu
             cd "$DEPLOY_DIR"
 
-            # Tiszta lap: fetch + hard reset a master-re (nem 'git pull').
+            COMPOSE="docker compose --env-file .env.staging -f docker/compose.yml -f docker/compose.staging.yml"
+
+            COMMIT="${{ needs.build.outputs.commit }}"
+            IMAGE="${{ needs.build.outputs.image }}"
+
+            # A futó image commitja. Üres, ha nem fut az oldal, vagy az image még a szerveren
+            # épült, címke nélkül.
+            running_commit() {
+              local id
+              id="$($COMPOSE ps -q --status running miserend)"
+              [ -z "$id" ] || docker inspect \
+                -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$id"
+            }
+
             git fetch --prune origin master
 
-            # #662: több merge után a sorban álló deployok mind ugyanazt a commitot
-            # építenék újra. Ha már a célállapoton vagyunk, nincs mit tenni — így egy
-            # 14 merge-ös hullámból egy-két valódi build lesz, nem tizennégy.
-            # Kézi indításnál (workflow_dispatch) mindig épít.
+            # #662: több merge után a sorban álló deployok mind ugyanazt a commitot tennék
+            # ki. Ha ez a kód (vagy már egy újabb) FUT, nincs mit tenni. A checkout állása
+            # erre nem jó: félbemaradt deploy után is az új commitot mutatja.
+            # Kézi indításnál (workflow_dispatch) mindig végigmegy.
+            RUNNING="$(running_commit)"
+            echo "▶ Fut: ${RUNNING:-ismeretlen}, kiteendő: $COMMIT"
             if [ "${{ github.event_name }}" != "workflow_dispatch" ] \
-               && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ]; then
-              echo "✅ Már a legfrissebb commiton vagyunk ($(git rev-parse --short HEAD)) — deploy kihagyva."
+               && [ -n "$RUNNING" ] \
+               && git merge-base --is-ancestor "$COMMIT" "$RUNNING"; then
+              echo "✅ A(z) ${COMMIT:0:8} már kint van — deploy kihagyva."
               exit 0
             fi
 
-            git reset --hard origin/master
+            # Az új image letöltése. Amíg nincs lent, a futó stagingnek nem nyúlunk semmijéhez.
+            docker pull --quiet "$IMAGE"
 
-            # #652: a lábléc verzió-jelzéséhez kell. Eddig egy git post-checkout hookra
-            # bíztuk, de a hookok nem verziókövetettek, és a `git pull` amúgy sem indít
-            # post-checkoutot — ezért a fájl élesben soha nem jött létre, a lábléc üres volt.
-            bash scripts/write-git-hash.sh || echo "⚠ A git_hash kiírása nem sikerült — a lábléc verzió nélkül marad."
+            # Tiszta lap: hard reset az image commitjára (nem 'git pull').
+            git reset --hard "$COMMIT"
 
             # A staging env-értékek (projekt-név, image-tag, portok) betöltése.
             set -a
             . .env.staging
             set +a
 
-            COMPOSE="docker compose --env-file .env.staging -f docker/compose.yml -f docker/compose.staging.yml"
-
-            # A miserend image megépítése (a compose nem építi — a Dockerfile multi-stage
-            # buildje csinálja a calendar + PHP fordítást is). Staging-saját tag, hogy a
-            # prod localhost/miserend:latest-jét NE írja felül.
-            docker build \
-              --build-arg NG_CONFIG=staging \
-              -t "${MISEREND_IMAGE}" \
-              -f docker/miserend/Dockerfile .
+            # Staging-saját helyi név, hogy a prod localhost/miserend:latest-jét NE írja
+            # felül. A ghcr-es név ezután nem kell: ha maradna, a régi image-eket a
+            # `docker image prune` sosem törölné.
+            docker tag "$IMAGE" "${MISEREND_IMAGE}"
+            docker rmi "$IMAGE" || true
 
             # Friss adatbázis MINDEN deploynál: volume-ok törlése → nulláról seed.
             $COMPOSE down -v --remove-orphans
 
-            # Indítás a frissen épített image-dzsel.
+            # Indítás a frissen letöltött image-dzsel.
             $COMPOSE up -d
 
             # ── Cron-registry szinkron (#638) ────────────────────────────────
@@ -144,3 +166,9 @@ jobs:
               || echo "⚠ A cron-registry szinkron nem futott le most — a következő cron-futás pótolja."
 
             $COMPOSE ps
+
+            # A zöld futás azt jelentse, hogy tényleg az új image fut.
+            if [ "$(running_commit)" != "$COMMIT" ]; then
+              echo "❌ Az indítás után nem a(z) ${COMMIT:0:8} fut."
+              exit 1
+            fi

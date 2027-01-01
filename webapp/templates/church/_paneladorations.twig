@@ -5,7 +5,8 @@
 {% set footer = true %}
 
 {% block body %}
-    {% if adorations|length > 1 %}
+    {# #938: `> 1` állt itt, így egyetlen jövőbeli alkalomnál azt írta ki, hogy nem tud róla. #}
+    {% if adorations|length > 0 %}
         
 		{% for adoration in adorations %}
             <h5><strong>{{ adoration.date|miserend_date("")|capitalize }}</strong> {{ adoration.starttime }} &ndash; {{ adoration.endtime }}

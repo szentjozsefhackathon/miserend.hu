@@ -54,7 +54,7 @@ cd webapp && composer install
 ```bash
 docker exec -it miserend bash
 docker exec miserend php index.php q=health
-docker exec -it mysql mysql -u root -p miserend
+docker exec -it miserend-mysql-1 mariadb -u root -p miserend
 ```
 
 ## Architecture
@@ -70,7 +70,7 @@ docker exec -it mysql mysql -u root -p miserend
 Standalone components under `calendar/src/app/`. State via RxJS — no NgRx. Built output (`dist/mcal`) is copied to `webapp/js/mcal/` by `docker/miserend/calendar_deploy.py`. Use `ng generate component features/my-feature` for new components.
 
 ### Elasticsearch
-Full-text search for churches and masses. Updated via `ExternalApi\ElasticsearchApi::updateChurches()` / `updateMasses()`. Manual trigger: `/index.php?q=cron&cron_id=38` (churches) or `&cron_id=39` (masses — can take 30+ min for 500k+ events).
+Full-text search for churches and masses. Updated via `ExternalApi\ElasticsearchApi::updateChurches()` / `updateMasses()`. Manual trigger: open `/health` → "Időzített feladatok" and use the row's link (`/index.php?q=cron&cron_id=<id>`). Cron ids differ per environment — in production 39 is the szentségimádás cron, not the masses. The masses run can take 30+ min for 500k+ events.
 
 ### Database Schema Changes
 Add SQL to `docker/mysql/initdb.d/`, then `docker-compose down -v && docker-compose up` to reinitialize.

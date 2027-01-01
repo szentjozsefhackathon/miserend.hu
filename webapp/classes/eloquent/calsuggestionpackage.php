@@ -7,6 +7,27 @@ use Illuminate\Database\Capsule\Manager as DB;
 
 class CalSuggestionPackage extends CalModel
 {
+    /**
+     * Egy javaslat-levél legfeljebb ennyi javasolt változást sorol fel, a beküldés
+     * sorrendjében. A többit egy „…és még N" sor foglalja össze, a csomag jóváhagyó
+     * oldalára mutató linkkel.
+     *
+     * A szokásos csomag 1-5 változás. Egy teljes miserend felvitele vagy egy időszak
+     * miséinek átmásolása viszont egyszerre több tucat új misét küld be.
+     */
+    const MAX_TETEL = 20;
+
+    /**
+     * A levéltörzs felső határa bájtban (ugyanaz, mint a DigestQueue-é).
+     *
+     * Az `emails.body` TEXT, tehát legfeljebb 65 535 bájt. Egy új mise mezőnként egy
+     * sort kap a levélben: kézzel felvitt misénél ~1,5 KB, időszak-másolásnál (a teljes
+     * mise-objektum megy át) ~3 KB. 22-39 új misétől a levél nem fért el, a mentése
+     * „Data too long for column 'body'" kivétellel elszállt. A tartalék a `send()`
+     * debug-módjáé, ami a törzs végére írja az eredeti címzettet.
+     */
+    const MAX_TORZS_BAJT = 60000;
+
     protected $table = 'cal_suggestion_packages';
 
     protected array $excludeFromArray = ['updated_at'];
@@ -76,6 +97,9 @@ class CalSuggestionPackage extends CalModel
      *
      * A `notifications=1` flag-et tiszteletben tartja minden felhasználónál.
      * Egy címet (e-mailt) csak egyszer értesít, akkor is ha több role-ben szerepel.
+     *
+     * @return bool false, ha nincs templom, vagy valamelyik címzettnek nem ment ki (a
+     *              többieknek igen)
      */
     public function emails(): bool
     {
@@ -114,21 +138,34 @@ class CalSuggestionPackage extends CalModel
             }
         }
 
+        $hibas = 0;
         foreach ($emails as $email) {
-            // #872: napi/heti összefoglalónál egy sor a várólistára, nem külön levél.
-            if (\DigestQueue::halaszt(
-                    $email[2],
-                    'suggestion',
-                    (int) $church->id,
-                    'Miserend-javaslat érkezett',
-                    '/templom/' . (int) $church->id . '/javaslatok')) {
-                continue;
-            }
+            /*
+             * Egy címzett hibája nem állíthatja meg a többiekét.
+             *
+             * Eddig egyetlen kivétel (pl. a túl nagy levél mentése) kiugrott a ciklusból:
+             * a sorban utána jövők se levelet, se összefoglaló-tételt nem kaptak, a
+             * beküldő pedig sikert látott.
+             */
+            try {
+                // #872: napi/heti összefoglalónál egy sor a várólistára, nem külön levél.
+                if (\DigestQueue::halaszt(
+                        $email[2],
+                        'suggestion',
+                        (int) $church->id,
+                        'Miserend-javaslat érkezett',
+                        '/templom/' . (int) $church->id . '/javaslatok')) {
+                    continue;
+                }
 
-            $this->sendMail($email[0], $email[1], $email[2]);
+                $this->sendMail($email[0], $email[1], $email[2]);
+            } catch (\Throwable $e) {
+                logThrowable('Javaslat-értesítő (csomag #' . $this->id . ', uid ' . (int) ($email[2]->uid ?? 0) . ')', $e);
+                $hibas++;
+            }
         }
 
-        return true;
+        return $hibas === 0;
     }
 
     /**
@@ -147,10 +184,38 @@ class CalSuggestionPackage extends CalModel
         // A kapcsolódó adatokat eager-load-oljuk a render-hez
         $this->loadMissing('suggestions', 'church');
 
-        $mail = new Email();
-        $mail->render('suggestion_' . $type, $this);
+        $mail = $this->renderMail('suggestion_' . $type);
         $mail->send($to);
 
         return true;
+    }
+
+    /**
+     * A levél, méretkorláttal: legfeljebb MAX_TETEL javaslatot sorol fel, és ha a törzs
+     * így is nagyobb a MAX_TORZS_BAJT-nál (hosszú megjegyzés, sok kivett alkalom),
+     * arányosan kevesebbet. A sablon a kimaradtakat megszámolja, és a jóváhagyó oldalra
+     * linkel. Felsorolt javaslat nélkül a törzs pár sor, tehát a ciklus véget ér.
+     */
+    private function renderMail(string $sablon): Email
+    {
+        $adat = $this->toArray();
+        $javaslatok = $adat['suggestions'] ?? [];
+        $osszes = count($javaslatok);
+
+        $db = min($osszes, self::MAX_TETEL);
+        while (true) {
+            $adat['suggestions'] = array_slice($javaslatok, 0, $db);
+            $adat['suggestionsCount'] = $osszes;
+            $adat['suggestionsKimaradt'] = $osszes - $db;
+
+            $mail = new Email();
+            $mail->render($sablon, $adat);
+
+            $meret = strlen((string) $mail->body);
+            if ($meret <= self::MAX_TORZS_BAJT || $db === 0) {
+                return $mail;
+            }
+            $db = min($db - 1, (int) floor($db * self::MAX_TORZS_BAJT / $meret));
+        }
     }
 }

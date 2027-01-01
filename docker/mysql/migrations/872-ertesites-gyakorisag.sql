@@ -1,10 +1,15 @@
 -- #872: értesítési gyakoriság és a napi/heti összefoglaló várólistája — ÉLES migráció.
 --
 --
--- !!! ELŐTTE BACKUP:  bash docker/mysql/dump.sh > backup-PRE-872.sql
+-- !!! ELŐTTE BACKUP. A pipefail nélkül a hibás mentés is 0-val lép ki (a gzip kódjával);
+--     a tail-nek `-- Dump completed on …` sort kell kiírnia:
+--    set -o pipefail
+--    docker exec miserend-prod-mysql-1 sh -c 'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction miserend' \
+--      | gzip > ~/backup-PRE-872.sql.gz
+--    gunzip -c ~/backup-PRE-872.sql.gz | tail -n 1
 --
 -- Futtatás:
---    docker exec -i miserend-prod-mysql-1 mariadb -uuser -p"$MYSQL_PASSWORD" miserend \
+--    docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' \
 --      < docker/mysql/migrations/872-ertesites-gyakorisag.sql
 --
 -- Csak hozzáad, semmit nem ír felül. A meglévő felhasználók az oszlop alapértékét

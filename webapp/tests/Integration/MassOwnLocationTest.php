@@ -38,6 +38,20 @@ class MassOwnLocationTest extends TestCase {
         parent::tearDown();
     }
 
+    /** Az alkalom napja: harminc nap múlva. */
+    private function napja(): string {
+        return date('Y-m-d', strtotime('+30 days'));
+    }
+
+    /**
+     * Az alkalom ÉVE — az alkalom napjából, nem a mai dátumból. December 2. után a
+     * harminc nap már a következő évre esik, és a `date('Y')`-ra kért generálás üres
+     * lett: a teszt minden év végén piros volt.
+     */
+    private function eve(): int {
+        return (int) substr($this->napja(), 0, 4);
+    }
+
     /** @param array<string,mixed> $mezok felülírandó mezők */
     private function mise(array $mezok = []): \Eloquent\CalMass {
         $mise = new \Eloquent\CalMass();
@@ -46,12 +60,12 @@ class MassOwnLocationTest extends TestCase {
         $mise->title = 'Szabadtéri szentmise';
         $mise->types = [];
         $mise->rite = 'ROMAN_CATHOLIC';
-        $mise->start_date = date('Y-m-d', strtotime('+30 days'));
+        $mise->start_date = $this->napja();
         $mise->duration = 60;
         $mise->lang = 'hu';
         $mise->comment = '';
         $mise->rrule = ['freq' => 'daily', 'count' => 1,
-                        'dtstart' => date('Y-m-d', strtotime('+30 days')) . 'T10:00:00'];
+                        'dtstart' => $this->napja() . 'T10:00:00'];
 
         foreach ($mezok as $k => $v) {
             $mise->$k = $v;
@@ -114,7 +128,7 @@ class MassOwnLocationTest extends TestCase {
         $mise = $this->mise(['location_lat' => 46.18, 'location_lon' => 20.03,
                              'location_name' => 'Röszkei puszta']);
 
-        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [(int) date('Y')]);
+        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [$this->eve()]);
 
         self::assertNotEmpty($p);
         $elso = reset($p);
@@ -125,7 +139,7 @@ class MassOwnLocationTest extends TestCase {
     public function testHelyszinNelkulAMezokUresek(): void {
         $mise = $this->mise();
 
-        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [(int) date('Y')]);
+        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [$this->eve()]);
         $elso = reset($p);
 
         self::assertArrayHasKey('location_lat', $elso);
@@ -141,7 +155,7 @@ class MassOwnLocationTest extends TestCase {
     public function testAzEgynaposAlkalomEgyElofordulastAd(): void {
         $mise = $this->mise(['location_lat' => 46.18, 'location_lon' => 20.03]);
 
-        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [(int) date('Y')]);
+        $p = \Eloquent\CalMass::generateMassPeriodInstancesForYears([$mise], [], [$this->eve()]);
 
         self::assertCount(1, $p);
         $rrule = new \SimpleRRule(reset($p)['rrule']);

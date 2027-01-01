@@ -100,6 +100,15 @@ describe('DeleteWarningDialogComponent', () => {
     expect(component.week).toBe('RRULE.ON.EVEN');
   });
 
+  // #957: az 53-mal záruló páratlan lista is „páratlan heteken".
+  it('week getter returns ODD translation for the odd list ending in 53', async () => {
+    await setup(makeMass({
+      periodId: 10,
+      rrule: {dtstart: '2026-03-15', freq: 'weekly', byweekno: [1, 3, 49, 51, 53]},
+    }), {name: 'X'});
+    expect(component.week).toBe('RRULE.ON.ODD');
+  });
+
   it('easter getter returns null when periodId is not an Easter period', async () => {
     await setup(makeMass({periodId: 10}), {name: 'X'}, null);
     expect(component.easter).toBeNull();
