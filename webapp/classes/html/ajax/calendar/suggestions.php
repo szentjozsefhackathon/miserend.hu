@@ -3,6 +3,7 @@
 namespace Html\Ajax\Calendar;
 
 use Eloquent\CalMass;
+use Eloquent\CalModel;
 use Eloquent\CalSuggestion;
 use Eloquent\CalSuggestionPackage;
 use Illuminate\Database\Capsule\Manager as Capsule;
@@ -135,6 +136,18 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             );
         }
 
+        // #958: az elfogadás ellenőrzés nélkül írja ki a javaslatot, tehát ide is kell
+        // ugyanaz a határ, mint a naptár mentésénél. Az állapot átállítása ELŐTT, hogy
+        // hibánál a csomag függőben maradjon.
+        if (($input['state'] ?? null) === 'ACCEPTED') {
+            $hiba = self::invalidDateTimeIn($package->suggestions->map(fn($sug) => [
+                'changes' => $sug->changes,
+            ])->all());
+            if ($hiba !== null) {
+                $this->sendJsonError($hiba, 400);
+            }
+        }
+
 
         // Ki döntött róla, és mikor. Eddig CSAK az állapot tárolódott, a kezelő nem —
         // az adminfelületen ezért nem lehetett látni a nevét. A munkamenetből vesszük,
@@ -178,10 +191,10 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
                     $changes = $sug->changes ?? [];
 
                     if ($sug->mass_state === 'NEW') {
-                        CalMass::create($changes);
+                        CalMass::create(CalMass::withoutPeriodIfOneOff($changes));
                     } elseif ($sug->mass_state === 'MODIFIED') {
                         $mass = CalMass::findOrFail($massId);
-                        $mass->update($changes);
+                        $mass->update(CalMass::withoutPeriodIfOneOff($changes, $mass));
                     } elseif ($sug->mass_state === 'DELETED') {
                         CalMass::where('id', $massId)->delete();
                     }
@@ -295,7 +308,11 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
 
     private function findSuggestionsForMass($package)
     {
-        $originalSuggestions = $package->suggestions;
+        // #1027: az üres módosítás semmit nem ír át, tehát a misére függő javaslatot sem
+        // válthatja ki. A régi naptár beküldött ilyeneket, ezek még függőben lehetnek.
+        $originalSuggestions = $package->suggestions->reject(
+            fn($s) => $s->mass_state === 'MODIFIED' && empty($s->changes)
+        );
 
         if ($originalSuggestions->isEmpty() || $originalSuggestions->pluck('mass_id')->filter()->isEmpty()) {
             return collect();
@@ -382,6 +399,36 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
         return $csoportok;
     }
 
+    /**
+     * #958: az első hibás időpont oka a javaslatok `changes` mezőiben, vagy null.
+     *
+     * A javaslat a naptár mentését kerüli meg: elfogadáskor szó szerint íródik ki. Ha
+     * itt nem nézzük, egy 24:00-ás (vagy NaN-os) kezdés ezen az úton bejut. A `changes`
+     * camelCase (a szerkesztő küldi), a MODIFIED csak a változott mezőket tartalmazza;
+     * a hiányzó mezőt a `CalMass::invalidDateTimeReason()` nem kifogásolja.
+     *
+     * @param array $suggestions a beküldött javaslatok (`changes` kulccsal)
+     */
+    public static function invalidDateTimeIn(array $suggestions): ?string {
+        foreach ($suggestions as $suggestion) {
+            $changes = is_array($suggestion) ? ($suggestion['changes'] ?? null) : null;
+            if (!is_array($changes) || $changes === []) {
+                continue;
+            }
+
+            $adat = CalModel::arrayKeysToSnakeCase($changes);
+            $ok = CalMass::invalidDateTimeReason($adat);
+            if ($ok !== null) {
+                $cim = trim((string) ($adat['title'] ?? ''));
+                return 'Hiányzó vagy értelmezhetetlen időpont'
+                    . ($cim !== '' ? ' ennél: „' . $cim . '”' : '')
+                    . '. ' . $ok;
+            }
+        }
+
+        return null;
+    }
+
     private function handleNewSuggestionPackage(): void {
         $input = json_decode(file_get_contents('php://input'), true);
 
@@ -398,6 +445,12 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             );
         }
 
+        // #958: ugyanaz a határ, mint a naptár mentésénél (NaN, 24:00).
+        $hiba = self::invalidDateTimeIn(is_array($input['suggestions'] ?? null) ? $input['suggestions'] : []);
+        if ($hiba !== null) {
+            $this->sendJsonError($hiba, 400);
+        }
+
         // A beküldő kilétét a MUNKAMENETBŐL vesszük, nem a kliens szavából. A naptár-
         // alkalmazás a `senderUserId`-t sosem küldte el (a FormControl deklarálva volt,
         // de soha nem kapott értéket), a `senderName`-be pedig a `*vendeg*` belső jelölő
@@ -407,9 +460,21 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
         global $user;
         $bejelentkezett = !empty($user->uid);
 
+        /*
+         * #1027: az üres módosításból is csomag és értesítő levél lett, az elfogadása pedig
+         * az ugyanarra a misére függő valódi javaslatokat alkalmazás nélkül lezárta
+         * (`findSuggestionsForMass`). A régi naptár a változatlan mentésből küldött ilyet.
+         * Eldobom; ha csak ilyen jött, nincs mit beküldeni.
+         */
+        $bekuldott = is_array($input['suggestions'] ?? null) ? $input['suggestions'] : [];
+        $javaslatok = self::withoutEmptyModifications($bekuldott);
+        if ($bekuldott !== [] && $javaslatok === []) {
+            $this->sendJsonError('Üres javaslatot nem lehet beküldeni.', 400);
+        }
+
         $alapertelmezettTemplom = (int) ($input['churchId'] ?? $this->tid);
         $csoportok = self::groupSuggestionsByChurch(
-            is_array($input['suggestions'] ?? null) ? $input['suggestions'] : [],
+            $javaslatok,
             $alapertelmezettTemplom,
             fn(array $suggestion, int $alap): int => $this->churchIdOfSuggestion($suggestion, $alap)
         );
@@ -458,16 +523,17 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
 
                 // #307: értesítjük az adminokat / egyházmegyei felelőst / templom-gazdákat.
                 // A küldés a tranzakción belül van, de a try/catch elnyeli az SMTP- vagy
-                // template-hibákat (csak error_log-ba kerül) — a tranzakció EZÉRT NEM
+                // template-hibákat (csak a naplóba kerül) — a tranzakció EZÉRT NEM
                 // görgetődik vissza. A javaslat akkor is legitim, ha az értesítő email
                 // valamiért nem ment ki; a felhasználói flow nem akadhat el SMTP-fennakadáson.
+                // A címzettenkénti hibát már az emails() naplózza, és megy tovább.
                 //
                 // #781: csomagonként külön értesítés megy, tehát a fília gondnoka a saját
                 // templomáról kap levelet, nem a plébánia egészéről.
                 try {
                     $package->emails();
                 } catch (\Throwable $emailError) {
-                    error_log("CalSuggestionPackage #{$package->id} email error: " . $emailError->getMessage());
+                    logThrowable('Javaslat-értesítő (csomag #' . $package->id . ')', $emailError);
                 }
 
                 $letrejott[] = ['churchId' => (int) $churchId, 'id' => $package->id];
@@ -510,6 +576,21 @@ class Suggestions extends \Html\Ajax\Calendar\CalendarApi
             return null;
         }
         return $nev;
+    }
+
+    /**
+     * #1027: a javaslatok az üres módosítások nélkül, a beküldött sorrendben.
+     *
+     * Üres módosítás: `MODIFIED`, és a `changes` hiányzik, null vagy üres. Az elfogadása
+     * semmit nem ír át (`$mass->update([])`), tehát az eldobása sem veszít semmit. A törlés
+     * `changes`-e mindig üres, az marad.
+     */
+    public static function withoutEmptyModifications(array $suggestions): array
+    {
+        return array_values(array_filter(
+            $suggestions,
+            static fn($s): bool => !(is_array($s) && ($s['massState'] ?? null) === 'MODIFIED' && empty($s['changes']))
+        ));
     }
 
 }

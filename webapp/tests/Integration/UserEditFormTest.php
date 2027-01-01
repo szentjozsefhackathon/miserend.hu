@@ -25,6 +25,10 @@ class UserEditFormTest extends TestCase {
         // Nem tranzakcióban vagyunk: a HTTP-kérést másik folyamat szolgálja ki, tehát a
         // rollback nem érné el. Ezért kézzel takarítunk.
         if ($this->createdLogins) {
+            // A sikeres regisztráció üdvözlő levelet is ír. A cím a teszt saját, véletlen
+            // címe (l. registrationFields()), tehát minden ide szóló levél tőlünk jött.
+            $cimek = array_map(static fn(string $login): string => $login . '@example.invalid', $this->createdLogins);
+            DB::table('emails')->whereIn('to', $cimek)->delete();
             DB::table('user')->whereIn('login', $this->createdLogins)->delete();
             $this->createdLogins = [];
         }

@@ -154,9 +154,15 @@
 
     <!--{% include '_panelcampaign.twig' with { collapsible: 'collapsed' }  %}-->
 
+    <script type="application/ld+json">{{ jsonLd|raw }}</script>
+
     {% if miseaktiv == 1 %}
     <div class="church-miserend-wrap">
-       {% include 'angularjs.twig' %}
+       {% if miserendLista %}
+           {% include 'church/_miserend-lista.twig' %}
+       {% endif %}
+       {# Telefonon a naptár csak gombnyomásra töltődik, mert a fenti listát ismételné. #}
+       {% include 'angularjs.twig' with {naptarGombbal: miserendLista ? true : false} %}
     <small class="text-muted">
         A naptár widget egyszerűen beépíthető más honlapba egy iframe segítségével. 
         <span id="cal-preview-{{ id }}">

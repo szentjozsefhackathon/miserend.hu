@@ -16,8 +16,11 @@ docker exec -it miserend-prod-mysql-1 mariadb -u root -p miserend
 Szkriptelhető lekérdezéshez:
 
 ```bash
-docker exec -i miserend-prod-mysql-1 mariadb -u root -p miserend < lekerdezes.sql
+docker exec -i miserend-prod-mysql-1 sh -c 'mariadb -uroot -p"$MYSQL_ROOT_PASSWORD" miserend' < lekerdezes.sql
 ```
+
+Itt nem jó az érték nélküli `-p`: TTY nélkül a kliens a stdin-ről, vagyis a fájl első
+sorából olvasná a jelszót. A `$MYSQL_ROOT_PASSWORD` a konténerben helyettesítődik be.
 
 Nem nyit új portot, nem hagy nyomot, nincs mit elfelejteni letörölni.
 

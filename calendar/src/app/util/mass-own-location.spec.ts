@@ -144,11 +144,12 @@ describe('MassUtil.createMass — saját helyszín (#431)', () => {
     expect(mass.locationName).toBe('Röszkei puszta');
   });
 
-  it('helyszín nélkül nem tesz be helyszín-mezőt', () => {
+  /** Meglévő misénél kifejezett null: ez törli a régi helyszínt (l. cleared-fields-save.spec). */
+  it('helyszín nélkül nem tesz be koordinátát', () => {
     const mass = MassUtil.createMass(makeCalendarEvent(), makeDialogEvent(), makeChurch(), 1);
 
-    expect(mass.locationLat).toBeUndefined();
-    expect(mass.locationLon).toBeUndefined();
+    expect(mass.locationLat).toBeNull();
+    expect(mass.locationLon).toBeNull();
   });
 
   /**
@@ -159,8 +160,8 @@ describe('MassUtil.createMass — saját helyszín (#431)', () => {
     const mass = MassUtil.createMass(
       makeCalendarEvent(), makeDialogEvent({locationLat: 46.2}), makeChurch(), 1);
 
-    expect(mass.locationLat).toBeUndefined();
-    expect(mass.locationLon).toBeUndefined();
+    expect(mass.locationLat).toBeNull();
+    expect(mass.locationLon).toBeNull();
   });
 
   it('név nélküli helyszínt is elfogad', () => {

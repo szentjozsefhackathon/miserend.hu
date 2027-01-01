@@ -1,4 +1,4 @@
-import {ChangeDetectionStrategy, ChangeDetectorRef, Component, inject} from '@angular/core';
+import {ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, inject, ViewChild} from '@angular/core';
 import {MAT_DIALOG_DATA, MatDialogModule, MatDialogRef} from '@angular/material/dialog';
 import {MatButtonModule} from '@angular/material/button';
 import {DialogData} from '../church-calendar/church-calendar.component';
@@ -37,6 +37,10 @@ import {MatDivider} from "@angular/material/divider";
 import {SpecialType} from "../../model/period";
 import {EasterDay} from "../../enum/easter-day";
 import {ChristmasDay} from "../../enum/christmas-day";
+
+/** #1037: a hónap n. napjára szóló ismétlődések. Ezeknél az „Ezen a napon” mező egy napot mutat. */
+const HONAP_N_NAPJA: Renum[] = [Renum.FIRST_WEEK, Renum.SECOND_WEEK, Renum.THIRD_WEEK, Renum.FOURTH_WEEK,
+  Renum.FIFTH_WEEK, Renum.LAST_DAY_OF_MONTH];
 
 @Component({
   selector: 'app-event-edit-dialog',
@@ -186,10 +190,25 @@ export class AddFullEventDialogComponent {
   public christmasDayError: boolean = false;
   public easterDayError: boolean = false;
   public startTimeError: boolean = false;
+  /** #958: `24:00`-t gépeltek be; az éjfél a következő nap 00:00. */
+  public midnight24Error: boolean = false;
+
+  @ViewChild('startTimeInput') startTimeInput?: ElementRef<HTMLInputElement>;
 
   selectedDays: Day | Day[] = this.data.event.selectedDays;
   selectedChristmasDay?: ChristmasDay | null = this.data.event.selectedChristmasDay;
   selectedEasterDay?: EasterDay | null = this.data.event.selectedEasterDay;
+
+  /**
+   * #1037: a megnyitott mise ismétlődése és a hónap n. napjánál a mentett napjai. Az átállás
+   * a csak napban eltérő régi sorokat egy szabályba vonta (első csütörtök és első péntek,
+   * első péntek és első szombat). A mező ebből egyet mutat, és eddig mentéskor is csak az
+   * maradt meg: a változatlan mentés is eldobta a többit.
+   */
+  private readonly storedRenum: Renum = this.data.event.renum;
+  private readonly storedDays: Day[] = HONAP_N_NAPJA.includes(this.data.event.renum) && Array.isArray(this.data.event.selectedDays)
+    ? [...this.data.event.selectedDays]
+    : [];
 
   public selectedPeriodIsMultiday: boolean | null = null;
 
@@ -313,6 +332,14 @@ export class AddFullEventDialogComponent {
     // értelmezhetetlent kapott, a modellben Invalid Date ült, amiből a mentés
     // `2026-01-01TNaN:NaN:NaN` kezdést csinált. Az ilyen mise a szerkesztőben látszik,
     // a keresőben viszont soha nem jelenik meg — a gondnok jogosan hiszi, hogy felvitte.
+    //
+    // #958: a 24:00 is ide futott be, „meg kell adni az időpontot" hibával — pedig
+    // megadták, csak az éjfél régi írásmódjával. Ezt külön megmondjuk.
+    this.checkMidnight24();
+    if (this.midnight24Error) {
+      this.startTimeError = false;
+      return;
+    }
     this.startTimeError = !DateTimeUtil.isValidDate(this.data.event.start);
     if (this.startTimeError) {
       return;
@@ -321,6 +348,13 @@ export class AddFullEventDialogComponent {
     // Ensure data.event.period is synced from FormControl if needed
     if (this.data.event.period === null && this.periodCtr.value !== null) {
       this.data.event.period = this.periodCtr.value;
+    }
+
+    // #1000: az egyszeri alkalomnak nincs időszaka, se kizárása. Az ismétlődőből átírt
+    // vagy régi adatú misénél itt maradna a régi, és a naptár az időszakhoz igazítaná.
+    if (this.singleEvent) {
+      this.data.event.period = null;
+      this.data.event.manualExperiod = null;
     }
 
     if (!this.singleEvent && ScriptUtil.isNull(this.data.event.period)) {
@@ -364,7 +398,9 @@ export class AddFullEventDialogComponent {
     } else {
       this.data.event.selectedChristmasDay = null;
       this.data.event.selectedEasterDay = null;
-      this.data.event.selectedDays = Array.isArray(this.selectedDays) ? this.selectedDays : [this.selectedDays];
+      this.data.event.selectedDays = this.keepsStoredDays()
+        ? [...this.storedDays]
+        : Array.isArray(this.selectedDays) ? this.selectedDays : [this.selectedDays];
     }
     this.dialogRef.close(DialogResponse.SAVE);
   }
@@ -394,6 +430,29 @@ export class AddFullEventDialogComponent {
       // multi-day renum, de egyetlen érték jött: csomagoljuk tömbbe.
       this.selectedDays = [this.selectedDays];
     }
+  }
+
+  /**
+   * #1037: a mentett napok mennek vissza, ha a hónap n. napjánál több volt, és a
+   * felhasználó se az ismétlődést, se a mezőben látható napot nem módosította. Ha igen,
+   * azt kapja, amit lát: egy napot.
+   */
+  private keepsStoredDays(): boolean {
+    return this.storedDays.length > 1
+      && this.data.event.renum === this.storedRenum
+      && this.selectedDays === this.storedDays[0];
+  }
+
+  /**
+   * #1037: a mentett napok a mező alá, ha egynél több különböző van. A mező egyet mutat,
+   * a többiről enélkül nem tudna a felhasználó.
+   */
+  get storedDaysLabel(): string | null {
+    const napok = [...new Set(this.storedDays)];
+    if (napok.length < 2 || !HONAP_N_NAPJA.includes(this.data.event.renum)) {
+      return null;
+    }
+    return napok.map(nap => this.translateService.instant('DAYS.' + nap)).join(', ').toLocaleLowerCase('hu');
   }
 
   onRenumChange() {
@@ -437,7 +496,22 @@ export class AddFullEventDialogComponent {
     this.applyTitleFilter();
   }
 
+  /**
+   * #958: a mezőben álló szövegből nézzük, nem a modellből: a 24:00-ból a timepicker
+   * Invalid Date-et csinál, abból már nem látszik, mit írtak be. Gépeléskor az `input`,
+   * a listából választáskor a timepicker `selected` eseménye hív ide (addigra a mezőt
+   * átírta), a mező elhagyásakor az `onStartTimeChange()`: ez fogja meg azt is, ha a
+   * mező input esemény nélkül változott (Esc).
+   */
+  checkMidnight24(): void {
+    this.midnight24Error = DateTimeUtil.isHour24(this.startTimeInput?.nativeElement.value);
+    if (this.midnight24Error) {
+      this.startTimeError = false;
+    }
+  }
+
   onStartTimeChange() {
+    this.checkMidnight24();
     //ha módosítják az órát, a kizárás (ha volt) akkor is maradjon meg.
     const exdate = this.data.event.exdate;
     const startJs: Date = this.data.event.start;

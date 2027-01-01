@@ -51,7 +51,6 @@
         logo.addTo(mymap);
         
         //before .setView!
-        mymap.on('load', onMapMoved);
         mymap.on('load', loadBoundary);
 
         // Determine initial position: check autogeolocation first
@@ -83,8 +82,7 @@
          * gyorsítótárazott pozíció megnyerte a versenyt.
          *
          * A helyes sorrend: előbb minden réteg és ikon, utána kap nézetet a térkép.
-         * Az adatbetöltést így végig az események intézik ('load' + lentebb 'moveend'),
-         * nem kell külön onMapMoved()-ot hívogatni.
+         * Az adatbetöltést így végig a térkép eseményei intézik (lentebb: whenReady).
          */
         function setInitialView() {
             if (MAP_CONFIG.autoGeoLocation && navigator.geolocation && !MAP_CONFIG.center && !MAP_CONFIG.location) {
@@ -353,6 +351,38 @@
     
         L.control.layers( null, layerControls ).addTo(mymap);
        
+        /** A megnyitott templom hétvégi miséi. A `this` a templom gombostűje. */
+        function loadWeekendMasses() {
+            var pin = this;
+            if (pin._weekendRequest) { return; }
+
+            function show(html) {
+                pin.setPopupContent(pin.feature.properties.popupHead + html + "</div>");
+            }
+            pin._weekendRequest = $.getJSON('/ajax/weekendmasses?id=' + pin._churchId)
+                .done(function (weekend) {
+                    var days = $("<div class='weekend-masses'>")
+                        .append(weekendDay('Szombat', 'saturday', weekend.saturday), weekendDay('Vasárnap', 'sunday', weekend.sunday));
+                    show(days.children().length ? days.prop('outerHTML') : '');
+                })
+                .fail(function () {
+                    pin._weekendRequest = null; // a következő megnyitás újra próbálja
+                    show('');
+                });
+        }
+
+        function weekendDay(label, cssClass, masses) {
+            if (!masses.length) { return null; }
+            var date = masses[0].date.split('-');
+
+            return $("<div class='mass-day'>").addClass(cssClass + '-masses').append(
+                $("<span class='day-label'>").text(label + ' - ' + Number(date[1]) + '. ' + Number(date[2]) + '.'),
+                $("<div class='mass-badges'>").append(masses.map(function (mass) {
+                    return $("<span class='mass-badge'>").addClass(cssClass).attr('title', mass.title).text(mass.time);
+                }))
+            );
+        }
+
         function onMapMoved(e) {
             var box = this.getBounds();                
             var params = box['_southWest']['lat'] + ";" + box['_southWest']['lng']  + ";" + box['_northEast']['lat'] + ";" + box['_northEast']['lng'] ;                        
@@ -445,51 +475,12 @@
                         
                             //if(val.thumbnail) popupContent += "<img src='https://miserend.hu/" + val.thumbnail + "' class='popup-thumbnail'>";
                         
-                            // Hétvégi miserendet hozzáadása badgek formájában (csak teljes nézeten)
-                            if(isFullMapView && val.weekend_masses && (val.weekend_masses.saturday.length > 0 || val.weekend_masses.sunday.length > 0)) {
-                                popupContent += "<div class='weekend-masses'>";
-                            
-                                // Szombati misék
-                                if(val.weekend_masses.saturday.length > 0) {
-                                    popupContent += "<div class='mass-day saturday-masses'>";
-                                    var saturdayDate = val.weekend_masses.saturday.length > 0 && val.weekend_masses.saturday[0].date ? val.weekend_masses.saturday[0].date : '';
-                                    var saturdayDateStr = '';
-                                    if(saturdayDate) {
-                                        var parts = saturdayDate.split('-');
-                                        if(parts.length === 3) {
-                                            saturdayDateStr = ' - ' + parseInt(parts[1]) + '. ' + parseInt(parts[2]) + '.';
-                                        }
-                                    }
-                                    popupContent += "<span class='day-label'>Szombat" + saturdayDateStr + "</span>";
-                                    popupContent += "<div class='mass-badges'>";
-                                    $.each(val.weekend_masses.saturday, function(idx, mass) {
-                                        popupContent += "<span class='mass-badge saturday' title='" + mass.title + "'>" + mass.time + "</span>";
-                                    });
-                                    popupContent += "</div></div>";
-                                }
-                            
-                                // Vasárnapi misék
-                                if(val.weekend_masses.sunday.length > 0) {
-                                    popupContent += "<div class='mass-day sunday-masses'>";
-                                    var sundayDate = val.weekend_masses.sunday.length > 0 && val.weekend_masses.sunday[0].date ? val.weekend_masses.sunday[0].date : '';
-                                    var sundayDateStr = '';
-                                    if(sundayDate) {
-                                        var parts = sundayDate.split('-');
-                                        if(parts.length === 3) {
-                                            sundayDateStr = ' - ' + parseInt(parts[1]) + '. ' + parseInt(parts[2]) + '.';
-                                        }
-                                    }
-                                    popupContent += "<span class='day-label'>Vasárnap" + sundayDateStr + "</span>";
-                                    popupContent += "<div class='mass-badges'>";
-                                    $.each(val.weekend_masses.sunday, function(idx, mass) {
-                                        popupContent += "<span class='mass-badge sunday' title='" + mass.title + "'>" + mass.time + "</span>";
-                                    });
-                                    popupContent += "</div></div>";
-                                }
-                            
-                                popupContent += "</div>";
+                            // A hétvégi misék a megnyitáskor jönnek (csak teljes nézeten, l. loadWeekendMasses).
+                            var popupHead = popupContent;
+                            if(isFullMapView) {
+                                popupContent += "<div class='weekend-masses'>Betöltés...</div>";
                             }
-                        
+
                             popupContent += "</div>";
                             var geojsonFeature = {
                                 "type": "Feature",
@@ -497,6 +488,7 @@
                                     "id": val.id,
                                     "name": val.nev,
                                     "popupContent": popupContent,
+                                    "popupHead": popupHead,
                                     "active": val.active,
                                     "denomination": val.denomination,
                                     "church_type": val.church_type,
@@ -665,20 +657,24 @@
             }
         }
     
-        mymap.on('moveend', onMapMoved);
+        // Az első setView 'load'-ot, 'moveend'-et és a rétegektől 'overlayadd'-ot is küld, ezért
+        // induláskor négyszer töltöttünk. A rétegek felkerülése után iratkozunk fel, így egyszer.
+        mymap.whenReady(function() {
+            onMapMoved.call(mymap);
+            mymap.on('moveend', onMapMoved);
 
-        // Kapcsolatok réteg frissítése, amikor be/ki kapcsolják
-        // #641: az egyházmegye-rétegeket is csak akkor töltjük, ha tényleg bekapcsolják.
-        mymap.on('overlayadd', function(e) {
-            if (e.name === 'Egyházi kapcsolatok'
-                || e.name === 'Római katolikus egyházmegyék'
-                || e.name === 'Görögkatolikus egyházmegyék') {
-                onMapMoved.call(mymap);
-            }
+            // Kapcsolatok réteg frissítése, amikor be/ki kapcsolják
+            // #641: az egyházmegye-rétegeket is csak akkor töltjük, ha tényleg bekapcsolják.
+            mymap.on('overlayadd', function(e) {
+                if (e.name === 'Egyházi kapcsolatok'
+                    || e.name === 'Római katolikus egyházmegyék'
+                    || e.name === 'Görögkatolikus egyházmegyék') {
+                    onMapMoved.call(mymap);
+                }
+            });
         });
 
         // #640: minden réteg és eseménykezelő megvan — MOST kaphat nézetet a térkép.
-        // Innentől a 'load' (első setView) és a 'moveend' (minden további) tölti az adatot.
         setInitialView();
                 
         function onEachFeature(feature, layer) {
@@ -686,6 +682,9 @@
             // képernyőről kikerülteket tudjuk levenni (és csak azokat).
             if (feature.properties && typeof feature.properties.id !== 'undefined') {
                 layer._churchId = feature.properties.id;
+            }
+            if (MAP_CONFIG.churchId === null) {
+                layer.on('popupopen', loadWeekendMasses);
             }
             // does this feature have a property named popupContent?
             if (feature.properties && feature.properties.popupContent) {
