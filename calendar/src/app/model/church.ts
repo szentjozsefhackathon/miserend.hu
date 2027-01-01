@@ -21,6 +21,13 @@ export interface ChurchFamilyMember {
   masses: Mass[];
 }
 
+/** Szerveren kibontott kezdetek: mise azonosítója → falióra szerinti időpontok. Az `until` napja nincs benne. */
+export interface ServerStarts {
+  from: string;
+  until: string;
+  starts: Record<string, string[]>;
+}
+
 export interface Church {
   id: number;
   name: string;
@@ -32,4 +39,6 @@ export interface Church {
   lat?: number;
   lon?: number;
   family?: ChurchFamilyMember[];
+  /** Az első hetek időpontjai, a `?dates=1` kérésre. */
+  occurrences?: ServerStarts;
 }

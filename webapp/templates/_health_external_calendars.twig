@@ -1,0 +1,48 @@
+{#
+	#959: hibás vagy elavult külső naptárak.
+
+	A naptár-import cronja csak akkor bukik el, ha MINDEN naptár elhasal, tehát egy-egy
+	rossz feed a cron sorából nem látszik, csak innen. A `last_error` a feedtől vagy a
+	hálózattól jövő idegen szöveg: kizárólag escape-elve írjuk ki, `raw` nélkül.
+#}
+<h4 id="external-calendars">Külső naptárak importja</h4>
+{% if not externalCalendarHealth.available %}
+	<p>
+		<span class="badge bg-secondary">nem kérdezhető</span>
+		<small class="text-muted">{{ externalCalendarHealth.reason }}</small>
+	</p>
+{% elseif externalCalendarHealth.calendars is empty %}
+	<p><span class="text-success">✅ Minden aktív külső naptár rendben importálódik.</span></p>
+{% else %}
+	<div class="alert alert-warning">
+		<strong>{{ externalCalendarHealth.calendars|length }} külső naptár hibás vagy elavult.</strong>
+		A cron sora ettől még zöld lehet: csak akkor bukik el, ha minden naptár elhasal.
+		Elavult az a naptár, amelynek a cron gyakoriságának háromszorosánál régebben volt
+		sikeres importja.
+	</div>
+	<table class="table table-hover table-condensed table-striped">
+		<tr>
+			<th>Templom</th>
+			<th>Naptár</th>
+			<th>Utolsó sikeres import</th>
+			<th>Utolsó hiba</th>
+		</tr>
+		{% for naptar in externalCalendarHealth.calendars %}
+			<tr>
+				<td><a href="/templom/{{ naptar.church_id }}">{{ naptar.church_name ?: ('#' ~ naptar.church_id) }}</a></td>
+				<td>{{ naptar.name }} <small class="text-muted">#{{ naptar.id }}</small></td>
+				<td class="{% if naptar.stale_reason %}table-warning{% endif %}">
+					{{ naptar.last_import_at ?: 'soha' }}
+					{% if naptar.stale_reason %}<br><small>{{ naptar.stale_reason }}</small>{% endif %}
+				</td>
+				<td class="{% if naptar.last_error %}table-danger{% endif %}">
+					{% if naptar.last_error %}
+						{{ naptar.last_error_at }}<br><small>{{ naptar.last_error }}</small>
+					{% else %}
+						—
+					{% endif %}
+				</td>
+			</tr>
+		{% endfor %}
+	</table>
+{% endif %}

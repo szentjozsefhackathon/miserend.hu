@@ -10,6 +10,9 @@ class Email extends \Illuminate\Database\Eloquent\Model {
 
     public const SMTP_ACCEPTED = 'Az SMTP-kiszolgáló elfogadta a tesztlevelet. Ez nem igazolja a címzetti kézbesítést; ellenőrizd a levelet és a relay naplóját.';
     
+    /** Az `emails.body` TEXT: legfeljebb ennyi bájt fér bele. */
+    public const MAX_BODY_BYTES = 65535;
+
     public $debug;
     public $debugger;
 	
@@ -19,6 +22,48 @@ class Email extends \Illuminate\Database\Eloquent\Model {
 		if($to) $this->to = $to;
         $this->status = 'queued';
         return $this->save();
+    }
+
+    /**
+     * Mentés előtt a törzset az oszlophoz igazítom (l. fitBody()).
+     *
+     * A `send()` első lépése a mentés, tehát a túl nagy törzs szigorú SQL-módban
+     * „Data too long for column 'body'" kivételt dobott: a levél nem ment ki, és a hívó
+     * ciklusa (pl. a javaslat-értesítő címzettjei) megállt.
+     */
+    public function save(array $options = []) {
+        $this->fitBody();
+        return parent::save($options);
+    }
+
+    /**
+     * Az utolsó védvonal: a túl nagy törzset levágom, és a végére írom, hogy levágtam.
+     *
+     * A sablonok maguk korlátozzák a méretüket (l. CalSuggestionPackage::MAX_TORZS_BAJT),
+     * ez minden más útra vigyáz: az oszlop határán hosszú észrevételre, kézzel írt
+     * levélre, a debug-mód toldalékára. A levágott levél is jobb, mint a kivétel. A
+     * kiküldött törzs ugyanaz, mint a mentett.
+     */
+    protected function fitBody(): void {
+        $torzs = (string) $this->body;
+        $meret = strlen($torzs);
+        if ($meret <= self::MAX_BODY_BYTES) {
+            return;
+        }
+
+        global $config;
+        $domain = defined('DOMAIN') ? DOMAIN : ($config['path']['domain'] ?? '');
+        $megjegyzes = "\n<p><i>…A levél túl hosszú volt, ezért itt levágtam. A teljes tartalmat a <a href=\""
+            . htmlspecialchars((string) $domain) . "\">Miserend</a> oldalon, belépés után látod.</i></p>";
+
+        // Bájtra vágok, de karaktert nem török ketté, és félbevágott címke vagy
+        // entitás sem maradhat a végén.
+        $torzs = mb_strcut($torzs, 0, self::MAX_BODY_BYTES - strlen($megjegyzes), 'UTF-8');
+        $torzs = preg_replace(['/<[^<>]*$/', '/&#?[a-zA-Z0-9]{0,10}$/'], '', $torzs) ?? $torzs;
+        $this->body = $torzs . $megjegyzes;
+
+        error_log('[miserend] email törzs levágva (id: ' . ($this->id ?: '-') . ', to: ' . $this->to
+            . ', type: ' . $this->type . '): ' . $meret . ' bájt, a határ ' . self::MAX_BODY_BYTES . '.');
     }
 
     /**

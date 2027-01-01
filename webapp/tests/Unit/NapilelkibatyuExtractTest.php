@@ -74,4 +74,39 @@ class NapilelkibatyuExtractTest extends TestCase
         $this->assertSame('', $info['name']);
         $this->assertSame(4, $info['level']);
     }
+
+    /** A valódi run()-t követi: csak akkor épít címet, ha még nincs. */
+    private function api(): \ExternalApi\NapilelkibatyuApi
+    {
+        return new class extends \ExternalApi\NapilelkibatyuApi {
+            public array $asked = [];
+            function run() {
+                if (!isset($this->rawQuery)) $this->buildQuery();
+                $this->asked[] = $this->rawQuery;
+                $this->jsonData = new \stdClass();
+                foreach (['01-01', '01-02', '12-30', '12-31'] as $day) {
+                    $this->jsonData->{substr($this->rawQuery, 0, 4) . '-' . $day} =
+                        (object) ['celebration' => [(object) ['level' => 4, 'name' => $this->rawQuery . ' ' . $day]]];
+                }
+            }
+        };
+    }
+
+    public function testAWeekAcrossNewYearHasTheDaysOfBothYears(): void
+    {
+        $api = $this->api();
+        $days = $api->getLiturgicalDaysInRange('2026-12-30T00:00:00', '2027-01-02T23:59:00');
+
+        $this->assertSame(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'], array_keys($days));
+        $this->assertSame('2027.json 01-01', $days['2027-01-01']['name']);
+        $this->assertSame(['2026.json', '2027.json'], $api->asked);
+    }
+
+    public function testAVeryLongRangeAsksOnlyForOneYear(): void
+    {
+        $api = $this->api();
+        $api->getLiturgicalDaysInRange('1900-01-01T00:00:00', '9999-12-31T23:59:00');
+
+        $this->assertSame(['1900.json', '1901.json'], $api->asked);
+    }
 }

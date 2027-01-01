@@ -12,6 +12,7 @@
 
 USE miserend;
 
+-- #998: IF NOT EXISTS, mert a dump.sh-val újragenerált 02-schema.sql már tartalmazza.
 ALTER TABLE `cal_suggestion_packages`
-    ADD COLUMN `handled_by_user_id` bigint(20) unsigned NULL DEFAULT NULL AFTER `state`,
-    ADD COLUMN `handled_at` timestamp NULL DEFAULT NULL AFTER `handled_by_user_id`;
+    ADD COLUMN IF NOT EXISTS `handled_by_user_id` bigint(20) unsigned NULL DEFAULT NULL AFTER `state`,
+    ADD COLUMN IF NOT EXISTS `handled_at` timestamp NULL DEFAULT NULL AFTER `handled_by_user_id`;

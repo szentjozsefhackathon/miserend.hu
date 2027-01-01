@@ -45,6 +45,8 @@ class User {
     /** #872: a napi/heti összefoglaló adatai a levélsablonnak. */
     public $digestChurches;
     public $digestCount;
+    /** Az összefoglalóból méretkorlát miatt kimaradt (csak megszámolt) tételek. */
+    public $digestKimaradt;
 
     function __construct($uid = false) {
         if (isset($uid) AND $uid != false) {
