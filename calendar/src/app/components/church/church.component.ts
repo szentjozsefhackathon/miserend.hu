@@ -75,7 +75,7 @@ export class ChurchComponent implements OnInit {
       window.location.pathname
     );
 
-    this.eventService.getChurch(churchId, familyMode).subscribe({
+    this.eventService.getChurch(churchId, familyMode, !familyMode).subscribe({
       next: (church: Church) => {
         console.log('[ChurchComponent] Church data loaded:', church);
         console.log('[ChurchComponent] Sensor events count:', church.eventsFromSensor?.length || 0);

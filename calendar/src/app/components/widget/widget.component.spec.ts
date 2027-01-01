@@ -69,7 +69,7 @@ describe('WidgetComponent', () => {
       const c = komponens('12abc');
       c.ngOnInit();
 
-      expect(eventService.getChurch).toHaveBeenCalledWith(12);
+      expect(eventService.getChurch).toHaveBeenCalledWith(12, false, true);
       expect(c.error).toBeNull();
     });
   });
@@ -81,7 +81,7 @@ describe('WidgetComponent', () => {
 
       komponens('7').ngOnInit();
 
-      expect(eventService.getChurch).toHaveBeenCalledWith(7);
+      expect(eventService.getChurch).toHaveBeenCalledWith(7, false, true);
     });
 
     it('sikeres betöltés után nincs hiba és nincs töltésjelző', () => {

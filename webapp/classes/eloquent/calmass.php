@@ -140,6 +140,54 @@ class CalMass extends CalModel
         return array_values(array_unique($parts));
     }
 
+    /**
+     * #928: a mise jellemzői API-alakban, egy `mass_index` dokumentumból.
+     *
+     * A v5 `church` misék és a v5 `nearbymasses` tételek közös forrása. Eddig csak a
+     * `church` adta ki ezeket, a `nearbymasses` eldobta őket, pedig a keresés már
+     * betöltötte. Egy helyen áll elő, hogy a két végpont ugyanazt a mezőt ugyanúgy adja.
+     *
+     * Se adatbázis, se Elasticsearch: a dokumentum már a hívónál van.
+     *
+     * @param  object $doc a Search::getResults() egy eleme (a dokumentum `_source`-a)
+     * @return array{ritus: string, nyelvek: string[], tipusok: string[], megjegyzes: string, hossz_perc: int, kategoria: ?string}
+     */
+    public static function apiAttributesFromIndex(object $doc): array {
+        // #334 előtt sztringként indexeltünk ("sk,la"), azóta listaként: mindkettő előfordul.
+        $lang = $doc->lang ?? null;
+
+        return [
+            'ritus'      => (string) ($doc->rite ?? ''),
+            // #334: egy misének több nyelve is lehet, ezért mindig lista.
+            'nyelvek'    => self::splitLanguages(is_array($lang) ? implode(',', $lang) : $lang),
+            'tipusok'    => array_values((array) ($doc->types ?? [])),
+            'megjegyzes' => (string) ($doc->comment ?? ''),
+            'hossz_perc' => (int) ($doc->duration_minutes ?? 0),
+            // #938: az alkalom fajtája, hogy a kliensnek ne kelljen a címfelismerőt újraírnia.
+            'kategoria'  => self::categoryFromIndex($doc),
+        ];
+    }
+
+    /**
+     * #938: MASS, ADORATION, CONFESSION vagy OTHER; null, ha a címből nem ismerhető fel.
+     *
+     * Elsősorban az indexelt `category` (#157), hogy a válasz azt mondja, amire a
+     * kategóriaszűrő illeszkedett. Ha a dokumentumban nincs (a #157 előtt épült index),
+     * a címből számoljuk, ugyanazzal a felismerővel, amelyik az indexeléskor is fut.
+     */
+    private static function categoryFromIndex(object $doc): ?string {
+        $indexelt = $doc->category ?? null;
+        if (is_string($indexelt) && $indexelt !== '') {
+            return $indexelt;
+        }
+
+        // A MassDefinitions fájlból olvas: kérésenként egyszer elég.
+        static $definitions = null;
+        $definitions ??= new \MassDefinitions();
+
+        return $definitions->categoryForTitle((string) ($doc->title ?? ''));
+    }
+
     /*
      * #592: az importált miséket a külső naptár szinkronja írja és törli teljes
      * cserével, ezért a szerkesztő nem nyúlhat hozzájuk — a következő import úgyis
@@ -197,6 +245,51 @@ class CalMass extends CalModel
             ->pluck('id')
             ->map('intval')
             ->all();
+    }
+
+    /**
+     * #1000: egyszeri alkalom-e a szabály?
+     *
+     * Ilyen a szerkesztő „Egyszeri alkalom"-ja (`daily`, `count: 1`), és a szabály
+     * nélküli mise is: a generátor azt ugyanígy, egyetlen napra teszi. Az évente
+     * egyszeri (`yearly`, `count: 1`) nem ilyen, az az időszak-példányokhoz igazodik.
+     */
+    public static function isOneOffRule($rrule): bool
+    {
+        if (is_string($rrule)) {
+            $rrule = json_decode($rrule, true);
+        }
+        if (is_object($rrule)) {
+            $rrule = (array) $rrule;
+        }
+        if (!is_array($rrule) || $rrule === []) {
+            return true;
+        }
+
+        return ($rrule['freq'] ?? null) === 'daily' && isset($rrule['count']) && $rrule['count'] == 1;
+    }
+
+    /**
+     * #1000: az egyszeri alkalomnak nincs időszaka, és kizárása sem.
+     *
+     * A mentés és a javaslat elfogadása csak a beküldött mezőket írja felül, a
+     * szerkesztő pedig egyszeri alkalomra se időszakot, se kizárást nem küld. Az
+     * ismétlődőből egyszerire átírt mise így megtartotta a régieket, és a generátor
+     * az időszak-példányok első napjára tette: a saját napján sehol nem jelent meg.
+     *
+     * @param  array     $data   a mentendő mezők (camelCase vagy snake_case)
+     * @param  self|null $stored a tárolt mise: ha a szabály nem jön, az övé dönt
+     * @return array snake_case kulcsokkal
+     */
+    public static function withoutPeriodIfOneOff(array $data, ?self $stored = null): array
+    {
+        $data = self::arrayKeysToSnakeCase($data);
+        $rrule = array_key_exists('rrule', $data) ? $data['rrule'] : $stored?->rrule;
+        if (!self::isOneOffRule($rrule)) {
+            return $data;
+        }
+
+        return array_merge($data, ['period_id' => null, 'experiod' => null, 'manual_experiod' => null]);
     }
 
     public function period()
@@ -281,6 +374,14 @@ class CalMass extends CalModel
 */
 
 
+        // Egy lekérdezés az egész híváshoz: misénként és kizárt időszakonként kérdezve egyetlen
+        // nagyobb templomnál több száz ment volna ki.
+        $generatedPeriods = CalGeneratedPeriod::all()->groupBy('period_id');
+        // A nyers dátumokat nézzük, mert az attribútum minden olvasáskor Carbont épít.
+        $periodsBetween = static fn($periodId, string $from, string $to) => $generatedPeriods
+            ->get($periodId, collect())
+            ->filter(static fn($p) => $p->getRawOriginal('start_date') <= $to && $p->getRawOriginal('end_date') > $from);
+
         foreach ($years as $year) {
             self::resetComputedExperiods($masses);
             $masses = self::applyCollisionAvoidance($masses, (int) $year);
@@ -327,6 +428,33 @@ class CalMass extends CalModel
                     }
                 }
                 
+                /*
+                 * #958: a 24:00-ra mentett mise a KÖVETKEZŐ nap 00:00-ja.
+                 *
+                 * A Carbon ezt tudja, a `24:00`-t átfordítja a következő napra. Lent viszont
+                 * csak az óra-perc-másodperc marad meg belőle: a dátumot az időszak kezdete
+                 * adja, a napot a szabály `bymonthday`-e, ami a megadott napra mutat. Így a
+                 * dec. 24. 24:00-ra mentett éjféli mise dec. 24. 00:00-kor, a 23-áról 24-ére
+                 * virradó éjjel jelent meg (API, sqlite, iCal).
+                 *
+                 * Csak ott írjuk át, ahol egyértelmű, mit jelentett (l. `midnight24ToNextDay()`);
+                 * a többi sor úgy generálódik, ahogy eddig. A helyes, 00:00-ás sorokhoz nem
+                 * nyúl. A tárolt adatot a 958-as migráció javítja, a mentés pedig már nem
+                 * fogad el 24:00-t.
+                 */
+                if (!empty($mass->period_id) && is_array($rrule) && self::isHour24($rrule['dtstart'] ?? null)) {
+                    $atirt = self::midnight24ToNextDay([
+                        'period_id' => $mass->period_id,
+                        'start_date' => $mass->start_date,
+                        'rrule' => $rrule,
+                    ]);
+                    if ($atirt !== null) {
+                        $rrule = $atirt['rrule'];
+                    } else {
+                        error_log("#958: 24:00-ás kezdés, a szabály nem írható át pontosan, mass ID {$mass->id}");
+                    }
+                }
+
                 if (!is_array($rrule) || empty($rrule)) {
                     
                     // throw new \Exception('Ilyennek igazából nem szabadna lennie, mert egy napos rrule-t kapnak az egyedi alkalmak. ');
@@ -436,11 +564,11 @@ class CalMass extends CalModel
                 }
                 else {
                     // --- az adott miséhez való legeneráltperiódusok betöltése ---
-                    $periods = CalGeneratedPeriod::where('period_id', $mass->period_id)
-                        ->where('start_date', '<=', $globalEnd->toDateString())
-                        ->where('end_date', '>', $globalStart->toDateString())
-                        ->get();
+                    $periods = $periodsBetween($mass->period_id, $globalStart->toDateString(), $globalEnd->toDateString());
                 }
+                // A darabszám a tárolt szabályé; a lenti ciklus darabonként igazítja.
+                $count = isset($rrule['count']) ? (int) $rrule['count'] : null;
+
                 foreach ($periods as $generatedPeriod) {
                     $start = Carbon::parse($generatedPeriod->start_date)->startOfDay()->setTimezone($timezone);
                     /*
@@ -457,6 +585,9 @@ class CalMass extends CalModel
                      * a májusi miserend június 1-jén is generálódott.
                      */
                     $end = Carbon::parse($generatedPeriod->end_date)->subDay()->endOfDay()->setTimezone($timezone);
+
+                    // Az időszak-példány valódi kezdete, az évhatáros vágás előtt.
+                    $periodStart = $start->copy();
 
                     /*
                     Ezt nem tudom pontosan mit akart itt cisnálni. De gondot okozott.*/
@@ -493,10 +624,7 @@ class CalMass extends CalModel
                      * bezárólag tartott — nincs átfedés.
                      */
                     foreach($excludedPeriods as $exPeriodString) {
-                        $exGeneratedPeriods = CalGeneratedPeriod::where('period_id', $exPeriodString)
-                                            ->where('start_date', '<=', $end->toDateString())
-                                            ->where('end_date', '>', $start->toDateString())
-                                            ->get();
+                        $exGeneratedPeriods = $periodsBetween($exPeriodString, $start->toDateString(), $end->toDateString());
                         //Nagyon nagyon furcsa lenne, ha kettő is lenne belőle, de ugye....                                            
                         foreach($exGeneratedPeriods as $exGeneratedPeriod) {
                             
@@ -528,6 +656,14 @@ class CalMass extends CalModel
                         unset($rrule['exdate']);
                     }
                     
+                    // #979: az éves szabály napja a dtstart dátuma, a hét napját és a
+                    // bysetpos-t a SimpleRRule nem nézi. A januári átállás az újévi misékre a
+                    // 2026-os napot is elmentette (`byweekday: ['TH']`): ebből az sqlite v5 és
+                    // az iCal RFC szerint kibontója csak akkor kap alkalmat, ha jan. 1. csütörtök.
+                    if (strtolower((string) ($rrule['freq'] ?? '')) === 'yearly') {
+                        unset($rrule['byweekday'], $rrule['bysetpos']);
+                    }
+
                     // RRULE dstart & until
                     $tz = $start->getTimezone()->getName();
                     $origDtStart = $rrule['dtstart'] instanceof \DateTimeInterface
@@ -540,7 +676,33 @@ class CalMass extends CalModel
                     $effectiveDtStart = $alignedDtStart;
                     $rrule['dtstart'] = $effectiveDtStart->toIso8601String();
                     $rrule['until']   = $end->toIso8601String();
-                    
+
+                    /*
+                     * #981: a darabszámos szabály (`count`) az időszak-példány VALÓDI
+                     * kezdetétől számol, ahogy a naptár is: a `MassUtil.createCalendarEvent()`
+                     * a példány első napjára teszi a dtstart-ot, és az évhatáron nem vág.
+                     *
+                     * Itt az évhatáron átnyúló példány (Téli időszámítás: 10-25 – 03-28) két
+                     * darabban készül, és a jan. 1-jei darab elölről kezdte a számolást. Az
+                     * egyszeri (`count: 1`) mise így jan. 1-jén is megjelent a keresésben, az
+                     * API-ban, az sqlite-exportban, az iCal-ban és a nyomtatható miserendben,
+                     * a naptárban nem.
+                     *
+                     * A későbbi darab csak azt kapja, ami a korábbiakból megmaradt. Ha semmi,
+                     * ki sem kerül.
+                     */
+                    if ($count !== null) {
+                        $rrule['count'] = $count;
+                        if ($start->gt($periodStart)) {
+                            $megmaradt = self::countLeftAfter(
+                                $rrule, $periodStart->copy()->setTime($hh, $mm, $ss), $start, $mass->id
+                            );
+                            if ($megmaradt < 1) {
+                                continue;
+                            }
+                            $rrule['count'] = $megmaradt;
+                        }
+                    }
 
                     $massPeriods[] = [
                         'mass_id' => $mass->id,
@@ -601,21 +763,47 @@ class CalMass extends CalModel
 
                 if(!$endsBeforeWindow and !$startsAfterWindow) {
 
-                $newRrule = $mass->rrule;  // Az aktuális tömb lekérése
-                // Nyitott végű szabálynál (nincs UNTIL — pl. "minden vasárnap", ami a
-                // Google-naptárakban a leggyakoribb) az indexelt év vége a záródátum.
-                // Az évet úgyis évenként külön generáljuk, tehát ez nem vág le semmit.
-                $newRrule['until'] = ($until ?? $globalEnd)->toIso8601String();
+                /*
+                 * #1007: a sorozatnak csak az ÉVRE eső része kerül ide.
+                 *
+                 * Eddig a nyitott végű szabály az éppen generált év végét kapta
+                 * záródátumnak, és ez visszaíródott a misére. A következő év már ezt az év
+                 * előtti záródátumot látta, és kihagyta a misét: a [tavaly, idén, jövőre]
+                 * évekre futó indexelésbe csak a tavalyi alkalmak kerültek. A szabály
+                 * ráadásul minden évben az eredeti kezdettől indult, így a záródátumos
+                 * sorozat annyiszor került az indexbe, ahány kért évet átfogott.
+                 *
+                 * #1009: a feed kizárt napjai (`EXDATE`) nem a szabályban vannak, hanem
+                 * a mise `exdate` oszlopában. Ez az ág eddig nem vette át őket, így a
+                 * plébánia naptárában lemondott alkalom a keresőbe, az API-ba, az
+                 * sqlite-exportba és a nyomtatott miserendre is kikerült.
+                 */
+                $kizartak = $mass->exdate ?? [];
+                if (is_string($kizartak)) {
+                    $kizartak = json_decode($kizartak, true);
+                }
+                $resz = self::importedPartForYear($mass->rrule, $globalStart, $globalEnd, $mass->id,
+                    is_array($kizartak) ? $kizartak : []);
+                if ($resz === null) {
+                    continue;
+                }
+                // Az évre szabott szabályt a mise MÁSOLATA kapja, a hívó modellje érintetlen.
+                $mass = clone $mass;
+                $newRrule = $resz['rrule'];
                 $mass->rrule = $newRrule;  // Explicit reasszignálás az Eloquentnek
                
                 $newMassPeriod = [
                     'mass_id' => $mass->id,
                     'period_id' => null,
-                    'generated_period_id' => null,
+                    // #1007: évenként más, különben az iCal-ban minden év része ugyanazt a
+                    // `mise-@hoszt` UID-et kapná, és a naptárprogram csak az egyiket tartaná meg.
+                    'generated_period_id' => $mass->id . '-' . $year,
                     
                     'church_id' => $mass->church_id,
-                    'start_date' =>  $globalStart->toDateString(),
-                    'end_date' =>  $globalEnd->toDateString(),
+                    // Az év első alkalmának napja: az sqlite-export ezt adja ki `datumtol`-ként,
+                    // így a kéthetente ismétlődő sorozat napjai is kiszámolhatók belőle.
+                    'start_date' => $resz['start_date'],
+                    'end_date' => $resz['end_date'],
                     'rite' => $mass->rite,
                     'types' => $mass->types,
                     'title' => $mass->title,
@@ -624,7 +812,10 @@ class CalMass extends CalModel
                     'location_lon' => $mass->location_lon,
                     'location_name' => $mass->location_name,
                     'lang' => $mass->langs, // #334: lista, mert egy mise több nyelvű is lehet
-                    'comment' => "extra ".$mass->comment,
+                    // #928: itt a megjegyzés „extra ” előtagot kapott, leírás nélkül is. Semmi
+                    // nem olvasta, de kiment az API-ba (`megjegyzes`, a v4 `informacio`-ban
+                    // „(extra )”), a kereső tooltipjébe és az SQLite-exportba.
+                    'comment' => $mass->comment,
                     'rrule' => $mass->rrule, 
                     
                 ];
@@ -634,6 +825,161 @@ class CalMass extends CalModel
         }
 
         return $massPeriods;
+    }
+
+    /**
+     * #1007: a period nélküli (importált) sorozat egy évre eső része.
+     *
+     * A sorozatot az EREDETI kezdetétől bontom ki, a tárolt záródátumig vagy az év
+     * végéig, és ebből veszem az év alkalmait. Így a kéthetente (`INTERVAL=2`) vagy
+     * darabszámmal (`COUNT`) ismétlődő sorozat is ugyanazokra a napokra esik, mint
+     * egészben kibontva. A rész szabálya:
+     *  - az év első alkalmától indul, falióra szerint, eltolás nélkül, ahogy az import
+     *    is menti (eltolással a SimpleRRule az első hét óraátállítás utáni alkalmát egy
+     *    órával elcsúsztatja);
+     *  - a havi, hét-napos szabály a hónap elejétől: a SimpleRRule a 29–31-éről
+     *    `addMonths()`-szal lép tovább, és átugorja a rövidebb következő hónapot (a
+     *    „hónap utolsó szombata” sorozatnak 2026-ban és 2027-ben is elveszne a
+     *    februárja);
+     *  - a tárolt záródátumig vagy az év végéig tart, amelyik előbb van;
+     *  - darabszám helyett az év utolsó alkalma a záródátuma, mert az év közepétől
+     *    induló rész elölről kezdené a számolást.
+     *
+     * Amit a SimpleRRule nem tud kibontani (#990: pl. `BYSETPOS=-2`), az a régi alakban
+     * megy tovább: az eredeti kezdettel, az év végéig. A kereső és az iCal ezen ugyanúgy
+     * elhasal, mint eddig, az sqlite-export viszont nem állhat meg miatta.
+     *
+     * #1009: a rész `exdate`-je az év kizárt alkalmainak napja (`Y-m-d`, helyi idő,
+     * rendezve). Ezt a formát olvassa a SimpleRRule (kereső, nyomtatás), az
+     * sqlite-export és az iCal is. Ha az év minden alkalma kimarad, az évre nincs rész:
+     * alkalom nélküli részből az iCal nem tud kezdetet venni (`reset([])` → false), és
+     * a templom teljes naptára elhasalna. A ki nem bontható szabálynál a kizárt napok
+     * közül az év napjai mennek tovább.
+     *
+     * @param array      $rrule   a mise tárolt szabálya
+     * @param int|string $massId  csak a naplóhoz
+     * @param array      $exdates a mise `exdate` oszlopa, ahogy az import menti
+     * @return array{rrule: array, start_date: string, end_date: string}|null
+     *         null, ha az évre nem esik (megmaradó) alkalom
+     */
+    private static function importedPartForYear(array $rrule, Carbon $yearStart, Carbon $yearEnd, $massId, array $exdates = []): ?array
+    {
+        // A szabályba írt kivétel (az import ilyet nem ment) ugyanúgy számít.
+        $exdates = array_merge((array) ($rrule['exdate'] ?? []), $exdates);
+        unset($rrule['exdate']);
+
+        $until = $yearEnd;
+        if (isset($rrule['until']) && Carbon::parse($rrule['until'])->lt($yearEnd)) {
+            $until = Carbon::parse($rrule['until']);
+        }
+
+        $sorozat = $rrule;
+        $sorozat['until'] = $until->toIso8601String();
+        try {
+            $kibontott = (new \SimpleRRule($sorozat))->getOccurrences();
+        } catch (\Throwable $e) {
+            error_log("[miserend] A(z) {$massId}. importált mise szabálya nem bontható ki: " . $e->getMessage());
+            $ido = isset($rrule['dtstart']) ? Carbon::parse($rrule['dtstart'])->format('H:i:s') : '';
+            $napok = array_keys(self::importedExdays($exdates, $ido));
+            $napok = array_values(array_filter($napok, static fn($nap) =>
+                $nap >= $yearStart->toDateString() && $nap <= $until->toDateString()));
+            if ($napok !== []) {
+                sort($napok);
+                $sorozat['exdate'] = $napok;
+            }
+            return [
+                'rrule' => $sorozat,
+                'start_date' => $yearStart->toDateString(),
+                'end_date' => $yearEnd->toDateString(),
+            ];
+        }
+        $alkalmak = [];
+        foreach ($kibontott as $alkalom) {
+            if ($alkalom->gte($yearStart)) {
+                $alkalmak[] = $alkalom;
+            }
+        }
+        if ($alkalmak === []) {
+            return null;
+        }
+        // A heti szabály a napokat a felsorolás sorrendjében adja, nem időrendben.
+        usort($alkalmak, static fn($a, $b) => $a <=> $b);
+        $elso = $alkalmak[0];
+
+        // #1009: az év kizárt alkalmai. A SimpleRRule minden alkalmat ugyanarra a
+        // falióra szerinti időre tesz, ezért az első alkalom ideje a sorozaté.
+        $kizartNapok = self::importedExdays($exdates, $elso->format('H:i:s'));
+        $kimaradok = [];
+        foreach ($alkalmak as $alkalom) {
+            if (isset($kizartNapok[$alkalom->toDateString()])) {
+                $kimaradok[] = $alkalom->toDateString();
+            }
+        }
+        if (count($kimaradok) === count($alkalmak)) {
+            return null;
+        }
+
+        $kezdet = $elso;
+        if (strtolower((string) ($rrule['freq'] ?? '')) === 'monthly' && !empty($rrule['byweekday'])) {
+            // Ha a sorozat ebben a hónapban indul, marad az eredeti kezdete.
+            $kezdet = max($elso->copy()->startOfMonth()->setTimeFrom($elso), Carbon::parse($rrule['dtstart']));
+        }
+
+        $resz = $rrule;
+        $resz['dtstart'] = $kezdet->format('Y-m-d\TH:i:s');
+        $resz['until'] = $until->toIso8601String();
+        if (isset($resz['count'])) {
+            unset($resz['count']);
+            $resz['until'] = end($alkalmak)->toIso8601String();
+        }
+        if ($kimaradok !== []) {
+            $resz['exdate'] = array_values(array_unique($kimaradok));
+        }
+
+        return [
+            'rrule' => $resz,
+            'start_date' => $elso->toDateString(),
+            'end_date' => Carbon::parse($resz['until'])->toDateString(),
+        ];
+    }
+
+    /**
+     * #1009: az importált mise kizárt napjai, helyi napként (`Y-m-d` => true).
+     *
+     * Az importáló egy `EXDATE;TZID=Europe/Budapest:20260111T003000` sorból hármat
+     * ment: `2026-01-10T23:30:00` (UTC-re számolva, de eltolás nélkül),
+     * `2026-01-11T00:30:00` (helyi idő) és `2026-01-11`. Az első télen egy, nyáron két
+     * órával a mise előtt van: helyi időnek olvasva az éjfél utáni misénél az előző
+     * napot is kizárná. Ezért a csak dátumos érték egész nap, az időpontos érték pedig
+     * csak akkor számít, ha a sorozat
+     * kezdési idejére esik. Az eltolást vagy `Z`-t hordozó érték előbb helyi időre vált.
+     *
+     * @param array  $exdates a mise `exdate` oszlopa
+     * @param string $ido     a sorozat helyi kezdési ideje, `H:i:s`
+     * @return array<string, true>
+     */
+    private static function importedExdays(array $exdates, string $ido): array
+    {
+        $napok = [];
+        foreach ($exdates as $ertek) {
+            if (!is_string($ertek) || trim($ertek) === '') {
+                continue;
+            }
+            $ertek = trim($ertek);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $ertek)) {
+                $napok[$ertek] = true;
+                continue;
+            }
+            try {
+                $idopont = Carbon::parse($ertek, 'Europe/Budapest')->setTimezone('Europe/Budapest');
+            } catch (\Throwable $e) {
+                continue;
+            }
+            if ($idopont->format('H:i:s') === $ido) {
+                $napok[$idopont->toDateString()] = true;
+            }
+        }
+        return $napok;
     }
 
     /**
@@ -650,6 +996,9 @@ class CalMass extends CalModel
      */
     public static function invalidDateTimeReason(array $massData): ?string {
         $start = $massData['start_date'] ?? null;
+        if (self::isHour24($start)) {
+            return 'A kezdés nem lehet 24:00 (' . $start . '). ' . self::EJFEL_SZABALY;
+        }
         if ($start !== null && $start !== '' && !self::isParsableDateTime($start)) {
             return 'A kezdés nem értelmezhető: ' . $start;
         }
@@ -664,12 +1013,121 @@ class CalMass extends CalModel
 
         foreach (['dtstart', 'until'] as $mezo) {
             $ertek = $rrule[$mezo] ?? null;
+            if (self::isHour24($ertek)) {
+                return 'Az ismétlődés ' . $mezo . ' értéke nem lehet 24:00 (' . $ertek . '). ' . self::EJFEL_SZABALY;
+            }
             if ($ertek !== null && $ertek !== '' && !self::isParsableDateTime($ertek)) {
                 return 'Az ismétlődés ' . $mezo . ' értéke nem értelmezhető: ' . $ertek;
             }
         }
 
         return null;
+    }
+
+    /** #958: a 24:00-ás kezdést elutasító hibaüzenet második fele. */
+    public const EJFEL_SZABALY = 'Az éjfél a következő nap 00:00: a szentesti éjféli mise kezdete dec. 25. 00:00.';
+
+    /**
+     * #958: 24 órás-e az időpont (`2026-12-24T24:00:00`)?
+     *
+     * A PHP és a böngésző is a következő nap 00:00-jának olvassa, a szabály napjai
+     * (`bymonthday`, `byweekday`) viszont a megadott napra mutatnak: a szerver így a
+     * megadott nap 00:00-jára tette a misét, a szerkesztő naptára sehova. A mentés
+     * ezért elutasítja; a 24:30-at is.
+     */
+    public static function isHour24($value): bool {
+        return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}[T ]24:/', trim($value)) === 1;
+    }
+
+    /**
+     * #958: a 24:00-ra mentett mise átírása a következő nap 00:00-jára.
+     *
+     * Csak ott írunk át, ahol egyértelmű, mit jelentett:
+     *
+     *  - Karácsony-szabály (havi, `bymonth` 12, egyetlen `bymonthday` 24 vagy 25): a
+     *    nap eggyel nő, és az időszakon belül marad. A dec. 26. 24:00 már 27-e lenne,
+     *    az kívül esik a Karácsony időszakon és a napválasztón is;
+     *  - egyszeri alkalom (időszak nélkül; szabály nélkül vagy napi, egyszeri
+     *    szabállyal): csak a dátum lép, hónap- és évváltással együtt.
+     *
+     * A heti szabályt NEM írjuk át: a szombat 24:00 vasárnapra lépne, az időszak utolsó
+     * szombatja után viszont az már kívül esik. A „hónap első szombatja" utáni nap nem
+     * mindig a hónap első vasárnapja, a páros-páratlan hét pedig vasárnapról hétfőre
+     * lépve hetet vált. Ezeket kézzel kell eldönteni.
+     *
+     * A 958-as migráció ugyanezt csinálja SQL-ben; a teszt a kettőt összeveti.
+     *
+     * @param array $massData snake_case: `start_date`, `rrule` (tömb vagy JSON), `period_id`
+     * @return array|null az átírt `start_date` és `rrule`, vagy null, ha nincs mit átírni,
+     *                    vagy az átírás nem egyértelmű
+     */
+    public static function midnight24ToNextDay(array $massData): ?array {
+        $rrule = $massData['rrule'] ?? null;
+        if (is_string($rrule)) {
+            $rrule = json_decode($rrule, true);
+            if (!is_array($rrule)) {
+                return null;
+            }
+        }
+        if ($rrule !== null && (!is_array($rrule) || $rrule === [])) {
+            return null;
+        }
+
+        // A kezdés és (ha van szabály) a dtstart is pontosan 24:00.
+        $start = self::nextDayOfMidnight24($massData['start_date'] ?? null);
+        $dtstart = $rrule !== null ? self::nextDayOfMidnight24($rrule['dtstart'] ?? null) : null;
+        if ($start === null || ($rrule !== null && $dtstart === null)) {
+            return null;
+        }
+
+        // Pontosan ezek a mezők, legfeljebb még `until` — ugyanígy nézi a migráció is.
+        $kulcsok = array_values(array_diff(array_keys($rrule ?? []), ['until']));
+        sort($kulcsok);
+        $freq = strtolower((string) ($rrule['freq'] ?? ''));
+        $napok = $rrule['bymonthday'] ?? null;
+
+        $karacsony = !empty($massData['period_id'])
+            && $kulcsok === ['bymonth', 'bymonthday', 'dtstart', 'freq']
+            && $freq === 'monthly'
+            && in_array($rrule['bymonth'], [12, [12]], true)
+            && is_array($napok) && array_is_list($napok) && count($napok) === 1
+            && in_array($napok[0], [24, 25], true);
+
+        $egyszeri = empty($massData['period_id']) && ($rrule === null || (
+            $kulcsok === ['count', 'dtstart', 'freq'] && $freq === 'daily' && $rrule['count'] === 1
+        ));
+
+        if (!$karacsony && !$egyszeri) {
+            return null;
+        }
+
+        if ($rrule !== null) {
+            $rrule['dtstart'] = $dtstart;
+            if ($karacsony) {
+                $rrule['bymonthday'] = [$napok[0] + 1];
+            }
+        }
+
+        return ['start_date' => $start, 'rrule' => $rrule];
+    }
+
+    /**
+     * `2026-12-24T24:00(:00)` → `2026-12-25T00:00:00`, minden más → null. Zónás vagy
+     * 24:30-as értéket szándékosan nem fordítunk: azt a mentés elutasítja, átírni nem
+     * egyértelmű.
+     */
+    private static function nextDayOfMidnight24($value): ?string {
+        if (!is_string($value)
+            || preg_match('/^(\d{4}-\d{2}-\d{2})[T ]24:00(:00)?$/', $value, $m) !== 1) {
+            return null;
+        }
+
+        $nap = \DateTimeImmutable::createFromFormat('!Y-m-d', $m[1]);
+        if ($nap === false || $nap->format('Y-m-d') !== $m[1]) {
+            return null;
+        }
+
+        return $nap->modify('+1 day')->format('Y-m-d\T00:00:00');
     }
 
     /**
@@ -846,6 +1304,8 @@ class CalMass extends CalModel
             $massesByChurch[$mass->church_id][] = $mass;
         }
 
+        // Időszakpáronként elég egyszer megnézni, nem misepáronként.
+        $covers = [];
         $results = [];
         foreach($massesByChurch as $masses) {
             $massesWithoutCollision = [];
@@ -886,7 +1346,8 @@ class CalMass extends CalModel
                                 // a saját tartományában ő nyer: nem őt zárjuk ki, hanem
                                 // fordítva. A súly csak akkor dönt, ha egyik tartomány sem
                                 // tartalmazza a másikat.
-                                if ($year !== null && self::periodCoversInYear($calGeneratedPeriods, $higherMass->period_id, $lowerMass->period_id, $year)) {
+                                if ($year !== null && ($covers[$higherMass->period_id][$lowerMass->period_id]
+                                        ??= self::periodCoversInYear($calGeneratedPeriods, $higherMass->period_id, $lowerMass->period_id, $year))) {
                                     $experiod = $higherMass->experiod ?? [];
                                     if (!in_array($lowerMass->period_id, $experiod)) {
                                         $experiod[] = $lowerMass->period_id;
@@ -947,6 +1408,41 @@ class CalMass extends CalModel
         return (int) ($duration['days'] ?? 0) * 24 * 60
             + (int) ($duration['hours'] ?? 0) * 60
             + (int) ($duration['minutes'] ?? 0);
+    }
+
+    /**
+     * #981: a darabszámos szabályból mennyi jut az időszak-példány egy későbbi darabjára?
+     *
+     * A szabályt a példány első napjától a darab kezdete előttig bontom ki: a darab
+     * kezdetére eső (éjféli) alkalom már a darabé. A kivett napokat is beszámolom (az
+     * `exdate`-et elhagyom), mert az RFC 5545 szerint a kivett alkalom is fogy a
+     * COUNT-ból, és a `SimpleRRule` meg a naptár rrule.js-e is így számol.
+     *
+     * Amit a `SimpleRRule` nem tud kibontani (pl. `FREQ=HOURLY`, `BYSETPOS=-2`), annál a
+     * darab a tárolt darabszámot kapja, mint a #981 előtt. Ezen a keresőindex, az iCal és a
+     * nyomtatható miserend eddig is elhasalt (maguk bontják ki a szabályt), az
+     * sqlite-export viszont egy kivételtől egészében leállna.
+     *
+     * @param array      $rrule         a darab szabálya, a tárolt `count`-tal
+     * @param Carbon     $periodDtStart a példány első napja, a mise idejével
+     * @param Carbon     $chunkStart    a darab kezdete
+     * @param int|string $massId        csak a naplóhoz
+     */
+    private static function countLeftAfter(array $rrule, Carbon $periodDtStart, Carbon $chunkStart, $massId): int
+    {
+        unset($rrule['exdate']);
+        $rrule['dtstart'] = $periodDtStart->toIso8601String();
+        $rrule['until'] = $chunkStart->copy()->subSecond()->toIso8601String();
+
+        try {
+            $elfogyott = count((new \SimpleRRule($rrule))->getOccurrences());
+        } catch (\Throwable $e) {
+            error_log("[miserend] A(z) {$massId}. mise darabszámát nem tudom az évhatárhoz igazítani, "
+                . "a teljes darabszámmal megy tovább: " . $e->getMessage());
+            return (int) $rrule['count'];
+        }
+
+        return max(0, (int) $rrule['count'] - $elfogyott);
     }
 
       /**

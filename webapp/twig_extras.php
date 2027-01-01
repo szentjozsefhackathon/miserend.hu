@@ -258,7 +258,13 @@ function buildTwigEnvironment(?string $templatesPath = null): \Twig\Environment 
     global $config;
 
     $loader = new \Twig\Loader\FilesystemLoader(PATH . ($templatesPath ?? 'templates'));
-    $twig = new \Twig\Environment($loader);
+    // A lefordított sablonok gyorsítótára. Szándékosan a konténer saját /tmp-jében, nem a
+    // fajlok/tmp kötetben: így minden deploy üresen kezdi. Parancssorból (cron, teszt) nem
+    // használjuk, mert ott más felhasználó írná, mint a webkiszolgáló.
+    $twig = new \Twig\Environment($loader, [
+        'cache' => PHP_SAPI === 'cli' ? false : sys_get_temp_dir() . '/miserend-twig',
+        'auto_reload' => true,
+    ]);
 
     $twig->addFilter(new \Twig\TwigFilter('miserend_date', 'twig_hungarian_date_format'));
     $twig->addFilter(new \Twig\TwigFilter('trans', 'twig_translate'));

@@ -31,8 +31,21 @@ class Campaign {
 
     /** A heti kvóta felhasználónként (templom-szám). */
     private const WEEKLY_LIMIT = 7;
-    /** Az „aktív" timeframe órákban (160h ~ kb. 1 hét). */
-    private const RECENT_HOURS = 160;
+    /**
+     * Az „aktív" timeframe órákban: aki ennyin belül adagot kapott, nem kap újat.
+     *
+     * Rövidebbnek kell lennie, mint egy futás és a következő ütemezett futás közti
+     * legkisebb köz. A heti határidő a következő hét ablakának eleje
+     * (Cron::nextDeadline), a kézi futás pedig az utoljára kezdődött ablakhoz tartozik.
+     * A napközbeni kézi futás után így a következő ütemezett 6-7 nap múlva jön, az
+     * éjfél és 1 óra közötti után 144 óra (a tavaszi óraátállítás hetében 143) múlva.
+     * A korábbi 160 óra mellett ilyenkor kimaradt a következő heti adag.
+     *
+     * A határt a PHP budapesti időben számolja, a DB-munkamenet viszont +05:00-s
+     * (functions.php): az `updates` sorai így 3-4 órával frissebbnek látszanak.
+     * 132 + 4 < 143.
+     */
+    private const RECENT_HOURS = 132;
     /** Honnan számít „régen frissített" a templom (months). */
     private const STALE_MONTHS = 24;
     /** Egy kiosztás bemutatandó találatok cutoff-ja (months). */

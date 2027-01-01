@@ -281,8 +281,20 @@ class szentsegimadasApi extends \ExternalApi\ExternalApi {
 
     }
 
-    static function cron() {
-        $api = new \ExternalApi\szentsegimadasApi();
+    /**
+     * A cron mindig frissen tölt le, a cache-t se nem olvassa, se nem írja.
+     *
+     * A cache egy nap. Amíg a határidő a futás vége + 1 nap volt, a következő futás
+     * mindig több mint egy nappal a tegnapi letöltés után jött, és a cache-t sosem érte
+     * el. Az ablak elejéhez kötött határidővel (Cron::nextDeadline) viszont egy napon
+     * belül is indulhat: a tegnapi HTML-t olvasta volna vissza, és sikeres futásnak
+     * könyvelte volna el. A /health ellenőrzése (test()) a cache-t továbbra is használja.
+     *
+     * @param self|null $api  teszthez; null = új példány
+     */
+    static function cron(?self $api = null) {
+        $api ??= new \ExternalApi\szentsegimadasApi();
+        $api->cache = false;
         //$api->query = "/kereses";
         $api->run();
     }

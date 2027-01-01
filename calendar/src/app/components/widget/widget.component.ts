@@ -35,7 +35,7 @@ export class WidgetComponent implements OnInit {
       return;
     }
 
-    this.eventService.getChurch(churchId).subscribe({
+    this.eventService.getChurch(churchId, false, true).subscribe({
       next: (c) => {
         this.church = c;
         // convert masses array to Map for compatibility with church-calendar inputs

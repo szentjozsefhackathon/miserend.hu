@@ -1,0 +1,89 @@
+name: 🏗️ Build deploy image
+
+# A staging és a production deploy image-ét a GitHub gépén építjük, a szerver csak letölti.
+#
+# Eddig a szerveren ment a `docker build`, ugyanazon a gépen, amelyik az oldalt kiszolgálja.
+# 2026-12-22-én a kiadás a PHP-kiterjesztések fordítása közben akadt el, és közben a
+# miserend.hu és a staging sem válaszolt.
+#
+# A staging és a production ugyanezt a workflow-t hívja, így a kiadás előtt minden
+# master-push kipróbálja.
+#
+# A `miserend.hu` package publikus, ezért a szerveren nem kell hozzá bejelentkezni.
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: "Az ág, amelynek a legfrissebb commitjából az image készül"
+        required: true
+        type: string
+      ng_config:
+        description: "A naptár Angular-konfigurációja (production / staging)"
+        required: true
+        type: string
+    outputs:
+      commit:
+        description: "A commit, amelyből az image készült"
+        value: ${{ jobs.build.outputs.commit }}
+      image:
+        description: "Az image teljes neve, a commit hashével"
+        value: ${{ jobs.build.outputs.image }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      commit: ${{ steps.image.outputs.commit }}
+      image: ${{ steps.image.outputs.image }}
+
+    steps:
+      # Az ág hegye, nem a futást kiváltó commit: egy újrafuttatott régi build is a
+      # legfrissebb kódot építi, és a masterről kézzel indított kiadás is a productiont.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+
+      - name: Image name
+        id: image
+        env:
+          NG_CONFIG: ${{ inputs.ng_config }}
+        run: |
+          COMMIT="$(git rev-parse HEAD)"
+          {
+            echo "commit=$COMMIT"
+            echo "image=ghcr.io/$GITHUB_REPOSITORY:$NG_CONFIG-$COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
+      # #652: a lábléc verzió-jelzése. A fájl a `COPY . .`-tal kerül az image-be.
+      - name: Write git hash
+        run: bash scripts/write-git-hash.sh
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A szerver x86_64-es, más platformra nem építünk.
+      - name: Build & push image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/miserend/Dockerfile
+          push: true
+          platforms: linux/amd64
+          build-args: |
+            NG_CONFIG=${{ inputs.ng_config }}
+          tags: ${{ steps.image.outputs.image }}
+          # A deploy ebből a címkéből tudja, melyik commit fut a szerveren.
+          labels: |
+            org.opencontainers.image.revision=${{ steps.image.outputs.commit }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-deploy
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-deploy,mode=max

@@ -132,6 +132,30 @@ class MapTileProviderTest extends TestCase
         self::assertStringContainsString("subdomains: 'abcd'", $tartalom);
     }
 
+    /**
+     * #914: a CARTO kulcs nélkül „API KEY REQUIRED" képet ad minden csempe helyett.
+     * A kulcsot a Leaflet a `{kulcs}` helyére írja, és a naptár ugyanazt használja.
+     */
+    public function testTheCartoKeyIsSentAndMatchesTheCalendar(): void
+    {
+        $webapp = (string) file_get_contents(self::webapp() . '/' . self::CSEMPE_FAJL);
+        self::assertStringContainsString('{y}{r}.png?key={kulcs}', $webapp);
+        self::assertStringContainsString('kulcs: CARTO_KULCS', $webapp);
+
+        $naptarFajl = dirname(self::webapp()) . '/calendar/src/app/map-tiles.ts';
+        if (!is_file($naptarFajl)) {
+            self::markTestSkipped('a calendar/ mappa nincs meg ebben a környezetben');
+        }
+        $naptar = (string) file_get_contents($naptarFajl);
+
+        preg_match("#CARTO_KULCS = '([^']*)'#", $webapp, $a);
+        preg_match("#CARTO_KULCS = '([^']*)'#", $naptar, $b);
+        self::assertNotEmpty($a, 'a webapp CARTO_KULCS sora nem található');
+        self::assertNotEmpty($b, 'a naptár CARTO_KULCS sora nem található');
+        self::assertSame($a[1], $b[1],
+            'A webapp és a naptár CARTO-kulcsa eltér: mindkét map-tiles fájlban ugyanaz kell legyen.');
+    }
+
     /** Az ODbL-attribúció mindkét kötelező linkje legyen ott. */
     public function testTheAttributionCreditsBothParties(): void
     {

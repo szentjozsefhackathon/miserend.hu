@@ -279,6 +279,25 @@ final class MassDefinitions
         return ['bool' => ['should' => $should, 'minimum_should_match' => 1]];
     }
 
+    /**
+     * #938: csak mise NÉLKÜLI kategóriákra szól-e a keresés (például csak szentségimádásra)?
+     *
+     * Ilyenkor a kereső a már folyó alkalmat is megtalálja (Search::timeRangeOverlapping()),
+     * és találat nélkül sem dobja el a kategóriát, hogy helyette miséket mutasson. Ha a mise
+     * is a kérésben van, vagy egyetlen érvényes kategória sincs, a régi viselkedés marad.
+     *
+     * @param string[] $categories
+     */
+    public function onlyNonMassCategories(array $categories): bool
+    {
+        $ervenyes = array_intersect(
+            array_map('strval', $categories),
+            array_column($this->categories(), 'key')
+        );
+
+        return $ervenyes !== [] && !in_array('MASS', $ervenyes, true);
+    }
+
     private function arrayValue(string $key): array
     {
         return isset($this->data[$key]) && is_array($this->data[$key])
